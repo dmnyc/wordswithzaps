@@ -392,11 +392,17 @@ export function validateMove(
     return { valid: false, error: "No tiles placed" };
   }
 
-  // Check all positions are valid and empty
+  // Check all positions are valid, unique, and empty
+  const seenCoords = new Set<string>();
   for (const p of placements) {
     if (!isValidPosition(p.x, p.y)) {
       return { valid: false, error: `Invalid position: ${p.x},${p.y}` };
     }
+    const coord = `${p.x},${p.y}`;
+    if (seenCoords.has(coord)) {
+      return { valid: false, error: `Duplicate placement at ${coord}` };
+    }
+    seenCoords.add(coord);
     if (getLetterAt(board, p.x, p.y)) {
       return { valid: false, error: `Position ${p.x},${p.y} already occupied` };
     }

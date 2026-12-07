@@ -10,27 +10,31 @@ import {
 import { getGameLabel } from "../utils/gameLabel";
 
 const PROFILE_KIND = 0;
-const PROFILE_FETCH_LIMIT = 1000;
-const PROFILE_CACHE_TTL_MS = 60_000;
-const PRIMAL_CACHE_ENDPOINTS = ["wss://cache2.primal.net/v1"];
+export const BRAINSTORM_SEARCH_RELAY = "wss://search.brainstorm.world/";
+const BRAINSTORM_CONNECT_TIMEOUT_MS = 5000;
+const BRAINSTORM_SEARCH_TIMEOUT_MS = 5000;
+const HEX_PUBKEY_RE = /^[a-f0-9]{64}$/i;
+const OBSERVER_TOKEN_RE = /(?:^|\s)observer:[a-f0-9]{64}(?:\s|$)/i;
+const INCLUDE_SPAM_TOKEN_RE = /(?:^|\s)include:spam(?:\s|$)/i;
 
-let cachedProfiles: NostrProfile[] | null = null;
-let cachedAt = 0;
-let cachePromise: Promise<NostrProfile[]> | null = null;
+interface BrainstormProfileEvent {
+  kind: number;
+  pubkey: string;
+  content: string;
+  created_at?: number;
+}
 
-// Primal cache WebSocket connection
-let primalWs: WebSocket | null = null;
-let primalConnected = false;
-let primalConnecting = false;
-const primalPendingRequests = new Map<
-  string,
-  {
-    resolve: (value: any[]) => void;
-    reject: (reason?: any) => void;
-    timeout: ReturnType<typeof setTimeout>;
-    results: any[];
-  }
->();
+interface PendingBrainstormRequest {
+  resolve: (value: BrainstormProfileEvent[]) => void;
+  reject: (reason?: Error) => void;
+  timeout: ReturnType<typeof setTimeout>;
+  results: BrainstormProfileEvent[];
+}
+
+// Brainstorm NIP-50 search relay WebSocket connection
+let brainstormWs: WebSocket | null = null;
+let brainstormConnectPromise: Promise<WebSocket | null> | null = null;
+const brainstormPendingRequests = new Map<string, PendingBrainstormRequest>();
 
 const stringOrUndefined = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
@@ -59,134 +63,269 @@ const parseProfile = (pubkey: string, content: string): NostrProfile | null => {
   }
 };
 
-async function connectToPrimal(): Promise<boolean> {
-  if (primalConnected) {
-    return true;
+export function buildBrainstormSearchQuery(
+  query: string,
+  options: { observerPubkey?: string | null; includeSpam?: boolean } = {},
+): string {
+  const trimmed = query.trim();
+  if (!trimmed) return "";
+
+  const parts = [trimmed];
+  const hasExplicitObserver = OBSERVER_TOKEN_RE.test(trimmed);
+  const hasExplicitIncludeSpam = INCLUDE_SPAM_TOKEN_RE.test(trimmed);
+
+  const normalizedObserver =
+    options.observerPubkey && HEX_PUBKEY_RE.test(options.observerPubkey)
+      ? options.observerPubkey.toLowerCase()
+      : null;
+
+  if (normalizedObserver && !hasExplicitObserver) {
+    parts.push(`observer:${normalizedObserver}`);
   }
 
-  if (primalConnecting) {
-    return new Promise((resolve) => {
-      const checkInterval = setInterval(() => {
-        if (primalConnected || !primalConnecting) {
-          clearInterval(checkInterval);
-          resolve(primalConnected);
-        }
-      }, 100);
-
-      setTimeout(() => {
-        clearInterval(checkInterval);
-        resolve(false);
-      }, 5000);
-    });
+  // Brainstorm requires either an observer:<64-hex> or include:spam on every read.
+  const needsIncludeSpam =
+    Boolean(options.includeSpam) ||
+    (!normalizedObserver && !hasExplicitObserver);
+  if (needsIncludeSpam && !hasExplicitIncludeSpam) {
+    parts.push("include:spam");
   }
 
-  primalConnecting = true;
+  return parts.join(" ");
+}
 
-  const endpoint = PRIMAL_CACHE_ENDPOINTS[0];
-  try {
-    return await new Promise((resolve, reject) => {
-      primalWs = new WebSocket(endpoint);
+export function parseBrainstormProfileEvents(
+  events: BrainstormProfileEvent[],
+  limit: number,
+): NostrProfile[] {
+  const profiles: NostrProfile[] = [];
+  const seenPubkeys = new Set<string>();
 
-      const connectionTimeout = setTimeout(() => {
-        if (!primalConnected) {
-          primalWs?.close();
-          reject(new Error("Primal cache connection timeout"));
-        }
-      }, 5000);
+  for (const event of events) {
+    if (!event || event.kind !== PROFILE_KIND) continue;
+    if (typeof event.pubkey !== "string" || seenPubkeys.has(event.pubkey)) {
+      continue;
+    }
+    const profile = parseProfile(event.pubkey, event.content);
+    if (!profile) continue;
+    if (profile.nip05 && profile.nip05.includes("mostr.pub")) {
+      continue;
+    }
+    seenPubkeys.add(event.pubkey);
+    profiles.push(profile);
+    if (profiles.length >= limit) break;
+  }
 
-      primalWs.onopen = () => {
-        clearTimeout(connectionTimeout);
-        primalConnected = true;
-        primalConnecting = false;
-        resolve(true);
-      };
+  return profiles;
+}
 
-      primalWs.onmessage = (event) => {
-        try {
-          const message = JSON.parse(event.data);
-          const [type, requestId, payload] = message;
-
-          if (type === "EVENT" && primalPendingRequests.has(requestId)) {
-            const request = primalPendingRequests.get(requestId)!;
-            if (payload && payload.kind === PROFILE_KIND) {
-              request.results.push(payload);
-            }
-          }
-
-          if (type === "EOSE" && primalPendingRequests.has(requestId)) {
-            const request = primalPendingRequests.get(requestId)!;
-            clearTimeout(request.timeout);
-            request.resolve(request.results);
-            primalPendingRequests.delete(requestId);
-          }
-
-          if (type === "NOTICE" && primalPendingRequests.has(requestId)) {
-            const request = primalPendingRequests.get(requestId)!;
-            clearTimeout(request.timeout);
-            request.reject(new Error(`Primal cache error: ${payload}`));
-            primalPendingRequests.delete(requestId);
-          }
-        } catch {
-          // Ignore parse errors; we'll fall back to relay search
-        }
-      };
-
-      primalWs.onerror = (error) => {
-        clearTimeout(connectionTimeout);
-        primalConnected = false;
-        primalConnecting = false;
-        reject(error);
-      };
-
-      primalWs.onclose = () => {
-        primalConnected = false;
-        primalConnecting = false;
-      };
-    });
-  } catch {
-    primalConnecting = false;
-    return false;
+function rejectPendingBrainstormRequests(reason: Error): void {
+  for (const [requestId, request] of brainstormPendingRequests.entries()) {
+    clearTimeout(request.timeout);
+    request.reject(reason);
+    brainstormPendingRequests.delete(requestId);
   }
 }
 
-async function searchPrimalCache(query: string, limit: number): Promise<any[]> {
-  const connected = await connectToPrimal();
-  if (!connected || !primalWs) {
-    throw new Error("Failed to connect to Primal cache");
+function closeBrainstormSubscription(ws: WebSocket, requestId: string): void {
+  if (ws.readyState === WebSocket.OPEN) {
+    try {
+      ws.send(JSON.stringify(["CLOSE", requestId]));
+    } catch {
+      // Ignore send errors while closing a subscription
+    }
+  }
+}
+
+async function connectToBrainstorm(): Promise<WebSocket | null> {
+  if (brainstormWs && brainstormWs.readyState === WebSocket.OPEN) {
+    return brainstormWs;
   }
 
-  const requestId = `primal_${Date.now()}_${Math.random()
+  if (brainstormConnectPromise) {
+    return brainstormConnectPromise;
+  }
+
+  brainstormConnectPromise = new Promise<WebSocket | null>((resolve) => {
+    let settled = false;
+    let ws: WebSocket;
+
+    try {
+      ws = new WebSocket(BRAINSTORM_SEARCH_RELAY);
+    } catch {
+      brainstormConnectPromise = null;
+      resolve(null);
+      return;
+    }
+
+    const connectionTimeout = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        brainstormConnectPromise = null;
+        if (brainstormWs === ws) {
+          brainstormWs = null;
+        }
+        try {
+          ws.close();
+        } catch {
+          // Ignore close errors
+        }
+        resolve(null);
+      }
+    }, BRAINSTORM_CONNECT_TIMEOUT_MS);
+
+    ws.onopen = () => {
+      clearTimeout(connectionTimeout);
+      brainstormWs = ws;
+      brainstormConnectPromise = null;
+      if (!settled) {
+        settled = true;
+        resolve(ws);
+      }
+    };
+
+    ws.onmessage = (event) => {
+      try {
+        const message = JSON.parse(String(event.data));
+        if (!Array.isArray(message) || message.length < 2) return;
+        const [type, requestId, payload] = message;
+
+        if (
+          type === "EVENT" &&
+          typeof requestId === "string" &&
+          brainstormPendingRequests.has(requestId)
+        ) {
+          const request = brainstormPendingRequests.get(requestId)!;
+          if (
+            payload &&
+            typeof payload === "object" &&
+            payload.kind === PROFILE_KIND &&
+            typeof payload.pubkey === "string" &&
+            typeof payload.content === "string"
+          ) {
+            request.results.push(payload as BrainstormProfileEvent);
+          }
+          return;
+        }
+
+        if (
+          type === "EOSE" &&
+          typeof requestId === "string" &&
+          brainstormPendingRequests.has(requestId)
+        ) {
+          const request = brainstormPendingRequests.get(requestId)!;
+          clearTimeout(request.timeout);
+          brainstormPendingRequests.delete(requestId);
+          closeBrainstormSubscription(ws, requestId);
+          request.resolve(request.results);
+          return;
+        }
+
+        if (
+          type === "CLOSED" &&
+          typeof requestId === "string" &&
+          brainstormPendingRequests.has(requestId)
+        ) {
+          const request = brainstormPendingRequests.get(requestId)!;
+          clearTimeout(request.timeout);
+          brainstormPendingRequests.delete(requestId);
+          request.reject(
+            new Error(
+              `Brainstorm search closed: ${typeof payload === "string" ? payload : "unknown reason"}`,
+            ),
+          );
+        }
+      } catch {
+        // Ignore malformed frames
+      }
+    };
+
+    ws.onerror = () => {
+      clearTimeout(connectionTimeout);
+      if (brainstormWs === ws) {
+        brainstormWs = null;
+      }
+      brainstormConnectPromise = null;
+      rejectPendingBrainstormRequests(
+        new Error("Brainstorm search connection error"),
+      );
+      if (!settled) {
+        settled = true;
+        resolve(null);
+      }
+    };
+
+    ws.onclose = () => {
+      clearTimeout(connectionTimeout);
+      if (brainstormWs === ws) {
+        brainstormWs = null;
+      }
+      brainstormConnectPromise = null;
+      rejectPendingBrainstormRequests(
+        new Error("Brainstorm search connection closed"),
+      );
+      if (!settled) {
+        settled = true;
+        resolve(null);
+      }
+    };
+  });
+
+  return brainstormConnectPromise;
+}
+
+async function searchBrainstorm(
+  query: string,
+  limit: number,
+  options: { observerPubkey?: string | null; includeSpam?: boolean } = {},
+): Promise<BrainstormProfileEvent[]> {
+  const searchString = buildBrainstormSearchQuery(query, options);
+  if (!searchString) return [];
+
+  const ws = await connectToBrainstorm();
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    throw new Error("Failed to connect to Brainstorm search relay");
+  }
+
+  const requestId = `brainstorm_${Date.now()}_${Math.random()
     .toString(36)
     .slice(2, 9)}`;
 
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
-      primalPendingRequests.delete(requestId);
-      reject(new Error("Primal search timeout"));
-    }, 5000);
+      brainstormPendingRequests.delete(requestId);
+      closeBrainstormSubscription(ws, requestId);
+      reject(new Error("Brainstorm search timeout"));
+    }, BRAINSTORM_SEARCH_TIMEOUT_MS);
 
-    primalPendingRequests.set(requestId, {
+    brainstormPendingRequests.set(requestId, {
       resolve,
       reject,
       timeout,
       results: [],
     });
 
-    const searchQuery = [
+    const req = [
       "REQ",
       requestId,
       {
-        cache: [
-          "user_search",
-          {
-            query,
-            limit,
-          },
-        ],
+        kinds: [PROFILE_KIND],
+        limit,
+        search: searchString,
       },
     ];
 
-    primalWs!.send(JSON.stringify(searchQuery));
+    try {
+      ws.send(JSON.stringify(req));
+    } catch (err) {
+      clearTimeout(timeout);
+      brainstormPendingRequests.delete(requestId);
+      reject(
+        err instanceof Error
+          ? err
+          : new Error("Failed to send Brainstorm search request"),
+      );
+    }
   });
 }
 
@@ -328,50 +467,6 @@ export async function fetchProfileMetadata(
   }
 }
 
-async function fetchProfileIndex(): Promise<NostrProfile[]> {
-  const now = Date.now();
-  if (cachedProfiles && now - cachedAt < PROFILE_CACHE_TTL_MS) {
-    return cachedProfiles;
-  }
-
-  if (cachePromise) {
-    return cachePromise;
-  }
-
-  cachePromise = (async () => {
-    const events = await fetchEvents({
-      kinds: [PROFILE_KIND],
-      limit: PROFILE_FETCH_LIMIT,
-    });
-
-    const map = new Map<string, { createdAt: number; profile: NostrProfile }>();
-
-    for (const event of events) {
-      const profile = parseProfile(event.pubkey, event.content);
-      if (!profile) continue;
-      const createdAt = event.created_at || 0;
-      const existing = map.get(event.pubkey);
-      if (!existing || createdAt > existing.createdAt) {
-        map.set(event.pubkey, { createdAt, profile });
-      }
-    }
-
-    const profiles = Array.from(map.values())
-      .sort((a, b) => b.createdAt - a.createdAt)
-      .map((entry) => entry.profile);
-
-    cachedProfiles = profiles;
-    cachedAt = Date.now();
-    return profiles;
-  })();
-
-  try {
-    return await cachePromise;
-  } finally {
-    cachePromise = null;
-  }
-}
-
 /**
  * Update the current user's profile lightning address (lud16)
  * This fetches the existing profile, updates only the lud16 field, and publishes
@@ -426,9 +521,8 @@ export async function updateProfileLightningAddress(
   const event = createEvent(PROFILE_KIND, JSON.stringify(existingMetadata), []);
   await publishEvent(event);
 
-  // Invalidate cache
-  cachedProfiles = null;
-  cachedAt = 0;
+  // Invalidate cached profile for current user
+  profileCache.delete(currentUser.pubkey);
 }
 
 export interface ProfileUpdates {
@@ -547,12 +641,11 @@ export async function updateProfile(updates: ProfileUpdates): Promise<void> {
   const event = createEvent(PROFILE_KIND, JSON.stringify(updatedMetadata), []);
   await publishEvent(event);
 
-  // Invalidate cache
-  cachedProfiles = null;
-  cachedAt = 0;
+  // Invalidate cached profile for current user
+  profileCache.delete(currentUser.pubkey);
 }
 
-// Search profiles by query string (name, display_name, nip05)
+// Search profiles by query string (name, display_name, nip05) via Brainstorm NIP-50
 export async function searchProfiles(
   query: string,
   limit: number = 20,
@@ -567,67 +660,25 @@ export async function searchProfiles(
   }
 
   try {
-    const primalResults = await searchPrimalCache(trimmed, limit);
-    if (primalResults && primalResults.length > 0) {
-      const profiles: NostrProfile[] = [];
-      for (const event of primalResults) {
-        const profile = parseProfile(event.pubkey, event.content);
-        if (!profile) continue;
-        if (profile.nip05 && profile.nip05.includes("mostr.pub")) {
-          continue;
-        }
-        profiles.push(profile);
-      }
-      if (profiles.length > 0) {
-        return profiles;
-      }
+    const observerPubkey = getCurrentUser()?.pubkey ?? null;
+    const brainstormEvents = await searchBrainstorm(trimmed, limit, {
+      observerPubkey,
+    });
+    let profiles = parseBrainstormProfileEvents(brainstormEvents, limit);
+
+    // If the user's WoT-filtered search returns no hits (e.g. brand-new pubkey
+    // without computed Brainstorm trust scores, or searching for a friend outside
+    // their WoT), retry on Brainstorm with the trust floor lifted.
+    if (profiles.length === 0 && observerPubkey) {
+      const broaderEvents = await searchBrainstorm(trimmed, limit, {
+        observerPubkey,
+        includeSpam: true,
+      });
+      profiles = parseBrainstormProfileEvents(broaderEvents, limit);
     }
+
+    return profiles;
   } catch {
-    // Fall back to relay search
+    return [];
   }
-
-  const profiles = await fetchProfileIndex();
-  const queryLower = trimmed.toLowerCase();
-  const queryWords = queryLower.split(/\s+/).filter(Boolean);
-
-  const matches: NostrProfile[] = [];
-
-  for (const profile of profiles) {
-    const name = (profile.name || "").toLowerCase();
-    const displayName = (profile.displayName || "").toLowerCase();
-    const nip05 = (profile.nip05 || "").toLowerCase();
-
-    const hasDirectMatch =
-      name.includes(queryLower) ||
-      displayName.includes(queryLower) ||
-      nip05.includes(queryLower);
-
-    const nameWords = name.split(/\s+/);
-    const displayWords = displayName.split(/\s+/);
-
-    const hasWordMatch =
-      queryWords.length > 0 &&
-      queryWords.every(
-        (word) =>
-          nip05.includes(word) ||
-          nameWords.some((nWord) => nWord.includes(word)) ||
-          displayWords.some((dWord) => dWord.includes(word)),
-      );
-
-    const hasStartMatch =
-      queryWords.length > 0 &&
-      queryWords.every(
-        (word) =>
-          nameWords.some((nWord) => nWord.startsWith(word)) ||
-          displayWords.some((dWord) => dWord.startsWith(word)),
-      );
-
-    if (hasDirectMatch || hasWordMatch || hasStartMatch) {
-      matches.push(profile);
-    }
-
-    if (matches.length >= limit) break;
-  }
-
-  return matches;
 }

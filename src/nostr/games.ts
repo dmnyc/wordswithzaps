@@ -1,6 +1,6 @@
 import {
   fetchEvents,
-  fetchUserRelayList,
+  fetchUserRelays,
   getCurrentUser,
   getDiscoveryRelayUrls,
   getNDK,
@@ -76,6 +76,7 @@ export function optimisticMovePlayed(
   gameId: string,
   opponentPubkey: string,
   newScore?: { p1Score: number; p2Score: number },
+  status?: GameStatus,
 ): void {
   const games = loadCachedGames(userPubkey);
   const game = games.find((g) => g.gameId === gameId);
@@ -83,9 +84,32 @@ export function optimisticMovePlayed(
   game.activePlayer = opponentPubkey;
   game.updatedAt = Math.floor(Date.now() / 1000);
   if (game.turnIndex != null) game.turnIndex += 1;
+  if (status) {
+    game.status = status;
+  }
   if (newScore) {
     game.p1Score = newScore.p1Score;
     game.p2Score = newScore.p2Score;
+  }
+  saveCachedGames(userPubkey, games);
+}
+
+/**
+ * Optimistically update a game's terminal status (abandoned/deleted/completed) in the lobby cache.
+ */
+export function optimisticGameStatusUpdated(
+  userPubkey: string,
+  gameId: string,
+  status: GameStatus,
+  extra?: { deletedBy?: string },
+): void {
+  const games = loadCachedGames(userPubkey);
+  const game = games.find((g) => g.gameId === gameId);
+  if (!game) return;
+  game.status = status;
+  game.updatedAt = Math.floor(Date.now() / 1000);
+  if (extra?.deletedBy) {
+    game.deletedBy = extra.deletedBy;
   }
   saveCachedGames(userPubkey, games);
 }
@@ -164,12 +188,15 @@ export async function fetchUserGames(
     }
   }
 
-  // Build index of cached terminal games for skip optimization
+  // Build index of cached terminal games for skip optimization, AND carry forward
+  // known active cached games that Step 1 #p might have missed so Step 2 #d checks them.
   const terminalCache = new Map<string, GameSummary>();
   if (cachedGames) {
     for (const cg of cachedGames) {
       if (cg.status && TERMINAL_STATUSES.has(cg.status)) {
         terminalCache.set(cg.gameId, cg);
+      } else if (cg.gameId && !map.has(cg.gameId)) {
+        map.set(cg.gameId, { ...cg });
       }
     }
   }
@@ -177,7 +204,7 @@ export async function fetchUserGames(
   // Step 2: Fetch by #d tag to get the true latest event.
   // The #p query can miss events due to relay indexing quirks on addressable events.
   // Skip terminal games whose cached state is already up-to-date, and batch
-  // the remaining active games into fewer relay queries.
+  // the remaining active games across both our relays and active opponents' NIP-65 relays.
   const eventById = new Map(events.map((e) => [e.id, e]));
 
   const gamesToQuery: GameSummary[] = [];
@@ -191,6 +218,23 @@ export async function fetchUserGames(
     }
   }
 
+  // Include active opponents' NIP-65 relays (capped at 15 opponents) so moves published
+  // to an opponent's relays are discovered even if they haven't propagated to ours.
+  const activeOpponents = Array.from(
+    new Set(
+      gamesToQuery
+        .map((g) => g.opponentPubkey)
+        .filter((p): p is string => Boolean(p && p !== pubkey)),
+    ),
+  ).slice(0, 15);
+
+  const step2RelayUrls =
+    activeOpponents.length > 0
+      ? await getDiscoveryRelayUrls([pubkey, ...activeOpponents]).catch(
+          () => relayUrls,
+        )
+      : relayUrls;
+
   // Batch #d queries for active/non-cached games (parallel)
   const D_TAG_BATCH_SIZE = 20;
   const batches: GameSummary[][] = [];
@@ -200,18 +244,19 @@ export async function fetchUserGames(
 
   await Promise.all(
     batches.map(async (batch) => {
-      const dTags = batch.map(
-        (s) => `${GAME_D_TAG_PREFIX}${s.gameId}`,
-      );
+      const dTags = batch.map((s) => `${GAME_D_TAG_PREFIX}${s.gameId}`);
       try {
-        const gameEvents = await fetchEvents({
-          kinds: [GAME_KIND],
-          "#d": dTags,
-          limit: batch.length * 5,
-        }, {
-          relayUrls,
-          timeoutMs: 8000,
-        });
+        const gameEvents = await fetchEvents(
+          {
+            kinds: [GAME_KIND],
+            "#d": dTags,
+            limit: batch.length * 5,
+          },
+          {
+            relayUrls: step2RelayUrls,
+            timeoutMs: 8000,
+          },
+        );
         for (const event of gameEvents) {
           const dTag = getTagValues(event.tags, "d")[0];
           if (!dTag) continue;
@@ -315,11 +360,18 @@ export async function deleteGameFromLobby(
   userPubkey: string,
 ): Promise<void> {
   const dTag = `${GAME_D_TAG_PREFIX}${gameId}`;
-  const events = await fetchEvents({
-    kinds: [GAME_KIND],
-    "#d": [dTag],
-    limit: 20,
-  });
+  const relayUrls = await getDiscoveryRelayUrls([userPubkey]);
+  const events = await fetchEvents(
+    {
+      kinds: [GAME_KIND],
+      "#d": [dTag],
+      limit: 20,
+    },
+    {
+      relayUrls,
+      timeoutMs: 8000,
+    },
+  );
 
   if (events.length === 0) {
     throw new Error("Game not found on relays");
@@ -356,6 +408,9 @@ export async function deleteGameFromLobby(
       await sync.publishDeletionForGame(
         `Deleted Words With Zaps game ${gameId}`,
       );
+      optimisticGameStatusUpdated(userPubkey, gameId, "deleted", {
+        deletedBy: userPubkey,
+      });
       return;
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
@@ -367,15 +422,24 @@ export async function deleteGameFromLobby(
   );
 }
 
-export async function fetchGamePlayers(gameId: string): Promise<{
+/**
+ * Look up a game's players by gameId across discovery relays.
+ * Accepts an optional `hintPubkey` (e.g. from `?gameId=...&p=<inviter>`) so
+ * cold invite links also query the inviter's NIP-65 relays.
+ */
+export async function fetchGamePlayers(
+  gameId: string,
+  hintPubkey?: string,
+): Promise<{
   players: string[];
   updatedAt: number;
   eventId: string;
 } | null> {
   const currentUser = getCurrentUser();
-  const relayUrls = await getDiscoveryRelayUrls(
-    currentUser?.pubkey ? [currentUser.pubkey] : [],
+  const hintPubkeys = [currentUser?.pubkey, hintPubkey].filter(
+    (p): p is string => Boolean(p),
   );
+  const relayUrls = await getDiscoveryRelayUrls(hintPubkeys);
   const dTag = `${GAME_D_TAG_PREFIX}${gameId}`;
   const filter = {
     kinds: [GAME_KIND],
@@ -416,8 +480,8 @@ export async function fetchGamePlayers(gameId: string): Promise<{
 }
 
 /**
- * Rebroadcast a game event to all connected relays plus opponent's NIP-65 relays
- * Useful when opponents can't find the game event on their relays
+ * Rebroadcast a game event to all connected relays plus both players' NIP-65 read + write relays.
+ * Useful when opponents can't find the game event on their relays.
  */
 export async function rebroadcastGame(gameId: string): Promise<number> {
   const currentUser = getCurrentUser();
@@ -447,20 +511,22 @@ export async function rebroadcastGame(gameId: string): Promise<number> {
   );
   const latest = sorted[0];
 
-  // Get players from the event and fetch their NIP-65 relays
+  // Get players from the event and fetch BOTH read (inbox) and write (outbox) relays
   const players = getTagValues(latest.tags, "p");
   const playerRelays: string[] = [];
 
-  for (const pubkey of players) {
-    try {
-      const relays = await fetchUserRelayList(pubkey);
-      playerRelays.push(...relays);
-    } catch (err) {
-      console.warn(`[rebroadcast] Failed to fetch relays for ${pubkey}:`, err);
-    }
-  }
+  await Promise.all(
+    players.map(async (pubkey) => {
+      try {
+        const relays = await fetchUserRelays(pubkey);
+        playerRelays.push(...relays.read, ...relays.write);
+      } catch (err) {
+        console.warn(`[rebroadcast] Failed to fetch relays for ${pubkey}:`, err);
+      }
+    }),
+  );
 
-  // Build relay set: pool relays + player relays (without modifying global pool)
+  // Build relay set: pool relays + discovery relays + player read/write relays
   const ndk = getNDK();
   const allRelayUrls = mergeRelayUrls(
     getRelayUrls(),
@@ -468,14 +534,15 @@ export async function rebroadcastGame(gameId: string): Promise<number> {
     playerRelays,
   );
 
-  // Create temporary relay set for this publish only
+  // Create temporary relay set and give newly-added relays time to connect before publishing
   const relaySet = NDKRelaySet.fromRelayUrls(allRelayUrls, ndk, true);
+  await new Promise((resolve) => setTimeout(resolve, 1500));
   console.log(
     `[rebroadcast] Publishing to ${allRelayUrls.length} relays (${playerRelays.length} from players)`,
   );
 
-  // Rebroadcast to combined relay set
-  const relays = await latest.publish(relaySet);
+  // Rebroadcast original signed event (do NOT re-sign — it may be authored by the opponent)
+  const relays = await latest.publish(relaySet, 5000);
 
   return relays.size;
 }

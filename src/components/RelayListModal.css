@@ -105,3 +105,194 @@
 .relay-rebroadcast-result.error {
     color: #ff9b9b;
 }
+
+.relay-nip65-section {
+    margin-bottom: 16px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.relay-nip65-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    color: var(--text-muted);
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.relay-nip65-status.ok {
+    color: #68d391;
+    background: rgba(104, 211, 145, 0.1);
+    border: 1px solid rgba(104, 211, 145, 0.25);
+}
+
+.relay-nip65-status.warn {
+    color: #f6ad55;
+    background: rgba(246, 173, 85, 0.1);
+    border: 1px solid rgba(246, 173, 85, 0.28);
+}
+
+.relay-nip65-retry-btn {
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid rgba(246, 173, 85, 0.4);
+    background: rgba(246, 173, 85, 0.14);
+    color: #fbd38d;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.relay-nip65-retry-btn:hover:not(:disabled) {
+    background: rgba(246, 173, 85, 0.24);
+}
+
+.relay-nip65-retry-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.relay-starter-card {
+    background: rgba(255, 204, 0, 0.05);
+    border: 1px solid rgba(255, 204, 0, 0.22);
+    border-radius: 10px;
+    padding: 12px;
+}
+
+.relay-starter-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: #fff;
+    margin-bottom: 4px;
+}
+
+.relay-starter-hint {
+    font-size: 12px;
+    color: var(--text-muted);
+    line-height: 1.4;
+    margin: 0 0 10px;
+}
+
+.relay-starter-error {
+    background: rgba(255, 91, 91, 0.16);
+    color: #ff9b9b;
+    padding: 8px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    margin-bottom: 10px;
+}
+
+.relay-starter-list {
+    max-height: 168px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 6px;
+    background: rgba(0, 0, 0, 0.28);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    margin-bottom: 10px;
+}
+
+.relay-starter-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid transparent;
+    cursor: pointer;
+}
+
+.relay-starter-item:hover:not(.disabled) {
+    background: rgba(255, 255, 255, 0.07);
+}
+
+.relay-starter-item.selected {
+    background: rgba(255, 204, 0, 0.09);
+    border-color: rgba(255, 204, 0, 0.28);
+}
+
+.relay-starter-item.disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.relay-starter-item input[type="checkbox"] {
+    width: 14px;
+    height: 14px;
+    accent-color: #ffcc00;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.relay-starter-item.disabled input[type="checkbox"] {
+    cursor: not-allowed;
+}
+
+.relay-starter-url {
+    font-family: monospace;
+    font-size: 12px;
+    color: #eaeaea;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.relay-starter-footer {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.relay-starter-count {
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+.relay-starter-count.warn {
+    color: #f6ad55;
+}
+
+.relay-starter-publish-btn {
+    width: 100%;
+    padding: 10px 14px;
+    border: none;
+    border-radius: 8px;
+    background: linear-gradient(180deg, #ffcc00, #f2b500);
+    color: #0b0b0b;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+.relay-starter-publish-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(255, 204, 0, 0.25);
+}
+
+.relay-starter-publish-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.relay-nip65-badge {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: rgba(104, 211, 145, 0.14);
+    color: #68d391;
+    border: 1px solid rgba(104, 211, 145, 0.3);
+    flex-shrink: 0;
+}

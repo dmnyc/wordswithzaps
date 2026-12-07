@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useNotifications } from "../hooks/useNotifications";
 import { fetchProfile } from "../nostr/profiles";
+import { getCurrentUser } from "../nostr/client";
+import { fetchDMHistory, syncDMNotifications } from "../nostr/dm";
 import type { NostrProfile } from "../types/nostr";
 import type { Notification } from "../stores/notificationStore";
 import { MessageIcon } from "./icons/NotificationIcons";
+import UserAvatar from "./UserAvatar";
 import "./NotificationPanel.css";
 
 const MAX_PREVIEW = 50;
@@ -46,6 +49,30 @@ export default function NotificationPanel({
   );
   const inFlight = useRef<Set<string>>(new Set());
   const [activeTab, setActiveTab] = useState<TabFilter>("all");
+  const [loadingDMs, setLoadingDMs] = useState(false);
+
+  const myPubkey = getCurrentUser()?.pubkey || "";
+
+  // Ensure any cached historical DMs from dmStore are reflected in the top menu
+  useEffect(() => {
+    if (!myPubkey) return;
+    syncDMNotifications(myPubkey);
+  }, [myPubkey]);
+
+  // When opening the DMs tab, backfill historical DMs from relays if not yet fetched
+  useEffect(() => {
+    if (activeTab !== "messages" || !myPubkey) return;
+    let cancelled = false;
+    setLoadingDMs(true);
+    fetchDMHistory(myPubkey)
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingDMs(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, myPubkey]);
 
   // Auto-mark read after 500ms
   useEffect(() => {
@@ -55,6 +82,7 @@ export default function NotificationPanel({
 
   // Fetch profiles for all notification senders
   const notifPubkeys = [...new Set(notifications.map((n) => n.fromPubkey))];
+  const notifPubkeysKey = notifPubkeys.join(",");
   useEffect(() => {
     const missing = notifPubkeys.filter(
       (pk) => !profiles.has(pk) && !inFlight.current.has(pk),
@@ -81,7 +109,7 @@ export default function NotificationPanel({
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [notifPubkeys.length]);
+  }, [notifPubkeysKey]);
 
   const filtered =
     activeTab === "all"
@@ -125,7 +153,9 @@ export default function NotificationPanel({
           {activeTab === "zaps"
             ? "No zaps yet"
             : activeTab === "messages"
-              ? "No messages yet"
+              ? loadingDMs
+                ? "Loading messages..."
+                : "No messages yet"
               : "No notifications yet"}
         </div>
       ) : (
@@ -150,17 +180,10 @@ export default function NotificationPanel({
                 }}
               >
                 <div className="notification-item-avatar">
-                  {picture ? (
-                    <img
-                      src={picture}
-                      alt=""
-                      className="notification-avatar-img"
-                    />
-                  ) : (
-                    <div className="notification-avatar-fallback">
-                      {displayName.charAt(0).toUpperCase()}
-                    </div>
-                  )}
+                  <UserAvatar
+                    src={picture}
+                    className="notification-avatar-img"
+                  />
                   <span className="notification-type-badge">
                     {getTypeIcon(n.type)}
                   </span>

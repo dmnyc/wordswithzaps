@@ -251,61 +251,61 @@ describe("Board", () => {
         { letter: "A", x: 2, y: 4 },
         { letter: "T", x: 3, y: 4 },
       ];
-      // C=3, A=1, T=1 = 5, no multipliers on these positions
+      // WWZ values: C=4, A=1, T=1 = 6, no multipliers on these positions
       const score = calculateWordScore(board, placements, [
         "1,4",
         "2,4",
         "3,4",
       ]);
-      expect(score).toBe(5);
+      expect(score).toBe(6);
     });
 
     it("should apply double letter score", () => {
       const board = {};
       const placements: TilePlacement[] = [
-        { letter: "C", x: 0, y: 3 }, // DL position
-        { letter: "A", x: 1, y: 3 },
-        { letter: "T", x: 2, y: 3 },
+        { letter: "C", x: 5, y: 3 }, // DL position
+        { letter: "A", x: 6, y: 3 },
+        { letter: "T", x: 7, y: 3 },
       ];
-      // C=3*2=6, A=1, T=1 = 8
+      // C=4*2=8, A=1, T=1 = 10
       const score = calculateWordScore(board, placements, [
-        "0,3",
-        "1,3",
-        "2,3",
+        "5,3",
+        "6,3",
+        "7,3",
       ]);
-      expect(score).toBe(8);
+      expect(score).toBe(10);
     });
 
-    it("should apply triple word score", () => {
+    it("should apply quadruple letter score", () => {
       const board = {};
       const placements: TilePlacement[] = [
-        { letter: "C", x: 0, y: 0 }, // TW position
-        { letter: "A", x: 1, y: 0 },
-        { letter: "T", x: 2, y: 0 },
+        { letter: "C", x: 4, y: 0 }, // QL position
+        { letter: "A", x: 5, y: 0 },
+        { letter: "T", x: 6, y: 0 },
       ];
-      // C=3, A=1, T=1 = 5 * 3 = 15
+      // C=4*4=16, A=1, T=1 = 18
       const score = calculateWordScore(board, placements, [
-        "0,0",
-        "1,0",
-        "2,0",
+        "4,0",
+        "5,0",
+        "6,0",
       ]);
-      expect(score).toBe(15);
+      expect(score).toBe(18);
     });
 
-    it("should apply center star as double word on first move", () => {
+    it("should apply ZAP bonus (+21) at corner and center", () => {
       const board = {};
       const placements: TilePlacement[] = [
         { letter: "C", x: 6, y: 7 },
-        { letter: "A", x: 7, y: 7 }, // STAR/center
+        { letter: "A", x: 7, y: 7 }, // ZAP/center (+21)
         { letter: "T", x: 8, y: 7 },
       ];
-      // C=3, A=1, T=1 = 5 * 2 = 10
+      // C=4, A=1, T=1 = 6 + 21 = 27
       const score = calculateWordScore(board, placements, [
         "6,7",
         "7,7",
         "8,7",
       ]);
-      expect(score).toBe(10);
+      expect(score).toBe(27);
     });
   });
 
@@ -314,6 +314,16 @@ describe("Board", () => {
       const result = validateMove({}, []);
       expect(result.valid).toBe(false);
       expect(result.error).toBe("No tiles placed");
+    });
+
+    it("should reject duplicate coordinates in same move", () => {
+      const placements: TilePlacement[] = [
+        { letter: "C", x: 7, y: 7 },
+        { letter: "A", x: 7, y: 7 },
+      ];
+      const result = validateMove({}, placements);
+      expect(result.valid).toBe(false);
+      expect(result.error).toContain("Duplicate placement");
     });
 
     it("should reject move on occupied position", () => {
@@ -401,7 +411,7 @@ describe("Board", () => {
         { letter: "A", x: 7, y: 7, isBlank: true },
       ];
       const newBoard = applyPlacements(board, placements);
-      expect(newBoard["7,7"]).toBe("BLANK");
+      expect(newBoard["7,7"]).toEqual({ letter: "A", isBlank: true });
     });
   });
 });

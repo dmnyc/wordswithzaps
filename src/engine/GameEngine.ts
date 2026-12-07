@@ -256,8 +256,8 @@ export class GameEngine {
       tilesToExchange.length,
     );
 
-    // Add exchanged tiles back to bag (at end)
-    const newBag = [...tempBag, ...tilesToExchange];
+    // Add exchanged tiles back to bag and reshuffle so returned tiles are randomly distributed
+    const newBag = shuffleArray([...tempBag, ...tilesToExchange]);
 
     const opponent = this.getOpponent(state, playerPubkey);
 

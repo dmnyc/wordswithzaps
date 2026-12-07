@@ -3,10 +3,13 @@ import { nip19 } from "nostr-tools";
 import { hexToBytes } from "@noble/hashes/utils";
 import { NDKPrivateKeySigner } from "@nostr-dev-kit/ndk";
 import { getCurrentUser, getNDK } from "../nostr/client";
+import { encryptToNcryptsec } from "../nostr/keys";
 import { fetchProfileMetadata, updateProfile } from "../nostr/profiles";
 import { uploadImage } from "../nostr/imageUpload";
+import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
 import { CameraIcon } from "./icons/LoginIcons";
 import { ZTileLoader } from "./ZTileLoader";
+import UserAvatar from "./UserAvatar";
 import "./ProfileSettings.css";
 
 interface ProfileSettingsProps {
@@ -40,9 +43,13 @@ const initialFormState: FormState = {
 };
 
 export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
+  useBodyScrollLock(true);
   const [formState, setFormState] = useState<FormState>(initialFormState);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [backupPassword, setBackupPassword] = useState("");
+  const [encryptingBackup, setEncryptingBackup] = useState(false);
+  const [showRawBackup, setShowRawBackup] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [uploadingPicture, setUploadingPicture] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
@@ -211,6 +218,51 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
     [onClose],
   );
 
+  const downloadEncryptedKeyBackup = useCallback(async () => {
+    const signer = getNDK().signer;
+    if (!(signer instanceof NDKPrivateKeySigner)) return;
+    const privKeyHex = signer.privateKey;
+    if (!privKeyHex || !user?.npub) return;
+    if (!backupPassword) {
+      onToast?.("Enter a password to encrypt your key backup", "error");
+      return;
+    }
+
+    setEncryptingBackup(true);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const ncryptsec = encryptToNcryptsec(privKeyHex, backupPassword);
+      const date = new Date().toISOString().split("T")[0];
+      const content = `Words With Zaps - Encrypted Nostr Keys Backup (NIP-49)
+Generated: ${new Date().toLocaleString()}
+
+ENCRYPTED PRIVATE KEY (ncryptsec — requires your password to unlock):
+${ncryptsec}
+
+PUBLIC KEY (safe to share):
+${user.npub}
+
+Keep this file and remember your password. Anyone with both can access your account.`;
+
+      const blob = new Blob([content], { type: "text/plain" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `wordswithzaps-ncryptsec-${date}.txt`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setBackupPassword("");
+      onToast?.("Encrypted ncryptsec backup downloaded", "success");
+    } catch (err) {
+      onToast?.(
+        err instanceof Error ? err.message : "Failed to encrypt key backup",
+        "error",
+      );
+    } finally {
+      setEncryptingBackup(false);
+    }
+  }, [user?.npub, backupPassword, onToast]);
+
   const downloadKeyBackup = useCallback(() => {
     const signer = getNDK().signer;
     if (!(signer instanceof NDKPrivateKeySigner)) return;
@@ -219,16 +271,16 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
 
     const nsec = nip19.nsecEncode(hexToBytes(privKeyHex));
     const date = new Date().toISOString().split("T")[0];
-    const content = `Words With Zaps - Nostr Keys Backup
+    const content = `Words With Zaps - Nostr Keys Backup (UNENCRYPTED)
 Generated: ${new Date().toLocaleString()}
 
-PRIVATE KEY (keep secret!):
+PRIVATE KEY (keep secret! Unencrypted nsec):
 ${nsec}
 
 PUBLIC KEY (safe to share):
 ${user.npub}
 
-WARNING: Never share your private key. Store this file securely.`;
+WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypted ncryptsec.`;
 
     const blob = new Blob([content], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
@@ -237,7 +289,7 @@ WARNING: Never share your private key. Store this file securely.`;
     a.download = `wordswithzaps-keys-${date}.txt`;
     a.click();
     URL.revokeObjectURL(url);
-    onToast?.("Key backup downloaded", "success");
+    onToast?.("Unencrypted nsec backup downloaded", "info");
   }, [user?.npub, onToast]);
 
   const displayNameForPreview =
@@ -298,18 +350,11 @@ WARNING: Never share your private key. Store this file securely.`;
             {/* Avatar */}
             <div className="profile-avatar-section">
               <div className="profile-avatar-container">
-                <div
+                <UserAvatar
+                  src={formState.picture}
+                  alt={displayNameForPreview}
                   className={`profile-avatar-preview ${formState.picture ? "has-image" : ""}`}
-                  style={
-                    formState.picture
-                      ? { backgroundImage: `url(${formState.picture})` }
-                      : undefined
-                  }
-                >
-                  {!formState.picture && (
-                    <span className="profile-avatar-placeholder">👤</span>
-                  )}
-                </div>
+                />
                 <button
                   className="profile-avatar-upload-btn"
                   onClick={() => pictureInputRef.current?.click()}
@@ -513,17 +558,53 @@ WARNING: Never share your private key. Store this file securely.`;
               </div>
             </div>
 
-            {/* Key backup for nsec users */}
+            {/* Key backup for private-key users */}
             {isNsecUser && (
               <div className="profile-key-backup">
-                <span className="profile-key-backup-label">Key Backup</span>
-                <button
-                  className="profile-btn secondary"
-                  onClick={downloadKeyBackup}
-                  type="button"
-                >
-                  Download nsec backup
-                </button>
+                <span className="profile-key-backup-label">
+                  Encrypted Key Backup (ncryptsec · Recommended)
+                </span>
+                <div className="profile-key-backup-row">
+                  <input
+                    type="password"
+                    className="profile-input"
+                    placeholder="Password to encrypt backup"
+                    value={backupPassword}
+                    onChange={(e) => setBackupPassword(e.target.value)}
+                    disabled={encryptingBackup}
+                  />
+                  <button
+                    className="profile-btn primary"
+                    onClick={downloadEncryptedKeyBackup}
+                    disabled={!backupPassword || encryptingBackup}
+                    type="button"
+                  >
+                    {encryptingBackup ? "Encrypting..." : "Download ncryptsec"}
+                  </button>
+                </div>
+                {!showRawBackup ? (
+                  <button
+                    className="profile-raw-backup-link"
+                    onClick={() => setShowRawBackup(true)}
+                    type="button"
+                  >
+                    Export unencrypted nsec instead (not recommended)
+                  </button>
+                ) : (
+                  <div className="profile-raw-backup-box">
+                    <span className="profile-raw-backup-warning">
+                      Unencrypted nsec backups are discouraged — anyone who sees
+                      the file can control your account.
+                    </span>
+                    <button
+                      className="profile-btn secondary"
+                      onClick={downloadKeyBackup}
+                      type="button"
+                    >
+                      Download unencrypted nsec
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 

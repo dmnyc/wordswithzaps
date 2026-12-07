@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   BOARD_SIZE,
   RACK_SIZE,
+  BINGO_BONUS,
+  ZAP_BONUS_POINTS,
   LETTER_VALUES,
   TILE_DISTRIBUTION,
   getMultiplier,
@@ -24,15 +26,21 @@ describe('constants', () => {
       expect(CENTER_POSITION.x).toBe(7);
       expect(CENTER_POSITION.y).toBe(7);
     });
+
+    it('should have Words With Zaps bonus constants', () => {
+      expect(BINGO_BONUS).toBe(42);
+      expect(ZAP_BONUS_POINTS).toBe(21);
+    });
   });
 
   describe('LETTER_VALUES', () => {
-    it('should have correct values for common letters', () => {
+    it('should have correct Words With Zaps values for letters', () => {
       expect(LETTER_VALUES['A']).toBe(1);
       expect(LETTER_VALUES['E']).toBe(1);
-      expect(LETTER_VALUES['Z']).toBe(10);
+      expect(LETTER_VALUES['C']).toBe(4);
       expect(LETTER_VALUES['Q']).toBe(10);
-      expect(LETTER_VALUES['X']).toBe(8);
+      expect(LETTER_VALUES['X']).toBe(9);
+      expect(LETTER_VALUES['Z']).toBe(11);
     });
 
     it('should have BLANK worth 0', () => {
@@ -45,58 +53,54 @@ describe('constants', () => {
   });
 
   describe('TILE_DISTRIBUTION', () => {
-    it('should total 100 tiles', () => {
+    it('should total 99 tiles', () => {
       const total = Object.values(TILE_DISTRIBUTION).reduce((a, b) => a + b, 0);
-      expect(total).toBe(100);
+      expect(total).toBe(99);
     });
 
     it('should have correct counts for common letters', () => {
-      expect(TILE_DISTRIBUTION['E']).toBe(12);
+      expect(TILE_DISTRIBUTION['E']).toBe(11);
       expect(TILE_DISTRIBUTION['A']).toBe(9);
       expect(TILE_DISTRIBUTION['Q']).toBe(1);
       expect(TILE_DISTRIBUTION['Z']).toBe(1);
     });
 
-    it('should have 2 blank tiles', () => {
-      expect(TILE_DISTRIBUTION['BLANK']).toBe(2);
+    it('should have 4 blank tiles', () => {
+      expect(TILE_DISTRIBUTION['BLANK']).toBe(4);
     });
   });
 
   describe('getMultiplier', () => {
-    it('should return TW for corner positions', () => {
-      expect(getMultiplier(0, 0)).toBe('TW');
-      expect(getMultiplier(0, 14)).toBe('TW');
-      expect(getMultiplier(14, 0)).toBe('TW');
-      expect(getMultiplier(14, 14)).toBe('TW');
+    it('should return ZAP for corner positions and center', () => {
+      expect(getMultiplier(0, 0)).toBe('ZAP');
+      expect(getMultiplier(0, 14)).toBe('ZAP');
+      expect(getMultiplier(14, 0)).toBe('ZAP');
+      expect(getMultiplier(14, 14)).toBe('ZAP');
+      expect(getMultiplier(7, 7)).toBe('ZAP');
     });
 
-    it('should return TW for edge midpoints', () => {
-      expect(getMultiplier(0, 7)).toBe('TW');
-      expect(getMultiplier(7, 0)).toBe('TW');
-      expect(getMultiplier(14, 7)).toBe('TW');
-      expect(getMultiplier(7, 14)).toBe('TW');
-    });
-
-    it('should return STAR for center', () => {
-      expect(getMultiplier(7, 7)).toBe('STAR');
-    });
-
-    it('should return DW for diagonal positions', () => {
-      expect(getMultiplier(1, 1)).toBe('DW');
+    it('should return DW for double word positions', () => {
+      expect(getMultiplier(7, 1)).toBe('DW');
       expect(getMultiplier(2, 2)).toBe('DW');
-      expect(getMultiplier(13, 13)).toBe('DW');
+      expect(getMultiplier(12, 2)).toBe('DW');
+      expect(getMultiplier(1, 7)).toBe('DW');
+      expect(getMultiplier(13, 7)).toBe('DW');
+      expect(getMultiplier(12, 12)).toBe('DW');
     });
 
-    it('should return TL for triple letter positions', () => {
-      expect(getMultiplier(1, 5)).toBe('TL');
-      expect(getMultiplier(5, 1)).toBe('TL');
-      expect(getMultiplier(5, 5)).toBe('TL');
+    it('should return QL for quadruple letter positions', () => {
+      expect(getMultiplier(4, 0)).toBe('QL');
+      expect(getMultiplier(10, 0)).toBe('QL');
+      expect(getMultiplier(0, 4)).toBe('QL');
+      expect(getMultiplier(7, 4)).toBe('QL');
+      expect(getMultiplier(4, 7)).toBe('QL');
     });
 
     it('should return DL for double letter positions', () => {
-      expect(getMultiplier(0, 3)).toBe('DL');
-      expect(getMultiplier(2, 6)).toBe('DL');
-      expect(getMultiplier(3, 0)).toBe('DL');
+      expect(getMultiplier(5, 3)).toBe('DL');
+      expect(getMultiplier(3, 5)).toBe('DL');
+      expect(getMultiplier(6, 6)).toBe('DL');
+      expect(getMultiplier(8, 8)).toBe('DL');
     });
 
     it('should return null for regular positions', () => {
@@ -106,9 +110,9 @@ describe('constants', () => {
   });
 
   describe('createTileBag', () => {
-    it('should create bag with 100 tiles', () => {
+    it('should create bag with 99 tiles', () => {
       const bag = createTileBag();
-      expect(bag).toHaveLength(100);
+      expect(bag).toHaveLength(99);
     });
 
     it('should have correct letter counts', () => {
@@ -117,10 +121,10 @@ describe('constants', () => {
       for (const tile of bag) {
         counts[tile] = (counts[tile] || 0) + 1;
       }
-      expect(counts['E']).toBe(12);
+      expect(counts['E']).toBe(11);
       expect(counts['A']).toBe(9);
       expect(counts['Z']).toBe(1);
-      expect(counts['BLANK']).toBe(2);
+      expect(counts['BLANK']).toBe(4);
     });
   });
 
@@ -150,7 +154,6 @@ describe('constants', () => {
       for (let i = 0; i < 100; i++) {
         results.add(shuffleArray(arr).join(','));
       }
-      // With 10 elements and 100 shuffles, we should get many unique orderings
       expect(results.size).toBeGreaterThan(50);
     });
   });

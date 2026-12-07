@@ -1,5 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import type { NDKUser } from "@nostr-dev-kit/ndk";
+import {
+  NDKNip07Signer,
+  NDKRelayAuthPolicies,
+  type NDKUser,
+} from "@nostr-dev-kit/ndk";
 import {
   initializeNDK,
   getNDK,
@@ -15,6 +19,7 @@ import {
   getConnectedRelayCount,
   getRelayUrls,
   getConnectedRelayUrls,
+  loadUserRelays,
   disconnect,
   type Nip46Stage,
 } from "../nostr/client";
@@ -49,7 +54,12 @@ export interface UseNostrReturn {
   connect: () => Promise<void>;
   connectWithPrivateKey: (privateKeyHex: string) => Promise<void>;
   connectWithBunker: (bunkerUri: string) => Promise<void>;
-  generateKeypair: () => { nsec: string; npub: string; secretKeyHex: string };
+  generateKeypair: () => {
+    nsec: string;
+    npub: string;
+    pubkey: string;
+    secretKeyHex: string;
+  };
   startNostrConnect: () => Promise<NostrConnectSession>;
   waitForNostrConnect: (session: NostrConnectSession) => Promise<void>;
   cancelNostrConnect: () => void;
@@ -162,12 +172,18 @@ export function useNostr(): UseNostrReturn {
         // Initialize NDK (non-blocking)
         await initializeNDK();
 
-        // Create user from stored pubkey immediately
+        // Attach NIP-07 signer & NIP-42 auth policy right away so signing/auth works immediately
         const ndk = getNDK();
-        const quickUser = ndk.getUser({ pubkey: storedPubkey });
+        ndk.signer = new NDKNip07Signer();
+        ndk.relayAuthDefaultPolicy = NDKRelayAuthPolicies.signIn({ ndk });
 
-        // Set currentUser in client module so isConnected() returns true
+        const quickUser = ndk.getUser({ pubkey: storedPubkey });
         setCurrentUser(quickUser);
+
+        // Start loading user's NIP-65 read + write relays immediately
+        loadUserRelays(storedPubkey).catch((err) =>
+          console.warn("[useNostr] Failed to load user relays:", err),
+        );
 
         if (!cancelled) {
           setUser(quickUser);
