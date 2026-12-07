@@ -4,13 +4,19 @@ import { WalletKind } from "../types/wallet";
 import {
   initializeWalletManager,
   connectWallet,
+  connectNwc,
   disconnectWallet,
+  suspendWalletSession,
+  restoreWalletForUser,
+  setWalletPreference,
   refreshBalance,
+  setStableBalance as walletSetStableBalance,
   zapUser as walletZapUser,
   isWalletReady,
   getWalletStoreState,
   subscribeToWalletStore,
   hasSparkMnemonic,
+  hasNwcUri,
 } from "../wallet/walletManager";
 import {
   disableBitcoinConnect,
@@ -23,6 +29,11 @@ import {
   importAndConnectWallet as importSparkWallet,
   subscribeToSparkState,
 } from "../wallet/spark";
+import {
+  getNwcState,
+  subscribeToNwcState,
+  type NwcCapabilities,
+} from "../wallet/nwc";
 import { getCurrentUser } from "../nostr/client";
 
 export interface UseWalletReturn {
@@ -34,7 +45,19 @@ export interface UseWalletReturn {
   // Spark
   createSparkWallet: () => Promise<string>; // returns mnemonic
   importSparkWallet: (mnemonic: string) => Promise<void>;
+  reconnectSparkWallet: () => Promise<void>;
   hasSparkWallet: boolean;
+  setStableBalance: (enabled: boolean) => Promise<boolean>;
+
+  // NWC (Bring Your Own NWC)
+  connectNwcWallet: (
+    uri: string,
+    options?: { name?: string },
+  ) => Promise<void>;
+  reconnectNwcWallet: () => Promise<void>;
+  hasNwcWallet: boolean;
+  nwcCapabilities: NwcCapabilities;
+  nwcLightningAddress: string | null;
 
   // Bitcoin Connect
   bitcoinConnectEnabled: boolean;
@@ -48,7 +71,12 @@ export interface UseWalletReturn {
   disconnectBitcoinConnect: () => Promise<void>;
 
   // General
-  disconnect: (walletId?: string) => Promise<void>;
+  disconnect: (
+    walletId?: string,
+    options?: { clearFromBrowser?: boolean },
+  ) => Promise<void>;
+  suspendSession: (pubkey?: string) => Promise<void>;
+  restoreWalletForUser: (pubkey: string) => Promise<boolean>;
   setActiveWallet: (walletId: string) => Promise<void>;
   zapUser: (params: ZapParams) => Promise<string>;
   refreshBalance: (forceSync?: boolean) => Promise<void>;
@@ -66,16 +94,24 @@ function mapToWalletState(
       ? bcState.balance
       : undefined;
 
-  const providerType = storeState.activeWallet
+  const isSpark = storeState.activeWallet?.kind === WalletKind.SPARK;
+  const isNwc = storeState.activeWallet?.kind === WalletKind.NWC;
+
+  const providerType = isSpark
     ? "spark"
-    : bcState.connected
-      ? "bitcoin-connect"
-      : "none";
+    : isNwc
+      ? "nwc"
+      : bcState.connected
+        ? "bitcoin-connect"
+        : "none";
 
   return {
     connected: storeState.connected || bcState.connected,
     providerType,
     balance,
+    usdbBalanceRaw: isSpark ? storeState.usdbBalanceRaw : null,
+    usdbBalanceFormatted: isSpark ? storeState.usdbBalanceFormatted : null,
+    stableBalanceActive: isSpark ? storeState.stableBalanceActive : false,
     loading: storeState.loading,
     activeWallet: storeState.activeWallet,
     wallets: storeState.wallets,
@@ -87,6 +123,7 @@ export function useWallet(): UseWalletReturn {
     getWalletStoreState(),
   );
   const [bcState, setBcState] = useState(() => getBitcoinConnectState());
+  const [nwcState, setNwcState] = useState(() => getNwcState());
   const initialized = useRef(false);
 
   // Initialize wallet manager on mount
@@ -109,6 +146,15 @@ export function useWallet(): UseWalletReturn {
   useEffect(() => {
     const unsubscribe = subscribeToSparkState(() => {
       // Spark state change may affect wallet store state
+      setWalletStoreState(getWalletStoreState());
+    });
+    return unsubscribe;
+  }, []);
+
+  // Subscribe to NWC state changes
+  useEffect(() => {
+    const unsubscribe = subscribeToNwcState(() => {
+      setNwcState(getNwcState());
       setWalletStoreState(getWalletStoreState());
     });
     return unsubscribe;
@@ -160,17 +206,67 @@ export function useWallet(): UseWalletReturn {
     }
   }, []);
 
+  const handleReconnectSparkWallet = useCallback(async () => {
+    const result = await connectWallet(WalletKind.SPARK);
+    if (!result.success) {
+      throw new Error(result.error || "Failed to reconnect Spark wallet");
+    }
+  }, []);
+
+  const handleConnectNwcWallet = useCallback(
+    async (uri: string, options?: { name?: string }) => {
+      const result = await connectNwc(uri, options);
+      if (!result.success) {
+        throw new Error(result.error || "Failed to connect NWC wallet");
+      }
+    },
+    [],
+  );
+
+  const handleReconnectNwcWallet = useCallback(async () => {
+    const result = await connectWallet(WalletKind.NWC);
+    if (!result.success) {
+      throw new Error(result.error || "Failed to reconnect NWC wallet");
+    }
+  }, []);
+
+  const handleSetStableBalance = useCallback(async (enabled: boolean) => {
+    return walletSetStableBalance(enabled);
+  }, []);
+
   const handleConnectBitcoinConnect = useCallback(async () => {
-    await connectBitcoinConnect();
+    const currentUser = getCurrentUser();
+    await connectBitcoinConnect(currentUser?.pubkey);
+    if (currentUser?.pubkey) {
+      setWalletPreference(currentUser.pubkey, "bitcoin-connect");
+    }
   }, []);
 
   const handleDisconnectBitcoinConnect = useCallback(async () => {
-    await disableBitcoinConnect();
+    const currentUser = getCurrentUser();
+    await disableBitcoinConnect(currentUser?.pubkey);
+    if (currentUser?.pubkey) {
+      setWalletPreference(currentUser.pubkey, "none");
+    }
   }, []);
 
-  const handleDisconnect = useCallback(async (walletId?: string) => {
-    await disconnectWallet(walletId);
+  const handleDisconnect = useCallback(
+    async (walletId?: string, options?: { clearFromBrowser?: boolean }) => {
+      await disconnectWallet(walletId, options);
+    },
+    [],
+  );
+
+  const handleSuspendSession = useCallback(async (pubkey?: string) => {
+    await suspendWalletSession(pubkey);
   }, []);
+
+  const handleRestoreWalletForUser = useCallback(
+    async (pubkey: string): Promise<boolean> => {
+      return restoreWalletForUser(pubkey);
+    },
+    [],
+  );
 
   const handleSetActiveWallet = useCallback(async (walletId: string) => {
     const { setActiveWallet: setActive } =
@@ -189,14 +285,31 @@ export function useWallet(): UseWalletReturn {
     await refreshBalance(forceSync);
   }, []);
 
-  // Check if user has a Spark wallet mnemonic stored
+  // Check if user has a Spark wallet mnemonic or NWC URI stored
   // Re-check whenever wallet store state changes (e.g., after disconnect)
   const currentUser = getCurrentUser();
   const hasSparkWallet = React.useMemo(() => {
-    // This dependency on walletStoreState ensures re-check after wallet changes
     void walletStoreState;
     return currentUser?.pubkey ? hasSparkMnemonic(currentUser.pubkey) : false;
   }, [currentUser?.pubkey, walletStoreState]);
+
+  const hasNwcWallet = React.useMemo(() => {
+    void walletStoreState;
+    return currentUser?.pubkey ? hasNwcUri(currentUser.pubkey) : false;
+  }, [currentUser?.pubkey, walletStoreState]);
+
+  const nwcCapabilities: NwcCapabilities = nwcState.connected
+    ? nwcState.capabilities
+    : walletStoreState.activeWallet?.kind === WalletKind.NWC &&
+        walletStoreState.activeWallet.data?.capabilities
+      ? walletStoreState.activeWallet.data.capabilities
+      : { pay: true, balance: true, receive: false, history: false };
+
+  const nwcLightningAddress =
+    nwcState.lightningAddress ??
+    (walletStoreState.activeWallet?.kind === WalletKind.NWC
+      ? (walletStoreState.activeWallet.data?.lud16 ?? null)
+      : null);
 
   return {
     state: mapToWalletState(walletStoreState, bcState),
@@ -205,7 +318,15 @@ export function useWallet(): UseWalletReturn {
 
     createSparkWallet: handleCreateSparkWallet,
     importSparkWallet: handleImportSparkWallet,
+    reconnectSparkWallet: handleReconnectSparkWallet,
     hasSparkWallet,
+    setStableBalance: handleSetStableBalance,
+
+    connectNwcWallet: handleConnectNwcWallet,
+    reconnectNwcWallet: handleReconnectNwcWallet,
+    hasNwcWallet,
+    nwcCapabilities,
+    nwcLightningAddress,
 
     bitcoinConnectEnabled: bcState.enabled,
     bitcoinConnectConnected: bcState.connected,
@@ -218,6 +339,8 @@ export function useWallet(): UseWalletReturn {
     disconnectBitcoinConnect: handleDisconnectBitcoinConnect,
 
     disconnect: handleDisconnect,
+    suspendSession: handleSuspendSession,
+    restoreWalletForUser: handleRestoreWalletForUser,
     setActiveWallet: handleSetActiveWallet,
     zapUser: handleZapUser,
     refreshBalance: handleRefreshBalance,

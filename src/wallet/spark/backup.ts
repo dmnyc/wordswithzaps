@@ -9,6 +9,11 @@
 
 import { NDKEvent } from "@nostr-dev-kit/ndk";
 import { getNDK } from "../../nostr/client";
+import {
+  encryptMessage,
+  decryptMessage,
+  hasNip44Support,
+} from "../../nostr/encryption";
 import { loadMnemonic } from "./storage";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
@@ -55,6 +60,7 @@ export interface SparkBackupEntry {
   encryptionMethod: "nip44" | "nip04";
   isLegacy: boolean;
   walletId?: string;
+  client?: string;
 }
 
 /**
@@ -100,11 +106,10 @@ function parseBackupTag(
 }
 
 /**
- * Check if NIP-44 encryption is available
+ * Check if NIP-44 encryption is available (NIP-07, NIP-46 bunker, or private key)
  */
 export function hasEncryptionSupport(): boolean {
-  if (typeof window === "undefined" || !window.nostr) return false;
-  return typeof (window.nostr as { nip44?: unknown }).nip44 !== "undefined";
+  return hasNip44Support();
 }
 
 /**
@@ -126,15 +131,8 @@ async function encrypt(pubkey: string, plaintext: string): Promise<string> {
     throw new Error("NIP-44 encryption not available");
   }
 
-  const nip44 = (
-    window.nostr as {
-      nip44: {
-        encrypt: (pubkey: string, plaintext: string) => Promise<string>;
-      };
-    }
-  ).nip44;
   return await withTimeout(
-    nip44.encrypt(pubkey, plaintext),
+    encryptMessage(pubkey, plaintext),
     NIP07_OPERATION_TIMEOUT,
     "NIP-44 encryption",
   );
@@ -148,15 +146,8 @@ async function decrypt(pubkey: string, ciphertext: string): Promise<string> {
     throw new Error("NIP-44 decryption not available");
   }
 
-  const nip44 = (
-    window.nostr as {
-      nip44: {
-        decrypt: (pubkey: string, ciphertext: string) => Promise<string>;
-      };
-    }
-  ).nip44;
   return await withTimeout(
-    nip44.decrypt(pubkey, ciphertext),
+    decryptMessage(pubkey, ciphertext),
     NIP07_OPERATION_TIMEOUT,
     "NIP-44 decryption",
   );
@@ -286,6 +277,8 @@ export async function listSparkBackups(
       continue;
     }
 
+    const clientTag = event.tags?.find((t) => t[0] === "client")?.[1];
+
     const entry: SparkBackupEntry = {
       id: event.id || `${dTag}:${createdAt}`,
       dTag,
@@ -294,6 +287,7 @@ export async function listSparkBackups(
       encryptionMethod,
       isLegacy: parsed.isLegacy,
       walletId: parsed.walletId,
+      client: clientTag,
     };
 
     const existing = latestByTag.get(dTag);

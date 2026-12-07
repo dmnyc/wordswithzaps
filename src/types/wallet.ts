@@ -1,9 +1,10 @@
 // Wallet kind enum for multi-wallet support
 export enum WalletKind {
+  NWC = 1, // Nostr Wallet Connect (NIP-47)
   SPARK = 4, // Breez SDK Spark
 }
 
-export type WalletProviderType = "spark" | "bitcoin-connect" | "none";
+export type WalletProviderType = "spark" | "nwc" | "bitcoin-connect" | "none";
 
 // Wallet instance stored in wallet store
 export interface Wallet {
@@ -14,6 +15,19 @@ export interface Wallet {
   data?: {
     // Spark: has local mnemonic
     hasMnemonic?: boolean;
+    // Owner Nostr pubkey (hex)
+    pubkey?: string;
+    // NWC metadata
+    walletPubkey?: string;
+    relays?: string[];
+    lud16?: string;
+    alias?: string;
+    capabilities?: {
+      history: boolean;
+      receive: boolean;
+      balance: boolean;
+      pay: boolean;
+    };
   };
 }
 
@@ -29,6 +43,22 @@ export interface SparkPayment {
   createdAt: number;
   settledAt?: number;
   status: "pending" | "succeeded" | "failed";
+  /** Asset type: BTC (sats) or Spark token (e.g. USDB) */
+  asset?: "btc" | "token";
+  /** Spark token bech32m identifier (e.g. USDB btkn1...) */
+  tokenIdentifier?: string;
+  /** Token ticker symbol (e.g. "USDB") */
+  tokenTicker?: string;
+  /** Token decimal places (6 for USDB) */
+  tokenDecimals?: number;
+  /** Raw integer base units as decimal string */
+  tokenAmountRaw?: string;
+  /** Human-readable token amount (e.g. "5.00") */
+  tokenAmountFormatted?: string;
+  /** Optional raw NIP-57 kind 9734 zap request JSON (from lnurlReceiveMetadata) */
+  zapRequestJson?: string;
+  /** Optional conversion note (e.g. "Converted via USDB") */
+  conversionNote?: string;
 }
 
 export interface ZapParams {
@@ -51,6 +81,12 @@ export interface WalletState {
   connected: boolean;
   providerType: WalletProviderType;
   balance?: number;
+  /** Raw USDB balance in base units (6 decimals) as a decimal string */
+  usdbBalanceRaw?: string | null;
+  /** Human-readable USDB balance (e.g. "12.50") */
+  usdbBalanceFormatted?: string | null;
+  /** Whether Breez Stable Balance (USDB auto-conversion) is enabled */
+  stableBalanceActive?: boolean;
   error?: string;
   loading?: boolean;
   activeWallet?: Wallet | null;
@@ -85,4 +121,8 @@ export interface Transaction {
   status: "pending" | "succeeded" | "failed";
   zapPubkey?: string; // Sender (incoming) or recipient (outgoing) pubkey from NIP-57 zap request
   zapComment?: string; // Comment from the zap request content field
+  asset?: "btc" | "token";
+  tokenTicker?: string;
+  tokenAmountFormatted?: string;
+  conversionNote?: string;
 }

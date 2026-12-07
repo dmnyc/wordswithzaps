@@ -1,10 +1,19 @@
 /**
  * Spark Wallet Module
  *
- * Self-custodial Lightning wallet integration using Breez SDK Spark.
- * Adapted from zapcooking's implementation for React.
+ * Self-custodial Lightning & Spark (BTC + USDB) wallet integration
+ * using @breeztech/breez-sdk-spark v0.29.x.
  */
 
+import type {
+  BreezSdk,
+  ConversionOptions,
+  Payment,
+  PrepareLnurlPayRequest,
+  PrepareSendPaymentRequest,
+  SdkEvent,
+  TokenBalance,
+} from "@breeztech/breez-sdk-spark/web";
 import {
   saveMnemonic,
   loadMnemonic,
@@ -13,8 +22,14 @@ import {
 } from "./storage";
 import type { SparkPayment } from "../../types/wallet";
 
+// --- USDB Stable Balance Constants (Spark Mainnet) ---
+export const USDB_TOKEN_IDENTIFIER =
+  "btkn1xgrvjwey5ngcagvap2dzzvsy4uk8ua9x69k82dwvt5e7ef9drm9qztux87";
+export const USDB_LABEL = "USDB";
+export const USDB_DECIMALS = 6;
+
 // --- State ---
-let _sdkInstance: any = null;
+let _sdkInstance: BreezSdk | null = null;
 let _wasmInitialized = false;
 let _currentPubkey: string | null = null;
 let _eventListenerId: string | null = null;
@@ -24,6 +39,10 @@ type StateListener = () => void;
 const stateListeners: Set<StateListener> = new Set();
 
 let _walletBalance: number | null = null;
+let _usdbBalanceRaw: string | null = null;
+let _usdbBalanceFormatted: string | null = null;
+let _stableBalanceActive = false;
+let _sparkAddress: string | null = null;
 let _walletInitialized = false;
 let _sparkLoading = false;
 let _lightningAddress: string | null = null;
@@ -40,10 +59,257 @@ function notifyListeners() {
   });
 }
 
+// --- Pure Token & Payment Helpers (exported for UI and unit tests) ---
+
+/**
+ * Format raw integer token base units into a human-readable decimal string
+ * without floating-point precision loss.
+ * Examples (decimals=6): 0n -> "0.00", 12500000n -> "12.50", 1234567n -> "1.234567"
+ */
+export function formatTokenAmount(
+  rawUnits: bigint | string | number,
+  decimals: number = USDB_DECIMALS,
+  minFractionDigits = 2,
+): string {
+  if (typeof rawUnits === "number" && !Number.isFinite(rawUnits)) {
+    throw new Error("Token amount must be a finite number");
+  }
+  const value =
+    typeof rawUnits === "bigint"
+      ? rawUnits
+      : BigInt(
+          typeof rawUnits === "number" ? Math.trunc(rawUnits) : rawUnits || "0",
+        );
+
+  const negative = value < 0n;
+  const abs = negative ? -value : value;
+
+  if (decimals <= 0) {
+    return `${negative ? "-" : ""}${abs.toString()}`;
+  }
+
+  const divisor = 10n ** BigInt(decimals);
+  const whole = abs / divisor;
+  const fraction = abs % divisor;
+
+  const fullFraction = fraction.toString().padStart(decimals, "0");
+  // Trim trailing zeros down to minFractionDigits
+  const minDigits = Math.min(Math.max(0, minFractionDigits), decimals);
+  let trimmed = fullFraction.replace(/0+$/, "");
+  if (trimmed.length < minDigits) {
+    trimmed = trimmed.padEnd(minDigits, "0");
+  }
+
+  const sign = negative ? "-" : "";
+  return trimmed.length > 0
+    ? `${sign}${whole.toString()}.${trimmed}`
+    : `${sign}${whole.toString()}`;
+}
+
+/**
+ * Parse a human-readable token decimal string (e.g. "5.25" or ".5") into exact integer
+ * base units (bigint) for the given number of decimals.
+ */
+export function parseTokenAmount(
+  amountStr: string,
+  decimals: number = USDB_DECIMALS,
+): bigint {
+  const cleaned = amountStr.trim().replace(/^\$/, "").replace(/,/g, "");
+  if (!/^(\d+(\.\d+)?|\.\d+)$/.test(cleaned)) {
+    throw new Error("Please enter a valid positive amount");
+  }
+
+  const [rawWhole, fracPart = ""] = cleaned.split(".");
+  const wholePart = rawWhole || "0";
+  if (fracPart.length > decimals) {
+    throw new Error(`Amount can have at most ${decimals} decimal places`);
+  }
+
+  const paddedFrac = fracPart.padEnd(decimals, "0");
+  const raw = BigInt(`${wholePart}${paddedFrac}`);
+  if (raw <= 0n) {
+    throw new Error("Amount must be greater than 0");
+  }
+  return raw;
+}
+
+/**
+ * Extract USDB token balance from GetInfoResponse.tokenBalances (supports both Map and plain object).
+ */
+export function extractUsdbBalance(
+  tokenBalances:
+    | Map<string, TokenBalance>
+    | Record<string, TokenBalance>
+    | undefined
+    | null,
+): { raw: bigint; formatted: string; decimals: number } | null {
+  if (!tokenBalances) return null;
+
+  let entry: TokenBalance | undefined;
+  if (tokenBalances instanceof Map) {
+    entry = tokenBalances.get(USDB_TOKEN_IDENTIFIER);
+    if (!entry) {
+      for (const value of tokenBalances.values()) {
+        if (value?.tokenMetadata?.ticker?.toUpperCase() === USDB_LABEL) {
+          entry = value;
+          break;
+        }
+      }
+    }
+  } else if (typeof tokenBalances === "object") {
+    entry = tokenBalances[USDB_TOKEN_IDENTIFIER];
+    if (!entry) {
+      for (const value of Object.values(tokenBalances)) {
+        if (value?.tokenMetadata?.ticker?.toUpperCase() === USDB_LABEL) {
+          entry = value;
+          break;
+        }
+      }
+    }
+  }
+
+  if (!entry) return null;
+
+  const decimals = entry.tokenMetadata?.decimals ?? USDB_DECIMALS;
+  const raw =
+    typeof entry.balance === "bigint"
+      ? entry.balance
+      : BigInt(entry.balance ?? 0);
+  return {
+    raw,
+    formatted: formatTokenAmount(raw, decimals, 2),
+    decimals,
+  };
+}
+
+/**
+ * Extract Lightning/Spark preimage from a Breez SDK 0.29 Payment.
+ */
+export function extractPaymentPreimage(payment: Payment | undefined): string {
+  if (!payment?.details) return "";
+  if (
+    payment.details.type === "lightning" ||
+    payment.details.type === "spark"
+  ) {
+    return payment.details.htlcDetails?.preimage || "";
+  }
+  return "";
+}
+
+/**
+ * Map a Breez SDK 0.29 Payment to our internal SparkPayment representation.
+ * Handles BTC (Lightning, Spark, on-chain) and Spark tokens (including USDB).
+ */
+export function mapSdkPayment(p: Payment): SparkPayment {
+  const isIncoming = p.paymentType === "receive";
+
+  let timestamp = Number(p.timestamp || Math.floor(Date.now() / 1000));
+  if (timestamp > 4102444800) {
+    timestamp = Math.floor(timestamp / 1000);
+  }
+
+  const status: SparkPayment["status"] =
+    p.status === "completed"
+      ? "succeeded"
+      : p.status === "failed"
+        ? "failed"
+        : "pending";
+
+  const details = p.details;
+  const hasConversion =
+    Boolean(p.conversionDetails?.conversions?.length) ||
+    Boolean(
+      details &&
+        "conversionInfo" in details &&
+        details.conversionInfo !== undefined,
+    );
+
+  // Token payment (e.g., USDB)
+  if (details?.type === "token") {
+    const decimals = details.metadata?.decimals ?? USDB_DECIMALS;
+    const ticker =
+      details.metadata?.ticker ||
+      (details.metadata?.identifier === USDB_TOKEN_IDENTIFIER
+        ? USDB_LABEL
+        : "TOKEN");
+    const rawAmount =
+      typeof p.amount === "bigint" ? p.amount : BigInt(p.amount ?? 0);
+    const formatted = formatTokenAmount(rawAmount, decimals, 2);
+
+    const description =
+      details.invoiceDetails?.description ||
+      (hasConversion ? `Stable Balance (${ticker})` : `${ticker} transfer`);
+
+    return {
+      id: p.id || details.txHash || String(Date.now()),
+      type: isIncoming ? "incoming" : "outgoing",
+      amountSats: 0,
+      description,
+      createdAt: timestamp,
+      status,
+      asset: "token",
+      tokenIdentifier: details.metadata?.identifier,
+      tokenTicker: ticker,
+      tokenDecimals: decimals,
+      tokenAmountRaw: rawAmount.toString(),
+      tokenAmountFormatted: formatted,
+      conversionNote: hasConversion ? `Auto-converted (${ticker})` : undefined,
+    };
+  }
+
+  // BTC / Lightning / Spark / Deposit / Withdraw payment
+  const amountSats = Number(p.amount ?? 0n);
+  const feesNum = Number(p.fees ?? 0n);
+  const feesSats = feesNum > 0 ? feesNum : undefined;
+
+  let description: string | undefined;
+  let preimage: string | undefined;
+  let paymentHash: string | undefined;
+  let zapRequestJson: string | undefined;
+
+  if (details?.type === "lightning") {
+    description =
+      details.description ||
+      details.lnurlReceiveMetadata?.senderComment ||
+      details.lnurlPayInfo?.comment ||
+      undefined;
+    preimage = details.htlcDetails?.preimage;
+    paymentHash = details.htlcDetails?.paymentHash;
+    zapRequestJson = details.lnurlReceiveMetadata?.nostrZapRequest;
+  } else if (details?.type === "spark") {
+    description = details.invoiceDetails?.description || undefined;
+    preimage = details.htlcDetails?.preimage;
+    paymentHash = details.htlcDetails?.paymentHash;
+  } else if (details?.type === "deposit") {
+    description = "On-chain deposit";
+  } else if (details?.type === "withdraw") {
+    description = "On-chain withdrawal";
+  }
+
+  return {
+    id: p.id || paymentHash || String(Date.now()),
+    type: isIncoming ? "incoming" : "outgoing",
+    amountSats: Number.isFinite(amountSats) ? amountSats : 0,
+    feesSats,
+    description,
+    preimage,
+    paymentHash,
+    createdAt: timestamp,
+    status,
+    asset: "btc",
+    zapRequestJson,
+    conversionNote: hasConversion ? "Converted via USDB" : undefined,
+  };
+}
+
 // --- Public State Accessors ---
 export function getSparkState() {
   return {
     balance: _walletBalance,
+    usdbBalanceRaw: _usdbBalanceRaw,
+    usdbBalanceFormatted: _usdbBalanceFormatted,
+    stableBalanceActive: _stableBalanceActive,
+    sparkAddress: _sparkAddress,
     initialized: _walletInitialized,
     loading: _sparkLoading,
     lightningAddress: _lightningAddress,
@@ -57,7 +323,7 @@ export function subscribeToSparkState(listener: StateListener): () => void {
 }
 
 // --- Event Callback System ---
-type SparkEventCallback = (event: any) => void;
+type SparkEventCallback = (event: SdkEvent) => void;
 const _eventCallbacks: SparkEventCallback[] = [];
 
 export function onSparkEvent(callback: SparkEventCallback): () => void {
@@ -76,9 +342,9 @@ export function onSparkEvent(callback: SparkEventCallback): () => void {
 async function getBip39(): Promise<{
   generateMnemonic: (strength?: number) => string;
 }> {
-  if (typeof globalThis !== "undefined" && !(globalThis as any).Buffer) {
+  if (typeof globalThis !== "undefined" && !(globalThis as { Buffer?: unknown }).Buffer) {
     const { Buffer } = await import("buffer");
-    (globalThis as any).Buffer = Buffer;
+    (globalThis as { Buffer?: unknown }).Buffer = Buffer;
   }
   const bip39 = await import("bip39");
   return bip39;
@@ -145,6 +411,17 @@ function withTimeout<T>(
   ]);
 }
 
+function upsertRecentPayment(payment: SparkPayment) {
+  const existingIdx = _recentPayments.findIndex((p) => p.id === payment.id);
+  if (existingIdx >= 0) {
+    const next = [..._recentPayments];
+    next[existingIdx] = payment;
+    _recentPayments = next;
+  } else {
+    _recentPayments = [payment, ..._recentPayments].slice(0, 30);
+  }
+}
+
 /**
  * Set up SDK event listener - CRITICAL: must be called immediately after connect
  */
@@ -152,18 +429,42 @@ async function setupEventListener(): Promise<void> {
   if (!_sdkInstance) return;
 
   const listener = {
-    onEvent: (event: any) => {
-      if (event.type === "paymentSucceeded" && event.payment) {
-        // Add to recent payments for immediate UI update
-        const payment = mapPayment(event.payment);
-        _recentPayments = [payment, ..._recentPayments].slice(0, 20);
-        refreshBalanceInternal();
-        notifyListeners();
-      }
-
-      if (event.type === "synced") {
-        _hasSynced = true;
-        refreshBalanceInternal();
+    onEvent: (event: SdkEvent) => {
+      switch (event.type) {
+        case "paymentSucceeded":
+        case "paymentPending":
+        case "paymentFailed":
+        case "paymentMetadataUpdated": {
+          const payment = mapSdkPayment(event.payment);
+          upsertRecentPayment(payment);
+          if (event.type === "paymentSucceeded") {
+            refreshBalanceInternal();
+          }
+          notifyListeners();
+          break;
+        }
+        case "synced": {
+          _hasSynced = true;
+          refreshBalanceInternal();
+          refreshUserSettingsInternal();
+          break;
+        }
+        case "lightningAddressChanged": {
+          _lightningAddress =
+            event.lightningAddress?.lightningAddress ?? null;
+          notifyListeners();
+          break;
+        }
+        case "stableBalanceConversionFailed": {
+          console.warn(
+            "[Spark] Stable balance conversion failed:",
+            event.error,
+            event.retryInSecs ? `(retrying in ${event.retryInSecs}s)` : "",
+          );
+          break;
+        }
+        default:
+          break;
       }
 
       // Notify external callbacks
@@ -187,18 +488,23 @@ async function refreshBalanceInternal(): Promise<void> {
   if (!_sdkInstance) return;
   try {
     const info = await _sdkInstance.getInfo({ ensureSynced: false });
-    const balanceValue =
-      info.balanceSats ??
-      info.balanceSat ??
-      info.balance_sats ??
-      info.balance ??
-      0;
-    const nextBalance = Number(balanceValue);
-    if (!Number.isFinite(nextBalance)) return;
-    if (nextBalance === 0 && !_hasSynced) {
-      return;
+    const nextBalance = Number(info.balanceSats ?? 0);
+    const usdb = extractUsdbBalance(info.tokenBalances);
+
+    if (Number.isFinite(nextBalance)) {
+      if (!(nextBalance === 0 && !usdb && !_hasSynced)) {
+        _walletBalance = nextBalance;
+      }
     }
-    _walletBalance = nextBalance;
+
+    if (usdb) {
+      _usdbBalanceRaw = usdb.raw.toString();
+      _usdbBalanceFormatted = usdb.formatted;
+    } else if (_hasSynced || _stableBalanceActive) {
+      _usdbBalanceRaw = "0";
+      _usdbBalanceFormatted = "0.00";
+    }
+
     notifyListeners();
   } catch (error) {
     console.error("[Spark] Failed to refresh balance:", error);
@@ -206,57 +512,17 @@ async function refreshBalanceInternal(): Promise<void> {
 }
 
 /**
- * Map SDK payment to our SparkPayment type
+ * Read persisted Spark user settings (e.g., whether USDB Stable Balance is active)
  */
-function mapPayment(p: any): SparkPayment {
-  // SDK uses paymentType with values like "received", "receive", "send", "sent"
-  const paymentType = p.paymentType || p.payment_type || p.type || "";
-  const isIncoming =
-    paymentType === "received" ||
-    paymentType === "RECEIVED" ||
-    paymentType === "receive" ||
-    paymentType === "incoming";
-
-  // Handle amount - SDK may return msat or sat
-  const amountMsat = p.amountMsat || p.amount_msat || p.amountMSat || 0;
-  const amountSats =
-    p.amountSat ||
-    p.amount_sat ||
-    p.amountSats ||
-    p.amount ||
-    Math.floor(Number(amountMsat) / 1000);
-
-  // Handle fees
-  const feesMsat = p.feesMsat || p.fees_msat || p.feesMSat || 0;
-  const feesSats =
-    p.feesSat ||
-    p.fees_sat ||
-    p.feesSats ||
-    (feesMsat ? Math.floor(Number(feesMsat) / 1000) : undefined);
-
-  // Handle timestamp - SDK may return in ms or s
-  let timestamp = p.createdAt || p.created_at || p.timestamp || Date.now();
-  if (timestamp > 4102444800) timestamp = Math.floor(timestamp / 1000); // Convert ms to s if needed
-
-  return {
-    id: p.id || p.paymentHash || p.payment_hash || String(Date.now()),
-    type: isIncoming ? "incoming" : "outgoing",
-    amountSats: Number(amountSats),
-    feesSats: feesSats !== undefined ? Number(feesSats) : undefined,
-    description: p.description || p.details?.description || p.bolt11Description,
-    preimage: p.preimage || p.details?.preimage,
-    paymentHash: p.paymentHash || p.payment_hash || p.details?.paymentHash,
-    createdAt: timestamp,
-    settledAt: p.settledAt || p.settled_at,
-    status:
-      p.status === "succeeded" ||
-      p.status === "complete" ||
-      p.status === "completed"
-        ? "succeeded"
-        : p.status === "failed"
-          ? "failed"
-          : "pending",
-  };
+async function refreshUserSettingsInternal(): Promise<void> {
+  if (!_sdkInstance) return;
+  try {
+    const settings = await _sdkInstance.getUserSettings();
+    _stableBalanceActive = settings.stableBalanceActiveLabel === USDB_LABEL;
+    notifyListeners();
+  } catch (error) {
+    console.debug("[Spark] Could not read user settings:", error);
+  }
 }
 
 /**
@@ -279,7 +545,6 @@ function extractLightningAddressString(addr: unknown): string | null {
       if (typeof obj[key] === "string") return obj[key] as string;
     }
 
-    // Look for any string that looks like a lightning address
     for (const value of Object.values(obj)) {
       if (typeof value === "string" && value.includes("@")) {
         return value;
@@ -310,7 +575,7 @@ async function fetchLightningAddress(): Promise<void> {
 }
 
 /**
- * Initialize the Breez SDK and connect the wallet
+ * Initialize the Breez SDK (v0.29.x with USDB Stable Balance support) and connect the wallet
  * @param pubkey User's Nostr public key
  * @param mnemonic BIP39 mnemonic
  * @param apiKey Breez API key
@@ -320,7 +585,6 @@ export async function initializeSdk(
   mnemonic: string,
   apiKey: string,
 ): Promise<boolean> {
-  // Already initialized for this pubkey
   if (_currentPubkey === pubkey && _sdkInstance) {
     console.log("[Spark] SDK already initialized for this pubkey");
     return true;
@@ -330,29 +594,30 @@ export async function initializeSdk(
     _sparkLoading = true;
     notifyListeners();
 
-    // Disconnect any existing connection
     await disconnectWallet();
-
-    // Initialize WASM
     await initWasm();
 
-    // Import SDK functions
     const { defaultConfig, SdkBuilder } =
       await import("@breeztech/breez-sdk-spark/web");
 
-    const config = defaultConfig("mainnet") as unknown as Record<
-      string,
-      unknown
-    >;
+    const config = defaultConfig("mainnet");
     config.apiKey = apiKey;
-    (config as Record<string, unknown>).privateEnabledDefault = true;
-    config.supportLnurlVerify = true;
+    config.privateEnabledDefault = true;
+    // Configure USDB Stable Balance support. Omit defaultActiveLabel so existing
+    // BTC wallets stay in sats unless the user opts into USDB via Wallet Settings
+    // (persisted user settings automatically take precedence across restarts).
+    config.stableBalanceConfig = {
+      tokens: [
+        {
+          label: USDB_LABEL,
+          tokenIdentifier: USDB_TOKEN_IDENTIFIER,
+        },
+      ],
+    };
 
     const cleanMnemonic = mnemonic.trim().toLowerCase().replace(/\s+/g, " ");
 
-    // Use SdkBuilder (required for 0.9.x — connect() has broken WASM bindings)
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let builder = (SdkBuilder as any).new(config, {
+    let builder = SdkBuilder.new(config, {
       type: "mnemonic",
       mnemonic: cleanMnemonic,
     });
@@ -364,10 +629,12 @@ export async function initializeSdk(
     // CRITICAL: Set up event listener immediately after connect
     await setupEventListener();
 
-    // Get cached balance immediately (without waiting for sync)
-    await refreshBalanceInternal();
+    // Load cached user settings & balance immediately without blocking on full sync
+    await Promise.all([
+      refreshUserSettingsInternal(),
+      refreshBalanceInternal(),
+    ]);
 
-    // Mark as initialized
     _walletInitialized = true;
     console.log("[Spark] SDK initialized, starting background sync...");
     notifyListeners();
@@ -378,6 +645,7 @@ export async function initializeSdk(
         console.log("[Spark] Background sync completed");
         _hasSynced = true;
         refreshBalanceInternal();
+        refreshUserSettingsInternal();
       })
       .catch(() => {
         console.warn(
@@ -396,7 +664,6 @@ export async function initializeSdk(
     _sdkInstance = null;
     _currentPubkey = null;
     notifyListeners();
-    // Re-throw with more context for the UI
     throw new Error(`Spark SDK initialization failed: ${errorMessage}`);
   } finally {
     _sparkLoading = false;
@@ -497,6 +764,10 @@ export async function disconnectWallet(): Promise<void> {
     _sdkInstance = null;
     _currentPubkey = null;
     _walletBalance = null;
+    _usdbBalanceRaw = null;
+    _usdbBalanceFormatted = null;
+    _stableBalanceActive = false;
+    _sparkAddress = null;
     _walletInitialized = false;
     _lightningAddress = null;
     _recentPayments = [];
@@ -513,7 +784,59 @@ export function isSparkInitialized(): boolean {
 }
 
 /**
- * Get current balance
+ * Get whether Stable Balance (USDB) is currently enabled
+ */
+export function isStableBalanceEnabled(): boolean {
+  return _stableBalanceActive;
+}
+
+/**
+ * Refresh Stable Balance / user settings from SDK
+ */
+export async function refreshSparkUserSettings(): Promise<boolean> {
+  await refreshUserSettingsInternal();
+  return _stableBalanceActive;
+}
+
+/**
+ * Enable or disable USDB Stable Balance mode.
+ * When enabled, incoming payments automatically convert to USDB and outgoing
+ * BTC/Lightning payments automatically convert from USDB if sats are insufficient.
+ * When disabled, the SDK converts USDB back to sats.
+ */
+export async function setStableBalanceEnabled(
+  enabled: boolean,
+): Promise<boolean> {
+  if (!_sdkInstance) throw new Error("Spark SDK not initialized");
+
+  try {
+    _sparkLoading = true;
+    notifyListeners();
+
+    await withTimeout(
+      _sdkInstance.updateUserSettings({
+        stableBalanceActiveLabel: enabled
+          ? { type: "set", label: USDB_LABEL }
+          : { type: "unset" },
+      }),
+      20000,
+      "Update Stable Balance setting",
+    );
+
+    await refreshUserSettingsInternal();
+    await refreshBalanceInternal();
+    return _stableBalanceActive;
+  } catch (error) {
+    console.error("[Spark] Failed to update Stable Balance setting:", error);
+    throw error;
+  } finally {
+    _sparkLoading = false;
+    notifyListeners();
+  }
+}
+
+/**
+ * Get current balance (sats) and refresh USDB token balance
  * @param forceSync If true, waits for wallet sync before returning balance
  */
 export async function getSparkBalance(
@@ -536,62 +859,271 @@ export async function getSparkBalance(
   return _walletBalance ?? null;
 }
 
+export interface SendSparkPaymentOptions {
+  /** Spark token identifier (e.g. USDB_TOKEN_IDENTIFIER) when sending tokens */
+  tokenIdentifier?: string;
+  /** Exact raw token base units (bigint) when sending tokens */
+  tokenAmountUnits?: bigint;
+  /** Optional inline conversion options (e.g. toBitcoin / fromBitcoin) */
+  conversionOptions?: ConversionOptions;
+}
+
+export interface ParsedSparkInputSummary {
+  type:
+    | "sparkAddress"
+    | "sparkInvoice"
+    | "lightningAddress"
+    | "lnurlPay"
+    | "bolt11Invoice"
+    | "bitcoinAddress"
+    | "other";
+  hasEmbeddedAmount: boolean;
+  isUsdb: boolean;
+  formattedAmount?: string;
+}
+
 /**
- * Send payment to invoice, LNURL, or Lightning address
+ * Parse a payment string with the Breez SDK so the UI can accurately distinguish
+ * plain Spark addresses from USDB/BTC Spark invoices (both are bech32m spark1.../sp1...).
+ */
+export async function parseSparkPaymentInput(
+  input: string,
+): Promise<ParsedSparkInputSummary | null> {
+  if (!_sdkInstance) return null;
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = await _sdkInstance.parse(trimmed);
+    if (parsed.type === "sparkAddress") {
+      return { type: "sparkAddress", hasEmbeddedAmount: false, isUsdb: false };
+    }
+    if (parsed.type === "sparkInvoice") {
+      const isUsdb = parsed.tokenIdentifier === USDB_TOKEN_IDENTIFIER;
+      const hasEmbeddedAmount =
+        parsed.amount !== undefined && BigInt(parsed.amount) > 0n;
+      const formattedAmount = hasEmbeddedAmount
+        ? isUsdb
+          ? `$${formatTokenAmount(parsed.amount!, USDB_DECIMALS, 2)} USDB`
+          : `${Number(parsed.amount!).toLocaleString()} sats`
+        : undefined;
+      return {
+        type: "sparkInvoice",
+        hasEmbeddedAmount,
+        isUsdb,
+        formattedAmount,
+      };
+    }
+    if (parsed.type === "lightningAddress") {
+      return {
+        type: "lightningAddress",
+        hasEmbeddedAmount: false,
+        isUsdb: false,
+      };
+    }
+    if (parsed.type === "lnurlPay") {
+      return { type: "lnurlPay", hasEmbeddedAmount: false, isUsdb: false };
+    }
+    if (parsed.type === "bolt11Invoice") {
+      const hasEmbeddedAmount =
+        parsed.amountMsat !== undefined && Number(parsed.amountMsat) > 0;
+      const formattedAmount = hasEmbeddedAmount
+        ? `${Math.ceil(Number(parsed.amountMsat) / 1000).toLocaleString()} sats`
+        : undefined;
+      return {
+        type: "bolt11Invoice",
+        hasEmbeddedAmount,
+        isUsdb: false,
+        formattedAmount,
+      };
+    }
+    if (parsed.type === "bitcoinAddress") {
+      return { type: "bitcoinAddress", hasEmbeddedAmount: false, isUsdb: false };
+    }
+    return { type: "other", hasEmbeddedAmount: false, isUsdb: false };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Send payment to BOLT11 invoice, LNURL, Lightning address, Spark address,
+ * Spark invoice (BTC or USDB), or Bitcoin address.
  */
 export async function sendSparkPayment(
   destination: string,
   amountSats?: number,
   comment?: string,
+  options?: SendSparkPaymentOptions,
 ): Promise<{ preimage: string }> {
   if (!_sdkInstance) throw new Error("Spark SDK not initialized");
+
+  const trimmed = destination.trim();
+  const validAmountSats =
+    amountSats !== undefined && Number.isFinite(amountSats) && amountSats > 0
+      ? amountSats
+      : undefined;
 
   try {
     _sparkLoading = true;
     notifyListeners();
 
-    const parsedInput = await _sdkInstance.parse(destination);
+    const parsedInput = await _sdkInstance.parse(trimmed);
+    const usdbBalanceUnits =
+      _usdbBalanceRaw && /^-?\d+$/.test(_usdbBalanceRaw)
+        ? BigInt(_usdbBalanceRaw)
+        : 0n;
+    const hasUsdb = usdbBalanceUnits > 0n;
 
-    // Handle Lightning address / LNURL
+    const isTokenPayment =
+      Boolean(options?.tokenIdentifier) ||
+      (parsedInput.type === "sparkInvoice" &&
+        Boolean(parsedInput.tokenIdentifier));
+
+    // Derive required BTC sats from either explicit amountSats or invoice-embedded amount
+    let requiredBtcSats = validAmountSats;
+    if (requiredBtcSats === undefined && !isTokenPayment) {
+      if (parsedInput.type === "bolt11Invoice" && parsedInput.amountMsat) {
+        const msat = Number(parsedInput.amountMsat);
+        if (Number.isFinite(msat) && msat > 0) {
+          requiredBtcSats = Math.ceil(msat / 1000);
+        }
+      } else if (
+        parsedInput.type === "sparkInvoice" &&
+        !parsedInput.tokenIdentifier &&
+        parsedInput.amount
+      ) {
+        const sats = Number(parsedInput.amount);
+        if (Number.isFinite(sats) && sats > 0) {
+          requiredBtcSats = sats;
+        }
+      }
+    }
+
+    const needsInlineUsdbToBtc =
+      !options?.conversionOptions &&
+      !isTokenPayment &&
+      !_stableBalanceActive &&
+      hasUsdb &&
+      _walletBalance !== null &&
+      requiredBtcSats !== undefined &&
+      _walletBalance < requiredBtcSats;
+
+    const effectiveConversionOptions: ConversionOptions | undefined =
+      options?.conversionOptions ??
+      (needsInlineUsdbToBtc
+        ? {
+            conversionType: {
+              type: "toBitcoin",
+              fromTokenIdentifier: USDB_TOKEN_IDENTIFIER,
+            },
+          }
+        : undefined);
+
+    // Handle Lightning address / LNURL-pay
     if (
       parsedInput.type === "lightningAddress" ||
       parsedInput.type === "lnurlPay"
     ) {
-      if (!amountSats)
+      if (validAmountSats === undefined) {
         throw new Error("Amount is required for Lightning address payments");
+      }
 
-      const payRequest = (parsedInput as any).payRequest;
-      const prepareResponse = await _sdkInstance.prepareLnurlPay({
+      const paymentTimeoutMs =
+        _stableBalanceActive || effectiveConversionOptions ? 35000 : 20000;
+
+      const payRequest =
+        parsedInput.type === "lightningAddress"
+          ? parsedInput.payRequest
+          : parsedInput;
+
+      const prepareReq: PrepareLnurlPayRequest = {
         payRequest,
-        amountSats,
-      });
-      const lnurlPayRequest: any = { prepareResponse };
-      if (comment) lnurlPayRequest.comment = comment;
+        amount: BigInt(Math.round(validAmountSats)),
+        ...(comment ? { comment } : {}),
+        ...(effectiveConversionOptions
+          ? { conversionOptions: effectiveConversionOptions }
+          : {}),
+      };
 
-      const payment = await withTimeout(
-        _sdkInstance.lnurlPay(lnurlPayRequest),
+      const prepareResponse = await withTimeout(
+        _sdkInstance.prepareLnurlPay(prepareReq),
         20000,
+        "Prepare LNURL payment",
+      );
+
+      const result = await withTimeout(
+        _sdkInstance.lnurlPay({ prepareResponse }),
+        paymentTimeoutMs,
         "LNURL payment",
       );
 
       await refreshBalanceInternal();
-      return { preimage: (payment as any)?.preimage || "" };
+      return { preimage: extractPaymentPreimage(result.payment) };
     }
 
-    // Handle BOLT11 invoice
-    const prepareRequest: any = { paymentRequest: destination };
-    if (amountSats) prepareRequest.amountSat = amountSats;
+    // Handle BOLT11 invoice, Spark address, Spark invoice (BTC or USDB), Bitcoin address
+    const amountBigInt =
+      options?.tokenAmountUnits !== undefined
+        ? options.tokenAmountUnits
+        : validAmountSats !== undefined
+          ? BigInt(Math.round(validAmountSats))
+          : undefined;
 
-    const prepareResponse =
-      await _sdkInstance.prepareSendPayment(prepareRequest);
-    const payment = await withTimeout(
-      _sdkInstance.sendPayment({ prepareResponse }),
+    // If paying a USDB Spark invoice or USDB transfer with insufficient USDB but with BTC, convert fromBitcoin
+    let sendConversionOptions = effectiveConversionOptions;
+    const isUsdbTransfer =
+      options?.tokenIdentifier === USDB_TOKEN_IDENTIFIER ||
+      (parsedInput.type === "sparkInvoice" &&
+        parsedInput.tokenIdentifier === USDB_TOKEN_IDENTIFIER);
+    const requiredUsdbUnits =
+      options?.tokenAmountUnits ??
+      (parsedInput.type === "sparkInvoice" && parsedInput.amount !== undefined
+        ? BigInt(parsedInput.amount)
+        : undefined);
+    const insufficientUsdb =
+      requiredUsdbUnits !== undefined
+        ? usdbBalanceUnits < requiredUsdbUnits
+        : !hasUsdb;
+
+    if (
+      !sendConversionOptions &&
+      isUsdbTransfer &&
+      insufficientUsdb &&
+      (_walletBalance ?? 0) > 0
+    ) {
+      sendConversionOptions = {
+        conversionType: { type: "fromBitcoin" },
+      };
+    }
+
+    const paymentTimeoutMs =
+      _stableBalanceActive || sendConversionOptions ? 35000 : 20000;
+
+    const prepareRequest: PrepareSendPaymentRequest = {
+      paymentRequest: { type: "input", input: trimmed },
+      ...(amountBigInt !== undefined ? { amount: amountBigInt } : {}),
+      ...(options?.tokenIdentifier
+        ? { tokenIdentifier: options.tokenIdentifier }
+        : {}),
+      ...(sendConversionOptions
+        ? { conversionOptions: sendConversionOptions }
+        : {}),
+    };
+
+    const prepareResponse = await withTimeout(
+      _sdkInstance.prepareSendPayment(prepareRequest),
       20000,
-      "Invoice payment",
+      "Prepare payment",
+    );
+
+    const result = await withTimeout(
+      _sdkInstance.sendPayment({ prepareResponse }),
+      paymentTimeoutMs,
+      "Send payment",
     );
 
     await refreshBalanceInternal();
-    return { preimage: (payment as any)?.preimage || "" };
+    return { preimage: extractPaymentPreimage(result.payment) };
   } catch (error) {
     console.error("[Spark] Payment failed:", error);
     throw error;
@@ -602,7 +1134,7 @@ export async function sendSparkPayment(
 }
 
 /**
- * Create invoice to receive payment
+ * Create BOLT11 invoice to receive BTC (or auto-convert to USDB when Stable Balance is enabled)
  */
 export async function createSparkInvoice(
   amountSats: number,
@@ -614,33 +1146,97 @@ export async function createSparkInvoice(
     _sparkLoading = true;
     notifyListeners();
 
-    const request = {
-      paymentMethod: {
-        type: "bolt11Invoice",
-        amountSats,
-        description: description || "Words With Zaps payment",
-      },
-    };
-
     const response = await withTimeout(
-      _sdkInstance.receivePayment(request),
+      _sdkInstance.receivePayment({
+        paymentMethod: {
+          type: "bolt11Invoice",
+          amountSats: Math.round(amountSats),
+          description: description || "Words With Zaps payment",
+        },
+      }),
       20000,
       "Create invoice",
     );
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const resp = response as any;
-    const invoice = resp?.paymentRequest || resp?.invoice || resp?.bolt11;
+    const invoice = response?.paymentRequest;
     if (!invoice) {
       throw new Error("SDK did not return an invoice");
     }
 
-    return {
-      invoice,
-      paymentHash: resp?.paymentHash,
-    };
+    return { invoice };
   } catch (error) {
     console.error("[Spark] Failed to create invoice:", error);
+    throw error;
+  } finally {
+    _sparkLoading = false;
+    notifyListeners();
+  }
+}
+
+/**
+ * Get this wallet's static Spark address (can receive BTC and USDB directly with 0 fee)
+ */
+export async function getSparkAddress(): Promise<string> {
+  if (_sparkAddress) return _sparkAddress;
+  if (!_sdkInstance) throw new Error("Spark SDK not initialized");
+
+  const response = await withTimeout(
+    _sdkInstance.receivePayment({
+      paymentMethod: { type: "sparkAddress" },
+    }),
+    15000,
+    "Get Spark address",
+  );
+
+  const address = response?.paymentRequest;
+  if (!address) {
+    throw new Error("SDK did not return a Spark address");
+  }
+
+  _sparkAddress = address;
+  notifyListeners();
+  return address;
+}
+
+/**
+ * Create a Spark invoice denominated in USDB
+ */
+export async function createSparkUsdbInvoice(
+  amountUsdb?: string,
+  description?: string,
+): Promise<{ invoice: string }> {
+  if (!_sdkInstance) throw new Error("Spark SDK not initialized");
+
+  try {
+    _sparkLoading = true;
+    notifyListeners();
+
+    const amount =
+      amountUsdb && amountUsdb.trim()
+        ? parseTokenAmount(amountUsdb, USDB_DECIMALS)
+        : undefined;
+
+    const response = await withTimeout(
+      _sdkInstance.receivePayment({
+        paymentMethod: {
+          type: "sparkInvoice",
+          tokenIdentifier: USDB_TOKEN_IDENTIFIER,
+          ...(amount !== undefined ? { amount } : {}),
+          description: description || "Words With Zaps USDB payment",
+        },
+      }),
+      20000,
+      "Create USDB invoice",
+    );
+
+    const invoice = response?.paymentRequest;
+    if (!invoice) {
+      throw new Error("SDK did not return a USDB invoice");
+    }
+
+    return { invoice };
+  } catch (error) {
+    console.error("[Spark] Failed to create USDB invoice:", error);
     throw error;
   } finally {
     _sparkLoading = false;
@@ -753,7 +1349,7 @@ export async function deleteLightningAddress(): Promise<void> {
 }
 
 /**
- * List recent payments
+ * List recent payments (both BTC and Spark tokens like USDB)
  */
 export async function listSparkPayments(
   options: { limit?: number; offset?: number } = {},
@@ -761,7 +1357,7 @@ export async function listSparkPayments(
   if (!_sdkInstance) throw new Error("Spark SDK not initialized");
 
   try {
-    const response: any = await withTimeout(
+    const response = await withTimeout(
       _sdkInstance.listPayments({
         limit: options.limit || 20,
         offset: options.offset || 0,
@@ -770,11 +1366,10 @@ export async function listSparkPayments(
       "listPayments",
     );
 
-    const payments = (response?.payments || []).map(mapPayment);
-    return payments;
+    return (response?.payments || []).map(mapSdkPayment);
   } catch (error) {
     console.error("[Spark] Failed to list payments:", error);
-    return _recentPayments; // Fall back to cached recent payments
+    return _recentPayments;
   }
 }
 
@@ -793,16 +1388,30 @@ export function deleteSparkMnemonic(pubkey: string): void {
 }
 
 export default {
+  USDB_TOKEN_IDENTIFIER,
+  USDB_LABEL,
+  USDB_DECIMALS,
+  formatTokenAmount,
+  parseTokenAmount,
+  extractUsdbBalance,
+  extractPaymentPreimage,
+  mapSdkPayment,
   initializeSdk,
   createAndConnectWallet,
   connectWallet,
   importAndConnectWallet,
   disconnectWallet,
   isSparkInitialized,
+  isStableBalanceEnabled,
+  refreshSparkUserSettings,
+  setStableBalanceEnabled,
   getSparkBalance,
   sendSparkPayment,
   createSparkInvoice,
+  getSparkAddress,
+  createSparkUsdbInvoice,
   getSparkLightningAddress,
+  refreshSparkLightningAddress,
   checkLightningAddressAvailable,
   registerLightningAddress,
   deleteLightningAddress,

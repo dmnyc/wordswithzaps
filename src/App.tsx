@@ -4,7 +4,7 @@ import { useNostr } from "./hooks/useNostr";
 import { useWallet } from "./hooks/useWallet";
 import { getDictionary } from "./engine/Dictionary";
 import { fetchGamePlayers, loadCachedGames } from "./nostr/games";
-import { fetchProfile } from "./nostr/profiles";
+import { fetchProfile, normalizePubkey } from "./nostr/profiles";
 import { getCurrentUser } from "./nostr/client";
 import LoginScreen from "./components/LoginScreen";
 import Lobby from "./components/Lobby";
@@ -54,6 +54,9 @@ function App() {
   const [, setDictionaryLoaded] = useState(false);
   const [dictionaryError, setDictionaryError] = useState<string | null>(null);
   const [prefillGameId, setPrefillGameId] = useState<string | null>(null);
+  const [prefillHintPubkey, setPrefillHintPubkey] = useState<string | null>(
+    null,
+  );
   const [prefillError, setPrefillError] = useState<string | null>(null);
   const [pendingEnrichment, setPendingEnrichment] = useState<{
     players: string[];
@@ -87,12 +90,14 @@ function App() {
   const {
     state: walletState,
     isReady: walletReady,
-    activeWallet,
     wallets,
     bitcoinConnectConnected,
-    refreshBalance,
-    disconnect: disconnectWallet,
+    restoreWalletForUser,
+    suspendSession: suspendWalletSession,
   } = useWallet();
+  const [walletRestoredForPubkey, setWalletRestoredForPubkey] = useState<
+    string | null
+  >(null);
   const [showWalletSettings, setShowWalletSettings] = useState(false);
   const [showProfileSettings, setShowProfileSettings] = useState(false);
   const [showCreatorZapModal, setShowCreatorZapModal] = useState(false);
@@ -105,11 +110,7 @@ function App() {
     string | null
   >(null);
   const creatorZapReturnRef = useRef<null | (() => void)>(null);
-  const walletType = activeWallet
-    ? "spark"
-    : bitcoinConnectConnected
-      ? "bitcoin-connect"
-      : "none";
+  const walletType = walletState.providerType;
 
   const handleOpenWalletSettings = useCallback(() => {
     setShowWalletSettings(true);
@@ -313,15 +314,30 @@ function App() {
   }, [isConnected, screen, prefillGameId]);
 
   useEffect(() => {
-    if (isConnected && user?.pubkey) {
-      refreshBalance().catch(() => {});
+    if (!isConnected || !user?.pubkey) {
+      setWalletRestoredForPubkey(null);
+      return;
     }
-  }, [isConnected, refreshBalance, user?.pubkey]);
+    let cancelled = false;
+    const pubkey = user.pubkey;
+    restoreWalletForUser(pubkey)
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) {
+          setWalletRestoredForPubkey(pubkey);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isConnected, restoreWalletForUser, user?.pubkey]);
 
-  // Show welcome modal for first-time users with no wallet
+  // Show welcome modal for first-time users with no wallet (after auto-restore completes)
   useEffect(() => {
     if (
       isConnected &&
+      user?.pubkey &&
+      walletRestoredForPubkey === user.pubkey &&
       screen === "lobby" &&
       wallets.length === 0 &&
       !bitcoinConnectConnected &&
@@ -333,18 +349,27 @@ function App() {
     }
   }, [
     isConnected,
+    user?.pubkey,
+    walletRestoredForPubkey,
     screen,
     wallets.length,
     bitcoinConnectConnected,
     walletState.loading,
   ]);
 
-  // Read gameId from URL on first load
+  // Read gameId (and optional inviter pubkey hint `p`) from URL on first load
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const gameId = params.get("gameId");
+    const rawHint = params.get("p");
     if (gameId) {
       setPrefillGameId(gameId.trim());
+    }
+    if (rawHint) {
+      const normalizedHint = normalizePubkey(rawHint.trim());
+      if (normalizedHint) {
+        setPrefillHintPubkey(normalizedHint);
+      }
     }
   }, []);
 
@@ -361,7 +386,10 @@ function App() {
 
     const resolveOpponent = async () => {
       try {
-        let meta = await fetchGamePlayers(prefillGameId);
+        let meta = await fetchGamePlayers(
+          prefillGameId,
+          prefillHintPubkey || undefined,
+        );
 
         // Fallback: if relays didn't return the event in time, use the
         // local lobby cache. The user already sees the game in their list,
@@ -381,7 +409,12 @@ function App() {
 
         if (!meta || meta.players.length === 0) {
           if (!cancelled) {
-            setPrefillError("Game not found on relays yet.");
+            setPrefillGameId(null);
+            setPrefillHintPubkey(null);
+            setPrefillError(
+              "Game not found on relays yet. Ask your opponent to rebroadcast, or join manually below.",
+            );
+            setScreen("lobby");
           }
           return;
         }
@@ -390,11 +423,13 @@ function App() {
           if (cancelled) return;
           const initialLabels = meta.players.map(truncateNpub);
           setPrefillGameId(null);
+          setPrefillHintPubkey(null);
           setPrefillError(
             buildMismatchMessage(initialLabels, truncateNpub(user.pubkey)),
           );
           const url = new URL(window.location.href);
           url.searchParams.delete("gameId");
+          url.searchParams.delete("p");
           window.history.replaceState({}, "", url.toString());
           setScreen("lobby");
           setPendingEnrichment({
@@ -408,7 +443,10 @@ function App() {
           meta.players.find((p) => p !== user.pubkey) || meta.players[0];
         if (!opponent) {
           if (!cancelled) {
+            setPrefillGameId(null);
+            setPrefillHintPubkey(null);
             setPrefillError("Could not determine opponent for this game.");
+            setScreen("lobby");
           }
           return;
         }
@@ -419,9 +457,12 @@ function App() {
         }
       } catch (err) {
         if (!cancelled) {
+          setPrefillGameId(null);
+          setPrefillHintPubkey(null);
           setPrefillError(
             err instanceof Error ? err.message : "Failed to open game link.",
           );
+          setScreen("lobby");
         }
       }
     };
@@ -431,7 +472,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [prefillGameId, isConnected, screen]);
+  }, [prefillGameId, prefillHintPubkey, isConnected, screen]);
 
   // Enrich the "wrong account" error with display names once profiles load
   useEffect(() => {
@@ -484,21 +525,22 @@ function App() {
   const handleBackToLobby = () => {
     setGameSession(null);
     setPrefillGameId(null); // Clear so we don't auto-rejoin
-    // Clear gameId from URL
+    setPrefillHintPubkey(null);
+    // Clear gameId and inviter hint from URL
     const url = new URL(window.location.href);
     url.searchParams.delete("gameId");
+    url.searchParams.delete("p");
     window.history.replaceState({}, "", url.toString());
     setScreen("lobby");
   };
 
   const handleDisconnect = async () => {
-    // Disconnect wallet SDK and clear wallet localStorage
-    for (const w of wallets) {
-      try {
-        await disconnectWallet(w.id);
-      } catch {
-        // Best-effort cleanup
-      }
+    // Suspend active wallet SDK / BC session without erasing per-pubkey saved
+    // credentials so logging back in automatically restores the wallet.
+    try {
+      await suspendWalletSession(user?.pubkey);
+    } catch {
+      // Best-effort cleanup
     }
     disconnect();
     clearGamestrCache();
@@ -537,6 +579,8 @@ function App() {
             onOpenSupportZap={handleOpenCreatorZap}
             walletConnected={walletReady}
             walletBalance={walletState.balance}
+            walletUsdbBalance={walletState.usdbBalanceFormatted}
+            walletStableBalanceActive={walletState.stableBalanceActive}
             walletLoading={walletState.loading}
             walletType={walletType}
             onOpenWalletSettings={handleOpenWalletSettings}
@@ -567,6 +611,8 @@ function App() {
             onOpenSupportZap={handleOpenCreatorZap}
             walletConnected={walletReady}
             walletBalance={walletState.balance}
+            walletUsdbBalance={walletState.usdbBalanceFormatted}
+            walletStableBalanceActive={walletState.stableBalanceActive}
             walletLoading={walletState.loading}
             walletType={walletType}
             onOpenWalletSettings={handleOpenWalletSettings}
@@ -630,6 +676,7 @@ function App() {
 
       <RelayListModal
         open={showRelayListModal}
+        pubkey={user?.pubkey}
         relays={relayUrls}
         connectedRelays={connectedRelayUrls}
         gameId={gameSession?.gameId}
