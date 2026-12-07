@@ -156,6 +156,12 @@
     margin-bottom: 8px;
 }
 
+.nudge-thread-status {
+    font-size: 12px;
+    color: #d6b64c;
+    margin: -2px 0 8px;
+}
+
 .nudge-preview-content {
     margin: 0;
     white-space: pre-wrap;

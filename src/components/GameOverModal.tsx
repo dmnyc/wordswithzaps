@@ -7,6 +7,7 @@ import {
 import type { GameStatus } from "../types/game";
 import type { GameEndStats } from "../utils/gameStats";
 import Modal from "./Modal";
+import UserAvatar from "./UserAvatar";
 import "./GameOverModal.css";
 
 interface GameOverModalProps {
@@ -180,11 +181,7 @@ export function GameOverModal({
             <div className={`gameover-score ${iWon || isTie ? "winner" : ""}`}>
               <span className="gameover-score-name">You</span>
               <div className="gameover-score-row">
-                {myPicture ? (
-                  <img src={myPicture} alt="" className="gameover-avatar" />
-                ) : (
-                  <div className="gameover-avatar fallback">Y</div>
-                )}
+                <UserAvatar src={myPicture} className="gameover-avatar" />
                 <span className="gameover-score-value">{scores.my}</span>
               </div>
             </div>
@@ -193,17 +190,7 @@ export function GameOverModal({
               <span className="gameover-score-name">{opponentLabel}</span>
               <div className="gameover-score-row">
                 <span className="gameover-score-value">{scores.opponent}</span>
-                {opponentPicture ? (
-                  <img
-                    src={opponentPicture}
-                    alt=""
-                    className="gameover-avatar"
-                  />
-                ) : (
-                  <div className="gameover-avatar fallback">
-                    {opponentLabel.charAt(0).toUpperCase()}
-                  </div>
-                )}
+                <UserAvatar src={opponentPicture} className="gameover-avatar" />
               </div>
             </div>
           </div>

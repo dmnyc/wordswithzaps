@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { searchProfiles } from "../nostr/profiles";
 import { nip19 } from "nostr-tools";
 import type { NostrProfile } from "../types/nostr";
+import UserAvatar from "./UserAvatar";
 
 interface MentionInputProps {
   value: string;
@@ -57,6 +58,7 @@ export default function MentionInput({
 
   // Search profiles when mention query changes
   useEffect(() => {
+    let cancelled = false;
     if (debounceRef.current) clearTimeout(debounceRef.current);
 
     if (mentionQuery === null || mentionQuery.length < 1) {
@@ -69,15 +71,20 @@ export default function MentionInput({
     debounceRef.current = setTimeout(async () => {
       try {
         const results = await searchProfiles(mentionQuery, 6);
+        if (cancelled) return;
         setMentionResults(results);
       } catch {
+        if (cancelled) return;
         setMentionResults([]);
       } finally {
-        setSearching(false);
+        if (!cancelled) {
+          setSearching(false);
+        }
       }
     }, 250);
 
     return () => {
+      cancelled = true;
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
   }, [mentionQuery]);
@@ -185,17 +192,10 @@ export default function MentionInput({
                 }}
                 onMouseEnter={() => setSelectedIndex(i)}
               >
-                {profile.picture ? (
-                  <img
-                    src={profile.picture}
-                    alt=""
-                    className="mention-dropdown-avatar"
-                  />
-                ) : (
-                  <div className="mention-dropdown-avatar-fallback">
-                    {name.charAt(0).toUpperCase()}
-                  </div>
-                )}
+                <UserAvatar
+                  src={profile.picture}
+                  className="mention-dropdown-avatar"
+                />
                 <div className="mention-dropdown-info">
                   <span className="mention-dropdown-name">{name}</span>
                   {profile.nip05 && (

@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { searchProfiles } from "../nostr/profiles";
 import { SearchIcon } from "./icons/NotificationIcons";
+import UserAvatar from "./UserAvatar";
 import type { NostrProfile } from "../types/nostr";
 
 interface ContactSearchProps {
@@ -20,6 +21,7 @@ export default function ContactSearch({ onSelect, onClose }: ContactSearchProps)
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     if (debounceRef.current) clearTimeout(debounceRef.current);
     const trimmed = query.trim();
     if (!trimmed) {
@@ -32,15 +34,20 @@ export default function ContactSearch({ onSelect, onClose }: ContactSearchProps)
     debounceRef.current = setTimeout(async () => {
       try {
         const profiles = await searchProfiles(trimmed, 15);
+        if (cancelled) return;
         setResults(profiles);
       } catch {
+        if (cancelled) return;
         setResults([]);
       } finally {
-        setSearching(false);
+        if (!cancelled) {
+          setSearching(false);
+        }
       }
     }, 300);
 
     return () => {
+      cancelled = true;
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
   }, [query]);
@@ -83,17 +90,10 @@ export default function ContactSearch({ onSelect, onClose }: ContactSearchProps)
               className="dm-contact-search-item"
               onClick={() => onSelect(profile.pubkey)}
             >
-              {profile.picture ? (
-                <img
-                  src={profile.picture}
-                  alt=""
-                  className="dm-contact-avatar"
-                />
-              ) : (
-                <div className="dm-contact-avatar-fallback">
-                  {displayName.charAt(0).toUpperCase()}
-                </div>
-              )}
+              <UserAvatar
+                src={profile.picture}
+                className="dm-contact-avatar"
+              />
               <div className="dm-contact-info">
                 <span className="dm-contact-name">{displayName}</span>
                 {profile.nip05 && (

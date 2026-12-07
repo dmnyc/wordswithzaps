@@ -11,7 +11,7 @@ import {
 } from "../settings/appSettings";
 import type { DecayInfo } from "../utils/gameDecay";
 import { canDeclareAbandoned } from "../utils/gameDecay";
-import type { ShareMode } from "../nostr/share";
+import type { GameThreadState, ShareMode } from "../nostr/share";
 import Modal from "./Modal";
 import "./NudgeModal.css";
 
@@ -40,10 +40,11 @@ function validateNoteId(input: string): string | null {
 type ShareOption = { value: ShareMode; label: string };
 
 const SHARE_OPTIONS: ShareOption[] = [
+  { value: "public-thread", label: "Game thread (reply)" },
+  { value: "public", label: "New public post" },
+  { value: "public-reply", label: "Reply to specific note" },
   { value: "none", label: "Don't share" },
-  { value: "public", label: "Public Nostr post" },
-  { value: "public-reply", label: "Public Nostr reply" },
-  { value: "private", label: "Direct message" },
+  { value: "private", label: "Direct message (less reliable)" },
   // { value: "private-dm", label: "Giftwrap DM (More secure, less compatible)" }, // TODO: re-enable once NIP-17 client compatibility is resolved
 ];
 
@@ -58,6 +59,8 @@ interface NudgeModalProps {
   updatedAt: number;
   decay: DecayInfo;
   walletConnected: boolean;
+  gameThread?: GameThreadState | null;
+  loadingThread?: boolean;
   onZap: (params: {
     recipientPubkey: string;
     amountSats: number;
@@ -84,6 +87,8 @@ export function NudgeModal({
   updatedAt,
   decay,
   walletConnected,
+  gameThread,
+  loadingThread,
   onConfirm,
   onDeclareAbandoned,
   onClose,
@@ -94,8 +99,7 @@ export function NudgeModal({
   const [shareMode, setShareMode] = useState<ShareMode>(() => {
     if (!getShareToNostrDefault()) return "none";
     const saved = getShareMethodDefault();
-    // Temporarily fall back private-dm to private until NIP-17 compatibility is resolved
-    return saved === "private-dm" ? "private" : saved;
+    return saved === "private-dm" ? "public-thread" : saved;
   });
   const [replyTo, setReplyTo] = useState("");
   const [shareMenuOpen, setShareMenuOpen] = useState(false);
@@ -113,7 +117,10 @@ export function NudgeModal({
       if (!getShareToNostrDefault()) {
         setShareMode("none");
       } else {
-        setShareMode(getShareMethodDefault());
+        const savedMethod = getShareMethodDefault();
+        setShareMode(
+          savedMethod === "private-dm" ? "public-thread" : savedMethod,
+        );
       }
     }
   }, [open]);
@@ -159,7 +166,10 @@ export function NudgeModal({
   const hasShare = shareMode !== "none";
   const shareLabel =
     SHARE_OPTIONS.find((o) => o.value === shareMode)?.label || "Don't share";
-  const isPublicMode = shareMode === "public" || shareMode === "public-reply";
+  const isPublicMode =
+    shareMode === "public-thread" ||
+    shareMode === "public" ||
+    shareMode === "public-reply";
   const isPrivateMode = shareMode === "private" || shareMode === "private-dm";
   const previewText = isPrivateMode ? privateMessage : publicPreview;
 
@@ -357,8 +367,23 @@ export function NudgeModal({
         {shareMode !== "none" && (
           <div className="nudge-preview">
             <div className="nudge-preview-title">
-              {isPublicMode ? "Public note preview" : "DM preview"}
+              {shareMode === "public-thread"
+                ? gameThread
+                  ? "Game thread reply preview"
+                  : "Game thread post preview"
+                : isPublicMode
+                  ? "Public note preview"
+                  : "DM preview"}
             </div>
+            {shareMode === "public-thread" && (
+              <div className="nudge-thread-status">
+                {gameThread
+                  ? `Replying in this game's thread (${gameThread.postCount} ${gameThread.postCount === 1 ? "post" : "posts"} so far)`
+                  : loadingThread
+                    ? "Checking for existing game thread..."
+                    : "Starts a new game thread — future turns will reply here"}
+              </div>
+            )}
             <pre className="nudge-preview-content">{previewText}</pre>
             {shareMode === "public-reply" && (
               <div className="nudge-reply-to">

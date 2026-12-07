@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Achievement } from "../utils/achievements";
+import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
 import "./AchievementModal.css";
 
 interface AchievementModalProps {
@@ -58,6 +59,7 @@ export function AchievementModal({
   onClose,
   onOpenWalletSettings,
 }: AchievementModalProps) {
+  useBodyScrollLock(true);
   const [selectedAmount, setSelectedAmount] = useState<number | "custom">(21);
   const [customAmount, setCustomAmount] = useState("");
   const [isSending, setIsSending] = useState(false);

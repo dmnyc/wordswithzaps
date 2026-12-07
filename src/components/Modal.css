@@ -7,6 +7,7 @@
     justify-content: center;
     padding: 24px;
     z-index: 1400;
+    overscroll-behavior: contain;
 }
 
 .wwz-modal {
@@ -66,6 +67,7 @@
     color: var(--text-muted);
     line-height: 1.5;
     overflow-y: auto;
+    overscroll-behavior: contain;
     min-height: 0;
 }
 
