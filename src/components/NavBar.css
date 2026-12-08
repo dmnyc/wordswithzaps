@@ -239,16 +239,17 @@
     white-space: nowrap;
 }
 
-.menu-caret {
-    width: 14px;
-    height: 14px;
+.menu-hamburger {
+    width: 16px;
+    height: 16px;
     flex-shrink: 0;
     opacity: 0.75;
-    transition: transform 0.15s ease;
+    transition: opacity 0.15s ease;
 }
 
-.menu-caret.open {
-    transform: rotate(180deg);
+.user-button:hover .menu-hamburger,
+.menu-hamburger.open {
+    opacity: 1;
 }
 
 .user-menu {

@@ -346,16 +346,15 @@ export function NavBar({
           />
           <span className="user-name">{displayName}</span>
           <svg
-            className={`menu-caret ${menuOpen ? "open" : ""}`}
-            viewBox="0 0 12 12"
+            className={`menu-hamburger ${menuOpen ? "open" : ""}`}
+            viewBox="0 0 16 16"
             fill="none"
             stroke="currentColor"
-            strokeWidth="1.8"
+            strokeWidth="1.6"
             strokeLinecap="round"
-            strokeLinejoin="round"
             aria-hidden="true"
           >
-            <path d="M3 4.5l3 3 3-3" />
+            <path d="M3 4.5h10M3 8h10M3 11.5h10" />
           </svg>
         </button>
 
