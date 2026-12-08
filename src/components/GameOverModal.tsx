@@ -346,7 +346,7 @@ export function GameOverModal({
           type="button"
           onClick={onOpenCreatorZap}
         >
-          If you enjoyed this game, you can also zap the creator.
+          If you enjoyed this game, you can also zap to support it.
         </button>
       </div>
     </Modal>

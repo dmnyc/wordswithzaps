@@ -28,6 +28,7 @@ import {
 } from "./icons/LoginIcons";
 import { UserAvatar } from "./UserAvatar";
 import { ZTileLoader } from "./ZTileLoader";
+import { APP_VERSION } from "../version";
 import "./LoginScreen.css";
 
 /** "← Back" label used by every step that returns to the previous screen. */
@@ -83,6 +84,8 @@ interface LoginScreenProps {
   waitForNostrConnect: (session: NostrConnectSession) => Promise<void>;
   cancelNostrConnect: () => void;
   nip46Progress: Nip46Progress | null;
+  /** Opens the About dialog from the version link under the card. */
+  onOpenAbout?: () => void;
 }
 
 export function LoginScreen({
@@ -98,6 +101,7 @@ export function LoginScreen({
   waitForNostrConnect,
   cancelNostrConnect,
   nip46Progress,
+  onOpenAbout,
 }: LoginScreenProps) {
   const [view, setView] = useState<LoginView>("main");
 
@@ -504,6 +508,17 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
     }
   }, [cancelNostrConnect]);
 
+  const versionLink = onOpenAbout ? (
+    <button
+      type="button"
+      className="login-version"
+      onClick={onOpenAbout}
+      title="About Words With Zaps"
+    >
+      v{APP_VERSION}
+    </button>
+  ) : null;
+
   // If user is connected, show continue button
   if (user) {
     const profileName =
@@ -537,6 +552,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
             </button>
           </div>
         </div>
+        {versionLink}
       </div>
     );
   }
@@ -1235,6 +1251,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
           </div>
         )}
       </div>
+      {versionLink}
     </div>
   );
 }
