@@ -25,7 +25,19 @@
     display: flex;
     flex-direction: column;
     overflow-y: auto;
+    /* Keep the panel a usable size when there are no conversations yet,
+       instead of collapsing to a sliver around the empty-state line. */
+    min-height: min(360px, 70vh);
     max-height: 70vh;
+}
+
+/* Center the empty-state line in the space the min-height leaves. */
+.dm-conversation-list > .dm-empty-state,
+.dm-thread-messages > .dm-empty-state {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 
 .dm-new-message-btn {
@@ -420,6 +432,8 @@
 .dm-contact-search {
     display: flex;
     flex-direction: column;
+    /* Same footprint as the conversation list, so switching views doesn't jump. */
+    min-height: min(360px, 70vh);
     max-height: 70vh;
 }
 
