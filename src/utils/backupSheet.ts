@@ -299,7 +299,11 @@ export function buildBackupSheet(opts: BackupSheetOptions): Blob {
       encrypted
         ? ["Enter the key above or scan the code,", "then type your password."]
         : ["Enter the key above, or scan the code."],
-      ["The same key works in other Nostr apps,", "like Primal or Amber."],
+      [
+        "The same key works in other Nostr apps,",
+        "like Jumble, Amethyst, Primal, Amber,",
+        "and Sidecar.",
+      ],
     ],
     true,
   );

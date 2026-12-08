@@ -414,9 +414,17 @@
     gap: 12px;
 }
 
+/* Back takes a third, the main action two thirds, so labels stay on one line. */
 .login-btn-row .login-btn,
 .login-btn-row .login-btn-secondary {
     flex: 1;
+    padding-left: 12px;
+    padding-right: 12px;
+    white-space: nowrap;
+}
+
+.login-btn-row .login-btn {
+    flex: 2;
 }
 
 .login-cancel {
@@ -888,10 +896,11 @@
 
 .login-create-caption {
     margin: 0;
-    font-size: 12px;
-    color: #7a7a7a;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #b8b8b8;
     text-align: center;
-    text-wrap: pretty;
+    text-wrap: balance;
 }
 
 .login-nip {
@@ -952,16 +961,46 @@
 
 .login-advanced {
     margin: 0 0 16px;
-    padding: 10px 14px;
+    padding: 14px 16px;
     background: rgba(0, 0, 0, 0.25);
     border-radius: 10px;
 }
 
 .login-advanced summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     cursor: pointer;
-    font-size: 13px;
+    list-style: none;
+    font-size: 14px;
     font-weight: 600;
-    color: #9a9a9a;
+    line-height: 1.35;
+    color: #d0d0d0;
+    text-wrap: balance;
+}
+
+.login-advanced summary::-webkit-details-marker {
+    display: none;
+}
+
+.login-advanced summary::after {
+    content: "";
+    flex-shrink: 0;
+    margin-left: auto;
+    width: 7px;
+    height: 7px;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(45deg);
+    transition: transform 0.15s;
+}
+
+.login-advanced[open] summary::after {
+    transform: rotate(-135deg);
+}
+
+.login-advanced summary:hover {
+    color: #fff;
 }
 
 .login-advanced[open] summary {
@@ -972,13 +1011,32 @@
     margin: 0 0 10px;
 }
 
-.login-encrypted-btn {
+/* Outlined in yellow once both passwords are in; a readable gray before. */
+.login-btn-secondary.login-encrypted-btn {
     width: 100%;
     padding: 12px 16px;
     font-size: 14px;
+    font-weight: 600;
+    background: rgba(255, 204, 0, 0.08);
+    border: 1px solid rgba(255, 204, 0, 0.7);
+    color: #ffcc00;
 }
 
-.login-encrypted-btn.saved {
+.login-btn-secondary.login-encrypted-btn:hover:not(:disabled) {
+    background: rgba(255, 204, 0, 0.16);
+    color: #ffd633;
+}
+
+.login-btn-secondary.login-encrypted-btn:disabled {
+    opacity: 1;
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.22);
+    color: #a8a8a8;
+}
+
+.login-btn-secondary.login-encrypted-btn.saved {
+    background: rgba(104, 211, 145, 0.08);
+    border-color: rgba(104, 211, 145, 0.6);
     color: #68d391;
 }
 

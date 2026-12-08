@@ -615,7 +615,9 @@ export function LoginScreen({
                 Create an account
               </button>
               <p className="login-create-caption">
-                New to Nostr? Start here. No email or phone number needed.
+                New to Nostr? Start here.
+                <br />
+                No email or phone number needed.
               </p>
             </div>
 
@@ -1046,12 +1048,12 @@ export function LoginScreen({
             <input
               type="text"
               className="login-input"
-              placeholder="Display name (optional)"
+              placeholder="Display name"
               value={displayName}
               maxLength={50}
               onChange={(e) => setDisplayName(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") setView("create-keys");
+                if (e.key === "Enter" && displayName.trim()) setView("create-keys");
               }}
               autoFocus
             />
@@ -1065,6 +1067,7 @@ export function LoginScreen({
               <button
                 className="login-btn"
                 onClick={() => setView("create-keys")}
+                disabled={!displayName.trim()}
               >
                 Continue
               </button>
@@ -1080,7 +1083,9 @@ export function LoginScreen({
               <span className="login-suboption-icon icon-green">
                 <KeyIcon />
               </span>
-              <div className="login-option-title">Save your key</div>
+              <div className="login-option-title">
+                Save your key <span className="login-nip">(nsec)</span>
+              </div>
             </div>
             <p className="login-intro-text">
               Your key is saved in this browser, but browsers forget. This
@@ -1136,11 +1141,17 @@ export function LoginScreen({
             </div>
 
             <details className="login-advanced">
-              <summary>Encrypted backup (ncryptsec)</summary>
+              <summary>
+                <span>
+                  Or save a <span className="login-nowrap">password-protected</span>{" "}
+                  encrypted sheet{" "}
+                  <span className="login-nowrap login-nip">(ncryptsec)</span>
+                </span>
+              </summary>
               <p className="login-backup-caption">
-                Locks the key with a password, so the sheet is safe to store
-                anywhere. You&apos;ll need both the sheet and the password to
-                sign in, and not every Nostr app accepts it.
+                Locks your key with a password, so the sheet is safe to store
+                anywhere. You&apos;ll need both the sheet and the
+                password to sign in, and not every Nostr app accepts it.
               </p>
               <input
                 type="password"
