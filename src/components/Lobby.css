@@ -609,3 +609,82 @@
     background: rgba(255, 255, 255, 0.12);
     color: #fff;
 }
+
+/* Idle games: active games with no move in 30+ days, collapsed below the list */
+.idle-games {
+    margin-top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.idle-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 10px 12px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    color: var(--text-muted);
+    font-size: 13px;
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.15s;
+}
+
+.idle-toggle:hover {
+    background: rgba(255, 255, 255, 0.07);
+    color: var(--text);
+}
+
+.idle-toggle-label {
+    font-weight: 600;
+}
+
+.idle-toggle-hint {
+    flex: 1;
+    font-size: 12px;
+    opacity: 0.7;
+}
+
+.idle-toggle-chevron {
+    flex: none;
+    transition: transform 0.15s;
+}
+
+.idle-toggle.open .idle-toggle-chevron {
+    transform: rotate(180deg);
+}
+
+.idle-abandon-all {
+    width: 100%;
+    padding: 10px;
+    background: rgba(180, 50, 50, 0.15);
+    color: #d04a4a;
+    border: 1px solid rgba(180, 50, 50, 0.3);
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.idle-abandon-all:hover:not(:disabled) {
+    background: rgba(180, 50, 50, 0.25);
+}
+
+.idle-abandon-all:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.game-card.abandoning {
+    opacity: 0.5;
+    pointer-events: none;
+}
+
+.idle-abandon-note {
+    font-size: 12px;
+    opacity: 0.7;
+}

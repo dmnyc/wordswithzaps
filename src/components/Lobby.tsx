@@ -26,10 +26,23 @@ import { GAME_KIND } from "../types/nostr";
 import type { NostrProfile } from "../types/nostr";
 import OpponentSearch from "./OpponentSearch";
 import { ZTileLoader } from "./ZTileLoader";
-import { TbHandFingerRight, TbCircleCheck, TbX } from "react-icons/tb";
+import {
+  TbHandFingerRight,
+  TbCircleCheck,
+  TbX,
+  TbChevronDown,
+} from "react-icons/tb";
 import { NudgeModal } from "./NudgeModal";
 import UserAvatar from "./UserAvatar";
-import { getDecayTier, type DecayInfo } from "../utils/gameDecay";
+import {
+  canDeclareAbandoned,
+  getDecayTier,
+  IDLE_HIDE_DAYS,
+  isIdleGame,
+  type DecayInfo,
+} from "../utils/gameDecay";
+import { declareGameAbandoned } from "../nostr/abandonGame";
+import { Modal } from "./Modal";
 import { useWallet } from "../hooks/useWallet";
 import { isGameDismissed, addDismissedGame } from "../settings/appSettings";
 import "./Lobby.css";
@@ -68,6 +81,15 @@ export function Lobby({
   const [isLoadingGames, setIsLoadingGames] = useState(false);
   const [showEndedGames, setShowEndedGames] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(10);
+  const [showIdleGames, setShowIdleGames] = useState(false);
+  const [abandoningIds, setAbandoningIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [showBulkAbandon, setShowBulkAbandon] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const [profiles, setProfiles] = useState<Record<string, NostrProfile | null>>(
     {},
   );
@@ -235,14 +257,34 @@ export function Lobby({
     game.status === "abandoned" ||
     game.status === "deleted";
 
+  // Active games with no move in IDLE_HIDE_DAYS drop out of the main list
+  // into a collapsed Idle section. "Show ended" brings everything back.
+  const isIdle = (game: GameSummary) =>
+    !isGameEnded(game) && isIdleGame(game.updatedAt);
+
   const filteredGames = useMemo(
     () =>
       showEndedGames
         ? games
         : games.filter(
-            (game) => !isGameEnded(game) || !isGameDismissed(game.gameId),
+            (game) =>
+              (!isGameEnded(game) || !isGameDismissed(game.gameId)) &&
+              !isIdle(game),
           ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [games, showEndedGames],
+  );
+  const idleGames = useMemo(
+    () => (showEndedGames ? [] : games.filter((game) => isIdle(game))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [games, showEndedGames],
+  );
+  // Only games waiting on the opponent can be declared abandoned.
+  const abandonableIdleGames = idleGames.filter(
+    (game) =>
+      !isMyTurn(game) &&
+      canDeclareAbandoned(game.updatedAt) &&
+      !abandoningIds.has(game.gameId),
   );
   const visibleGames = useMemo(
     () => filteredGames.slice(0, visibleLimit),
@@ -254,7 +296,8 @@ export function Lobby({
   useEffect(() => {
     if (!user?.pubkey) return;
     const pubkeys = new Set<string>();
-    for (const game of visibleGames) {
+    const shown = showIdleGames ? [...visibleGames, ...idleGames] : visibleGames;
+    for (const game of shown) {
       if (game.opponentPubkey) {
         pubkeys.add(game.opponentPubkey);
       }
@@ -294,7 +337,7 @@ export function Lobby({
       canceled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.pubkey, visibleGames]);
+  }, [user?.pubkey, visibleGames, idleGames, showIdleGames]);
 
   // Auto-dismiss ended games after they've been shown once in the lobby,
   // so they're hidden on the next visit unless "Show ended" is toggled.
@@ -306,6 +349,159 @@ export function Lobby({
       }
     }
   }, [visibleGames, showEndedGames]);
+
+  const getGameOpponent = (game: GameSummary) =>
+    game.opponentPubkey ||
+    game.players.find((p) => p !== user?.pubkey) ||
+    "";
+
+  const setAbandoning = (gameId: string, on: boolean) =>
+    setAbandoningIds((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(gameId);
+      else next.delete(gameId);
+      return next;
+    });
+
+  // Publish one game's abandoned state. Returns whether it succeeded.
+  const abandonGame = async (game: GameSummary): Promise<boolean> => {
+    if (!user?.pubkey) return false;
+    setAbandoning(game.gameId, true);
+    try {
+      await declareGameAbandoned(
+        game.gameId,
+        getGameOpponent(game),
+        user.pubkey,
+      );
+      setGames(loadCachedGames(user.pubkey));
+      return true;
+    } catch (err) {
+      console.error("Failed to declare game abandoned:", err);
+      return false;
+    } finally {
+      setAbandoning(game.gameId, false);
+    }
+  };
+
+  const handleDeclareAbandoned = async (game: GameSummary) => {
+    const ok = await abandonGame(game);
+    onToast?.(
+      ok
+        ? "Game declared abandoned."
+        : "Couldn't declare that game abandoned. Try again.",
+      ok ? "info" : "error",
+    );
+    if (ok) scheduleRefresh();
+  };
+
+  const handleBulkAbandon = async () => {
+    const targets = abandonableIdleGames;
+    if (targets.length === 0) return;
+    setBulkProgress({ done: 0, total: targets.length });
+    let succeeded = 0;
+    // One at a time, so a slow signer (NIP-46) isn't flooded with requests.
+    for (const game of targets) {
+      if (await abandonGame(game)) succeeded += 1;
+      setBulkProgress((prev) => (prev ? { ...prev, done: prev.done + 1 } : prev));
+    }
+    setBulkProgress(null);
+    setShowBulkAbandon(false);
+    const failed = targets.length - succeeded;
+    onToast?.(
+      failed === 0
+        ? `Declared ${succeeded} game${succeeded === 1 ? "" : "s"} abandoned.`
+        : `Declared ${succeeded} of ${targets.length} games abandoned. ${failed} failed; try again.`,
+      failed === 0 ? "info" : "error",
+    );
+    scheduleRefresh();
+  };
+
+  const renderGameCard = (game: GameSummary) => {
+    const opponentPubkey =
+      game.opponentPubkey ||
+      game.players.find((p) => p !== user?.pubkey) ||
+      "";
+    const ended = isGameEnded(game);
+    const dismissed = ended && isGameDismissed(game.gameId);
+    const myTurn = isMyTurn(game);
+    const scorePreview = getScorePreview(game);
+    const decay =
+      !myTurn && !ended ? getDecayTier(game.updatedAt) : null;
+
+    return (
+      <div
+        key={game.gameId}
+        className={`game-card ${ended && dismissed ? "ended" : ""} ${ended && !dismissed && game.status === "completed" ? "completed" : ""} ${ended && !dismissed && game.status !== "completed" ? "forfeited" : ""} ${myTurn && !ended ? "my-turn" : ""} ${decay && decay.tier !== "fresh" ? `decay-${decay.tier}` : ""} ${abandoningIds.has(game.gameId) ? "abandoning" : ""}`}
+        onClick={() => handleGameClick(game)}
+      >
+        <div className="opponent-avatar-wrapper">
+          <UserAvatar
+            src={
+              opponentPubkey
+                ? getOpponentPicture(opponentPubkey)
+                : undefined
+            }
+            alt=""
+            className="opponent-avatar"
+          />
+        </div>
+
+        <div className="game-info">
+          <div className="game-top-row">
+            <span className="opponent-name">
+              {opponentPubkey
+                ? getOpponentName(opponentPubkey)
+                : "Unknown"}
+            </span>
+            {!ended && (
+              <span
+                className={`turn-badge ${myTurn ? "your-turn" : decay ? decay.tier : "their-turn"}`}
+              >
+                {myTurn ? "Your turn" : (decay?.label ?? "Waiting")}
+              </span>
+            )}
+          </div>
+          <div className="game-subtext">
+            <span className="game-name">
+              {getGameLabel(game.gameId)}
+            </span>
+            {scorePreview && (
+              <span className="game-score">
+                {scorePreview.myScore} – {scorePreview.opponentScore}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {!ended && decay && decay.tier !== "fresh" && (
+          <button
+            className="nudge-icon-btn"
+            title="Send a nudge"
+            onClick={(e) => {
+              e.stopPropagation();
+              setNudgeTarget({ game, decay });
+            }}
+          >
+            <TbHandFingerRight className="nudge-icon" />
+          </button>
+        )}
+
+        {ended && game.status === "completed" && (
+          <div className="completed-icon-btn">
+            <TbCircleCheck className="completed-icon" />
+          </div>
+        )}
+
+        {ended &&
+          (game.status === "abandoned" ||
+            game.status === "deleted") && (
+            <div className="forfeited-icon-btn">
+              <TbX className="forfeited-icon" />
+            </div>
+          )}
+      </div>
+    );
+  };
 
   const nudgeGameLink = useMemo(() => {
     if (!nudgeTarget) return "";
@@ -586,7 +782,7 @@ export function Lobby({
           </div>
         </div>
 
-        {visibleGames.length === 0 ? (
+        {visibleGames.length === 0 && idleGames.length === 0 ? (
           <div className="games-empty">
             {isLoadingGames && games.length === 0 ? (
               <ZTileLoader />
@@ -598,92 +794,7 @@ export function Lobby({
           </div>
         ) : (
           <div className={`games-list ${isLoadingGames ? "loading" : ""}`}>
-            {visibleGames.map((game) => {
-              const opponentPubkey =
-                game.opponentPubkey ||
-                game.players.find((p) => p !== user?.pubkey) ||
-                "";
-              const ended = isGameEnded(game);
-              const dismissed = ended && isGameDismissed(game.gameId);
-              const myTurn = isMyTurn(game);
-              const scorePreview = getScorePreview(game);
-              const decay =
-                !myTurn && !ended ? getDecayTier(game.updatedAt) : null;
-
-              return (
-                <div
-                  key={game.gameId}
-                  className={`game-card ${ended && dismissed ? "ended" : ""} ${ended && !dismissed && game.status === "completed" ? "completed" : ""} ${ended && !dismissed && game.status !== "completed" ? "forfeited" : ""} ${myTurn && !ended ? "my-turn" : ""} ${decay && decay.tier !== "fresh" ? `decay-${decay.tier}` : ""}`}
-                  onClick={() => handleGameClick(game)}
-                >
-                  <div className="opponent-avatar-wrapper">
-                    <UserAvatar
-                      src={
-                        opponentPubkey
-                          ? getOpponentPicture(opponentPubkey)
-                          : undefined
-                      }
-                      alt=""
-                      className="opponent-avatar"
-                    />
-                  </div>
-
-                  <div className="game-info">
-                    <div className="game-top-row">
-                      <span className="opponent-name">
-                        {opponentPubkey
-                          ? getOpponentName(opponentPubkey)
-                          : "Unknown"}
-                      </span>
-                      {!ended && (
-                        <span
-                          className={`turn-badge ${myTurn ? "your-turn" : decay ? decay.tier : "their-turn"}`}
-                        >
-                          {myTurn ? "Your turn" : (decay?.label ?? "Waiting")}
-                        </span>
-                      )}
-                    </div>
-                    <div className="game-subtext">
-                      <span className="game-name">
-                        {getGameLabel(game.gameId)}
-                      </span>
-                      {scorePreview && (
-                        <span className="game-score">
-                          {scorePreview.myScore} – {scorePreview.opponentScore}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {!ended && decay && decay.tier !== "fresh" && (
-                    <button
-                      className="nudge-icon-btn"
-                      title="Send a nudge"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setNudgeTarget({ game, decay });
-                      }}
-                    >
-                      <TbHandFingerRight className="nudge-icon" />
-                    </button>
-                  )}
-
-                  {ended && game.status === "completed" && (
-                    <div className="completed-icon-btn">
-                      <TbCircleCheck className="completed-icon" />
-                    </div>
-                  )}
-
-                  {ended &&
-                    (game.status === "abandoned" ||
-                      game.status === "deleted") && (
-                      <div className="forfeited-icon-btn">
-                        <TbX className="forfeited-icon" />
-                      </div>
-                    )}
-                </div>
-              );
-            })}
+            {visibleGames.map((game) => renderGameCard(game))}
             {hasMore && (
               <button
                 className="show-more-btn"
@@ -691,6 +802,40 @@ export function Lobby({
               >
                 Show more ({filteredGames.length - visibleLimit} remaining)
               </button>
+            )}
+          </div>
+        )}
+
+        {idleGames.length > 0 && (
+          <div className="idle-games">
+            <button
+              className={`idle-toggle ${showIdleGames ? "open" : ""}`}
+              onClick={() => setShowIdleGames((prev) => !prev)}
+              aria-expanded={showIdleGames}
+            >
+              <span className="idle-toggle-label">
+                Idle games ({idleGames.length})
+              </span>
+              <span className="idle-toggle-hint">
+                No moves in {IDLE_HIDE_DAYS}+ days
+              </span>
+              <TbChevronDown className="idle-toggle-chevron" />
+            </button>
+            {showIdleGames && (
+              <>
+                {abandonableIdleGames.length > 0 && (
+                  <button
+                    className="idle-abandon-all"
+                    onClick={() => setShowBulkAbandon(true)}
+                    disabled={abandoningIds.size > 0}
+                  >
+                    Abandon all idle games ({abandonableIdleGames.length})
+                  </button>
+                )}
+                <div className="games-list">
+                  {idleGames.map((game) => renderGameCard(game))}
+                </div>
+              </>
             )}
           </div>
         )}
@@ -744,9 +889,58 @@ export function Lobby({
           loadingThread={loadingNudgeThread}
           onZap={zapUser}
           onConfirm={handleNudgeConfirm}
+          onDeclareAbandoned={() => {
+            const game = nudgeTarget.game;
+            setNudgeTarget(null);
+            void handleDeclareAbandoned(game);
+          }}
           onClose={() => setNudgeTarget(null)}
         />
       )}
+
+      <Modal
+        open={showBulkAbandon}
+        title="Abandon idle games?"
+        onClose={() => {
+          if (!bulkProgress) setShowBulkAbandon(false);
+        }}
+        footer={
+          <div className="wwz-modal-actions">
+            <button
+              className="wwz-modal-btn"
+              type="button"
+              onClick={() => setShowBulkAbandon(false)}
+              disabled={Boolean(bulkProgress)}
+            >
+              Cancel
+            </button>
+            <button
+              className="wwz-modal-btn danger"
+              type="button"
+              onClick={handleBulkAbandon}
+              disabled={Boolean(bulkProgress)}
+            >
+              {bulkProgress
+                ? `Abandoning ${Math.min(bulkProgress.done + 1, bulkProgress.total)} of ${bulkProgress.total}…`
+                : `Abandon ${abandonableIdleGames.length} game${abandonableIdleGames.length === 1 ? "" : "s"}`}
+            </button>
+          </div>
+        }
+      >
+        <p>
+          {abandonableIdleGames.length === 1
+            ? "1 game has"
+            : `${abandonableIdleGames.length} games have`}{" "}
+          been waiting on your opponent for {IDLE_HIDE_DAYS}+ days. Declaring
+          them abandoned ends them with no winner or loser.
+        </p>
+        {idleGames.length > abandonableIdleGames.length && (
+          <p className="idle-abandon-note">
+            Idle games where it&apos;s your turn stay as they are. You can resign
+            those from inside the game.
+          </p>
+        )}
+      </Modal>
     </div>
   );
 }
