@@ -37,6 +37,7 @@
     border-radius: 8px;
     margin-bottom: 24px;
     font-size: 14px;
+    white-space: pre-line;
 }
 
 /* Option Cards */
@@ -145,6 +146,10 @@
 /* Keep multi-line button labels evenly split instead of leaving one orphan word */
 .login-screen button {
     text-wrap-style: balance;
+}
+
+.login-nowrap {
+    white-space: nowrap;
 }
 
 .login-signer-tip {
@@ -411,6 +416,18 @@
 .login-cancel:hover {
     border-color: rgba(255, 255, 255, 0.3);
     color: #fff;
+}
+
+.login-back-label {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+}
+
+.login-back-label svg {
+    margin-left: -4px;
+    flex-shrink: 0;
 }
 
 .login-back {

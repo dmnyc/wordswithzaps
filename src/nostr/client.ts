@@ -288,7 +288,7 @@ export async function connectWithNip07(): Promise<NDKUser> {
   const ndk = getNDK();
 
   if (typeof window === "undefined" || !window.nostr) {
-    throw new Error("No NIP-07 extension found. Please install Sidecar or Alby.");
+    throw new Error("No NIP-07 extension found.\nPlease install Sidecar or Alby.");
   }
 
   const signer = new NDKNip07Signer();

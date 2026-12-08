@@ -29,6 +29,25 @@ import {
 import { UserAvatar } from "./UserAvatar";
 import { ZTileLoader } from "./ZTileLoader";
 import "./LoginScreen.css";
+
+/** "← Back" label used by every step that returns to the previous screen. */
+function BackLabel() {
+  return (
+    <span className="login-back-label">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+        <path
+          d="M10 3.5L5.5 8l4.5 4.5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      Back
+    </span>
+  );
+}
 import Shimmer from "./motion/Shimmer";
 import SlidingTabs from "./motion/SlidingTabs";
 
@@ -81,6 +100,21 @@ export function LoginScreen({
   nip46Progress,
 }: LoginScreenProps) {
   const [view, setView] = useState<LoginView>("main");
+
+  // Errors from the signer hook belong to the screen they happened on. Hide
+  // them once the user moves to another screen (e.g. a missing extension
+  // error shouldn't follow them into the remote signer options).
+  const [errorView, setErrorView] = useState<LoginView | null>(null);
+  const [prevError, setPrevError] = useState(error);
+  const [prevView, setPrevView] = useState(view);
+  if (error !== prevError || view !== prevView) {
+    setPrevError(error);
+    setPrevView(view);
+    // A new error is pinned to the current screen; a screen change alone
+    // dismisses the old one.
+    setErrorView(error !== prevError && error ? view : null);
+  }
+  const visibleError = error && errorView === view ? error : null;
   const [generatedKeys, setGeneratedKeys] = useState<GeneratedKeys | null>(
     null,
   );
@@ -517,7 +551,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
         />
         <p className="login-subtitle">A P2P Crossword Game on Nostr</p>
 
-        {error && <div className="login-error">{error}</div>}
+        {visibleError && <div className="login-error">{visibleError}</div>}
 
         {/* Main View - Option Cards */}
         {view === "main" && (
@@ -536,7 +570,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
                   {isConnecting ? "Connecting..." : "Browser Extension"}
                 </div>
                 <div className="login-option-desc">
-                  Sidecar, Alby, or another NIP-07 extension
+                  Sidecar, Alby, or another <span className="login-nowrap">NIP-07</span> extension
                 </div>
               </div>
             </button>
@@ -553,7 +587,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
               <div className="login-option-content">
                 <div className="login-option-title">Remote Signer</div>
                 <div className="login-option-desc">
-                  Amber or another NIP-46 bunker
+                  Amber or another <span className="login-nowrap">NIP-46</span> bunker
                 </div>
               </div>
             </button>
@@ -619,7 +653,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
             </div>
 
             <button className="login-cancel" onClick={resetToMain}>
-              Cancel
+              <BackLabel />
             </button>
           </div>
         )}
@@ -689,7 +723,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
             )}
 
             <button className="login-cancel" onClick={handleCancelQR}>
-              Cancel
+              <BackLabel />
             </button>
           </div>
         )}
@@ -719,7 +753,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
                     className="login-btn-secondary"
                     onClick={() => setView("nip46-options")}
                   >
-                    Back
+                    <BackLabel />
                   </button>
                   <button
                     className="login-btn"
@@ -801,7 +835,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
             {privateKeyKind === "ncryptsec" && (
               <>
                 <div className="login-encrypted-note">
-                  Encrypted key (NIP-49) detected — enter your password to
+                  Encrypted key (<span className="login-nowrap">NIP-49</span>) detected — enter your password to
                   unlock.
                 </div>
                 <input
@@ -827,8 +861,8 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
               <div className="login-security-note">
                 <strong>Unencrypted nsec keys are discouraged.</strong> Raw{" "}
                 <code>nsec</code> keys have no password protection if exposed.
-                For better security, use a browser extension (NIP-07), remote
-                signer (NIP-46), or an encrypted <code>ncryptsec1...</code> key
+                For better security, use a browser extension (<span className="login-nowrap">NIP-07</span>), remote
+                signer (<span className="login-nowrap">NIP-46</span>), or an encrypted <code>ncryptsec1...</code> key
                 instead.
               </div>
             )}
@@ -839,7 +873,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
                 onClick={resetToMain}
                 disabled={isDecrypting || isConnecting}
               >
-                Cancel
+                <BackLabel />
               </button>
               <button
                 className="login-btn"
@@ -862,7 +896,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
             </div>
 
             <p className="login-hint">
-              Use an encrypted <code>ncryptsec1...</code> key (NIP-49). Raw{" "}
+              Use an encrypted <code>ncryptsec1...</code> key (<span className="login-nowrap">NIP-49</span>). Raw{" "}
               <code>nsec1...</code> keys are discouraged. Your key stays on
               this device and is never sent to any server.
             </p>
@@ -1039,7 +1073,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
 
             <div className="login-btn-row" style={{ marginTop: "16px" }}>
               <button className="login-btn-secondary" onClick={resetToMain}>
-                Cancel
+                <BackLabel />
               </button>
               <button
                 className="login-btn"
@@ -1125,7 +1159,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
             )}
 
             <p className="login-relay-desc">
-              Published as your public NIP-65 relay list so opponents and other
+              Published as your public <span className="login-nowrap">NIP-65</span> relay list so opponents and other
               Nostr apps can find you.
             </p>
 
@@ -1169,7 +1203,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
                 onClick={() => setView("create-profile")}
                 disabled={isPublishingRelays || isConnecting}
               >
-                Back
+                <BackLabel />
               </button>
               <button
                 className="login-btn"
