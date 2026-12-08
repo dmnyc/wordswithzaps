@@ -37,6 +37,22 @@ interface NavBarProps {
   temporaryRelayCount?: number;
   onOpenRelayList?: () => void;
   onOpenMessages?: (pubkey?: string) => void;
+  /**
+   * On desktop, let the bar collapse into a corner widget so more of the
+   * game board is visible (used on the game screen).
+   */
+  collapsible?: boolean;
+}
+
+const NAV_COLLAPSED_KEY = "wwz_game_nav_collapsed";
+
+function readNavCollapsed(): boolean {
+  try {
+    // Collapsed by default: the point is to give the board more room.
+    return localStorage.getItem(NAV_COLLAPSED_KEY) !== "false";
+  } catch {
+    return true;
+  }
 }
 
 function WalletTypeIcon({ walletType }: { walletType?: WalletProviderType }) {
@@ -72,7 +88,10 @@ export function NavBar({
   temporaryRelayCount,
   onOpenRelayList,
   onOpenMessages,
+  collapsible = false,
 }: NavBarProps) {
+  const [collapsedPref, setCollapsedPref] = useState(readNavCollapsed);
+  const collapsed = collapsible && collapsedPref;
   const temporaryRelays = temporaryRelayCount ?? 0;
   const relayCountTitle =
     temporaryRelays > 0
@@ -188,7 +207,7 @@ export function NavBar({
           : "No wallet connected";
 
   return (
-    <nav className="main-nav">
+    <nav className={`main-nav${collapsed ? " collapsed" : ""}`}>
       <div className="nav-left">
         <img
           src="/assets/wwz_logo_full_horiz.svg"
@@ -294,7 +313,18 @@ export function NavBar({
             className="user-avatar"
           />
           <span className="user-name">{displayName}</span>
-          <span className={`menu-caret ${menuOpen ? "open" : ""}`}>▾</span>
+          <svg
+            className={`menu-caret ${menuOpen ? "open" : ""}`}
+            viewBox="0 0 12 12"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M3 4.5l3 3 3-3" />
+          </svg>
         </button>
 
         {menuOpen && (
@@ -330,6 +360,25 @@ export function NavBar({
                 }}
               >
                 Edit Profile
+              </button>
+            )}
+            {collapsible && (
+              <button
+                className="menu-item nav-dock-item"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setCollapsedPref((prev) => {
+                    const next = !prev;
+                    try {
+                      localStorage.setItem(NAV_COLLAPSED_KEY, String(next));
+                    } catch {
+                      // ignore storage failures (private mode etc.)
+                    }
+                    return next;
+                  });
+                }}
+              >
+                {collapsed ? "Full bar" : "Compact bar"}
               </button>
             )}
             {onOpenSupportZap && (

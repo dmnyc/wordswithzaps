@@ -611,6 +611,7 @@ function App() {
             onDisconnect={handleDisconnect}
             onBackToLobby={handleBackToLobby}
             onOpenSupportZap={handleOpenCreatorZap}
+            collapsible
             walletConnected={walletReady}
             walletBalance={walletState.balance}
             walletUsdbBalance={walletState.usdbBalanceFormatted}

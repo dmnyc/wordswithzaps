@@ -240,8 +240,10 @@
 }
 
 .menu-caret {
-    font-size: 12px;
-    opacity: 0.7;
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    opacity: 0.75;
     transition: transform 0.15s ease;
 }
 
@@ -399,6 +401,87 @@
     }
 
     .user-name {
+        display: none;
+    }
+}
+
+/* --- Collapsible bar (game screen, wide desktop only) --- */
+
+@media (min-width: 1340px) {
+    /* The bar leaves the page flow and splits into two floating pills: the
+       logo in the top-left corner and the controls in the top-right, so the
+       board moves up into the space the bar used to take. The bar itself is
+       an invisible, click-through frame; only the pills catch the pointer. */
+    .main-nav.collapsed {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        right: 12px;
+        padding: 0;
+        background: transparent;
+        border: none;
+        box-shadow: none;
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+        pointer-events: none;
+    }
+
+    .main-nav.collapsed .nav-left,
+    .main-nav.collapsed .nav-right {
+        pointer-events: auto;
+        background: rgba(12, 12, 12, 0.55);
+        backdrop-filter: blur(18px) saturate(160%);
+        -webkit-backdrop-filter: blur(18px) saturate(160%);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 999px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .main-nav.collapsed .nav-left {
+        padding: 10px 14px;
+    }
+
+    .main-nav.collapsed .nav-right {
+        gap: 2px;
+        padding: 4px;
+    }
+
+    .main-nav.collapsed .nav-logo.full {
+        display: none;
+    }
+
+    .main-nav.collapsed .nav-logo.abbr {
+        display: block;
+        height: 22px;
+    }
+
+    .main-nav.collapsed .user-name {
+        display: none;
+    }
+
+    .main-nav.collapsed .user-button {
+        padding: 4px 8px 4px 4px;
+    }
+
+    .main-nav.collapsed .wallet-status-btn {
+        height: 40px;
+    }
+}
+
+@media (min-width: 1340px) {
+    @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+        .main-nav.collapsed .nav-left,
+        .main-nav.collapsed .nav-right {
+            background: rgba(12, 12, 12, 0.92);
+        }
+    }
+}
+
+@media (max-width: 1339px) {
+    /* The pills need the margins beside the 800px game column (about 260px
+       each side), so below this width the game screen keeps the full bar and
+       the Compact bar option isn't offered. */
+    .menu-item.nav-dock-item {
         display: none;
     }
 }
