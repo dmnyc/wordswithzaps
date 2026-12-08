@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
+import { getDevToolsVisible, subscribeAppSettings } from "../settings/appSettings";
 import type { Achievement } from "../utils/achievements";
 import "./DevTools.css";
 
@@ -83,8 +84,9 @@ export function DevTools({
 }: DevToolsProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [repairStatus, setRepairStatus] = useState<string | null>(null);
+  const visible = useSyncExternalStore(subscribeAppSettings, getDevToolsVisible);
 
-  if (import.meta.env.PROD) return null;
+  if (import.meta.env.PROD || !visible) return null;
 
   return (
     <div className="dev-tools">

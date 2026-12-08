@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useWallet } from "../hooks/useWallet";
 import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
 import UserAvatar from "./UserAvatar";
@@ -51,6 +51,8 @@ import {
 } from "../wallet/walletManager";
 import "./WalletSettings.css";
 import Shimmer from "./motion/Shimmer";
+import ZapKindBadge from "./ZapKindBadge";
+import { opponentsOf, zapKindOf } from "../utils/zapKind";
 
 interface WalletSettingsProps {
   onClose: () => void;
@@ -1062,6 +1064,12 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   const [zapProfiles, setZapProfiles] = useState<
     Map<string, { name?: string; picture?: string }>
   >(new Map());
+  // People you have played, for the "From an opponent" zap label.
+  const opponents = useMemo(
+    () => opponentsOf(getCurrentUser()?.pubkey),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [transactions],
+  );
   const TRANSACTIONS_PER_PAGE = 30;
 
   // Wallet removal confirmation state
@@ -2582,6 +2590,11 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                       tokenTitle ||
                       (tx.type === "incoming" ? "Received" : "Sent");
                     const hasExpandable = tx.zapComment || tx.description;
+                    // Only zaps that came to you get a game/opponent label.
+                    const zapKind =
+                      tx.zapPubkey && tx.type === "incoming"
+                        ? zapKindOf({ gameId: tx.zapGameId, pubkey: tx.zapPubkey }, opponents)
+                        : "other";
 
                     return (
                       <div
@@ -2620,6 +2633,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                           </span>
                           <span className="transaction-date">
                             {formatTxTime(tx.timestamp)}
+                            <ZapKindBadge kind={zapKind} />
                             {tx.conversionNote && (
                               <span className={`transaction-conversion-badge${isSwap ? " swap" : ""}`}>
                                 {tx.conversionNote}

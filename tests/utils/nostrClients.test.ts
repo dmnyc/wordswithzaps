@@ -5,6 +5,7 @@ import {
   NOSTR_CLIENTS,
   nostrClientById,
   noteLinkIn,
+  profileLinkIn,
 } from "../../src/utils/nostrClients";
 
 const ID = "a".repeat(64);
@@ -49,5 +50,12 @@ describe("Nostr clients", () => {
       snort: "https://snort.social/e/nevent1x",
       nostrudel: "https://nostrudel.ninja/#/n/nevent1x",
     });
+  });
+
+  it("links a profile as an npub, and gives up on a bad pubkey", () => {
+    const url = profileLinkIn(nostrClientById("primal"), AUTHOR)!;
+    expect(url).toBe(`https://primal.net/p/${nip19.npubEncode(AUTHOR)}`);
+    for (const c of NOSTR_CLIENTS) expect(c.profileUrl("npub1x")).toContain("npub1x");
+    expect(profileLinkIn(nostrClientById("primal"), "nope")).toBeNull();
   });
 });

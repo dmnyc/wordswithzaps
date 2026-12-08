@@ -29,3 +29,32 @@ export function buildShareLink(
   }
   return url.toString();
 }
+
+/** The game a Words With Zaps link opens (`?gameId=`), or null for any other link. */
+export function gameIdOfLink(url: string): string | null {
+  try {
+    const u = new URL(url);
+    if (!PUBLIC_HOSTS.has(u.hostname.toLowerCase())) return null;
+    const gameId = u.searchParams.get("gameId");
+    return gameId && /^[0-9a-f-]{8,64}$/i.test(gameId) ? gameId : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A link as people read it: the site without "www.", then as much of the
+ * path and query as fits, ending in "…" when cut. The full address stays in
+ * the link itself.
+ */
+export function shortLinkLabel(url: string, max = 36): string {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^www\./i, "");
+    const rest = `${u.pathname === "/" ? "" : u.pathname}${u.search}${u.hash}`;
+    const full = host + rest;
+    return full.length <= max ? full : `${full.slice(0, Math.max(host.length, max - 1))}…`;
+  } catch {
+    return url.length <= max ? url : `${url.slice(0, max - 1)}…`;
+  }
+}

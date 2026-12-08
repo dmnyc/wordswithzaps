@@ -18,15 +18,16 @@ import Rack from "../components/Rack";
 import ZoomableBoard from "../components/ZoomableBoard";
 import GameControls from "../components/GameControls";
 import AppToast from "../components/motion/AppToast";
-import type { TilePlacement } from "../types/game";
+import type { BoardTile, TilePlacement } from "../types/game";
 import type { RackReturnFlight } from "../utils/rackMotion";
 import "../components/GameView.css";
 
 const ME = "a".repeat(64);
 const OPPONENT = "b".repeat(64);
-const BOARD: Record<string, string> = {
+// The I in KITE is a played blank, to show how blanks look on the board.
+const BOARD: Record<string, string | BoardTile> = {
   "4,7": "K",
-  "5,7": "I",
+  "5,7": { letter: "I", isBlank: true },
   "6,7": "T",
   "7,7": "E",
   "3,8": "B",

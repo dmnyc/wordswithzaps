@@ -25,6 +25,23 @@ describe("isRelayHint", () => {
     expect(isRelayHint('wss://x"><script>')).toBe(false);
     expect(isRelayHint(undefined)).toBe(false);
   });
+
+  it("refuses private and local addresses", () => {
+    for (const url of [
+      "wss://localhost:7777",
+      "wss://relay.localhost",
+      "wss://127.0.0.1",
+      "wss://10.0.0.5/",
+      "wss://192.168.1.20:4848",
+      "wss://172.20.1.1",
+      "wss://nas.local",
+      "wss://[::1]:8080",
+    ]) {
+      expect(isRelayHint(url), url).toBe(false);
+    }
+    expect(isRelayHint("wss://172.32.0.1")).toBe(true);
+    expect(isRelayHint("wss://nos.lol:443/path")).toBe(true);
+  });
 });
 
 describe("hashtagTags", () => {
@@ -119,5 +136,45 @@ describe("buildThreadReplyTags", () => {
     });
     expect(tags[0]).toEqual(["e", ROOT, RELAY, "root", P1]);
     expect(tags[1]).toEqual(["e", MID, "", "reply", P2]);
+  });
+
+  it("hints each note with its author's write relay, as Sidecar does", () => {
+    const tags = buildThreadReplyTags({
+      parent: {
+        id: MID,
+        pubkey: P2,
+        relay: "wss://seen.example",
+        tags: [["e", ROOT, "", "root", P1]],
+      },
+      selfPubkey: ME,
+      relayHintFor: (pk) => ({ [P1]: "wss://p1.example", [P2]: "wss://p2.example" })[pk],
+      fallbackHint: "wss://thread.example",
+    });
+    expect(tags[0]).toEqual(["e", ROOT, "wss://p1.example", "root", P1]);
+    expect(tags[1]).toEqual(["e", MID, "wss://p2.example", "reply", P2]);
+  });
+
+  it("keeps the root's own hint, and falls back to where a note was seen, then the thread", () => {
+    const tags = buildThreadReplyTags({
+      parent: {
+        id: MID,
+        pubkey: P2,
+        relay: "wss://seen.example",
+        tags: [["e", ROOT, RELAY, "root", P1]],
+      },
+      selfPubkey: ME,
+      relayHintFor: (pk) => (pk === P1 ? "wss://p1.example" : undefined),
+      fallbackHint: "wss://thread.example",
+    });
+    expect(tags[0][2]).toBe(RELAY);
+    expect(tags[1][2]).toBe("wss://seen.example");
+
+    const bare = buildThreadReplyTags({
+      parent: { id: MID, pubkey: P2, tags: [["e", ROOT, "wss://127.0.0.1", "root", P1]] },
+      selfPubkey: ME,
+      fallbackHint: "wss://thread.example",
+    });
+    expect(bare[0][2]).toBe("wss://thread.example");
+    expect(bare[1][2]).toBe("wss://thread.example");
   });
 });

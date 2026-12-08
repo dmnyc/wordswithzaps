@@ -18,6 +18,9 @@ import {
   type Notification,
 } from "../stores/notificationStore";
 import { setModeration } from "../stores/moderationStore";
+import { NDKUser } from "@nostr-dev-kit/ndk";
+import { setCurrentUser } from "../nostr/client";
+import { saveCachedGames } from "../nostr/games";
 
 const PLAYERS = [
   { name: "AncapCrab", amount: 1, content: "Sure is 😂" },
@@ -45,9 +48,15 @@ let autoOpened = false;
 
 const POSTS = [
   { name: "Plebeian", content: "Your move! I left you a triple word lane, use it wisely 😏", hoursAgo: 0.5 },
-  { name: "Plebeian", content: "GG, that was close. Check https://wordswithzaps.top for the rematch", hoursAgo: 30 },
+  {
+    name: "Plebeian",
+    content:
+      "I just played QUIXOTIC for 98 points in #WordsWithZaps.\n\nhttps://www.wordswithzaps.top/?gameId=6859c383-4126-4f67-a07e-58c1cb5e1984&p=ee6ea13ab9fe5c4a68eaf9b1a34fe014a66b40117c50ee2a614f4cda959b6e74\n\nStrategy notes: https://example.com/blog/2026/12/how-to-find-bingos-on-a-crowded-board?ref=nostr",
+    hoursAgo: 30,
+  },
   { name: "Tico 🇨🇷", content: "Pura vida! Nice opener #wordswithzaps", hoursAgo: 3 },
   { name: "Wordsmith", content: "How did you even see QUIXOTIC there", hoursAgo: 50 },
+  { name: "nami", content: "Final board 👇\nhttps://wordswithzaps.top/wwz_gamestr.png", hoursAgo: 1 },
 ] as const;
 
 function sampleNotifications(): Notification[] {
@@ -58,7 +67,9 @@ function sampleNotifications(): Notification[] {
     fromPubkey: pubkeyFor(p.name),
     amount: p.amount,
     content: "content" in p ? p.content : undefined,
-    gameId: `demo-game-${p.name}`,
+    // Every third zap has no game tag: a "From an opponent" label when it's
+    // from someone in the saved game list (Tico, Plebeian), else a plain zap.
+    gameId: i % 3 === 1 ? undefined : `demo-game-${p.name}`,
     createdAt: now - (i + 1) * 5400,
     read: i > 2,
   }));
@@ -70,6 +81,9 @@ function sampleNotifications(): Notification[] {
       fromPubkey: pubkeyFor(p.name),
       content: p.content,
       gameId: `demo-game-${p.name}`,
+      // The poster started the game, so they're never judged as spam, even
+      // when you don't follow them (nami).
+      gameAddress: `30078:${pubkeyFor(p.name)}:wordswithzaps_v1_demo-game-${p.name}`,
       eventId,
       tags: [["e", "f".repeat(64), "", "root", pubkeyFor(p.name)]],
       createdAt: now - Math.round(p.hoursAgo * 3600),
@@ -109,7 +123,30 @@ cacheProfile({ pubkey: pubkeyFor("airdropper"), name: "airdropper", displayName:
 setModeration(
   "f".repeat(64),
   [["p", pubkeyFor("zapper")]],
-  PLAYERS.map((p) => pubkeyFor(p.name)).filter((pk) => pk !== pubkeyFor("zapper")),
+  // nami isn't followed, so their image post starts blurred.
+  PLAYERS.map((p) => pubkeyFor(p.name)).filter(
+    (pk) => pk !== pubkeyFor("zapper") && pk !== pubkeyFor("nami"),
+  ),
+);
+// A demo "you" with a saved game list, so zaps from past opponents get the
+// "From an opponent" label. The list is put back when the page closes.
+const DEMO_ME = "f".repeat(64);
+const GAMES_KEY = `wwz_lobby_games_${DEMO_ME}`;
+const savedGames = localStorage.getItem(GAMES_KEY);
+window.addEventListener("pagehide", () => {
+  if (savedGames === null) localStorage.removeItem(GAMES_KEY);
+  else localStorage.setItem(GAMES_KEY, savedGames);
+});
+setCurrentUser(new NDKUser({ pubkey: DEMO_ME }));
+saveCachedGames(
+  DEMO_ME,
+  ["Tico 🇨🇷", "Plebeian"].map((name, i) => ({
+    gameId: `demo-past-${i}`,
+    opponentPubkey: pubkeyFor(name),
+    players: [DEMO_ME, pubkeyFor(name)],
+    updatedAt: 0,
+    eventId: "",
+  })),
 );
 const BAIT = "✅ Airdrop is live! 👉 https://claim.example/free Claim your free tokens.";
 

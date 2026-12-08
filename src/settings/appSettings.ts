@@ -197,6 +197,29 @@ export function setDefaultNostrClient(id: string): void {
   }
 }
 
+// Dev builds only: whether the DEV button and tile bag inspector show. Kept on this
+// device and never synced to relays.
+const DEV_TOOLS_VISIBLE_KEY = "wwz_dev_tools_visible";
+
+export function getDevToolsVisible(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    return localStorage.getItem(DEV_TOOLS_VISIBLE_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+export function setDevToolsVisible(visible: boolean): void {
+  try {
+    if (getDevToolsVisible() === visible) return;
+    localStorage.setItem(DEV_TOOLS_VISIBLE_KEY, String(visible));
+    notifyListeners();
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function subscribeAppSettings(listener: SettingsListener): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);

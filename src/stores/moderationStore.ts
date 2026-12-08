@@ -135,3 +135,39 @@ export async function loadModeration(pubkey: string): Promise<void> {
     follows: next.follows ? new Set(next.follows) : null,
   });
 }
+
+/** Entries this device holds for your lists, for the fail-closed check before a write. */
+export function heldListEntries(pubkey: string): { follows: number; mutes: number } {
+  const stored = readStored(pubkey);
+  return {
+    follows: stored?.follows?.length ?? 0,
+    mutes: (stored?.publicTags.length ?? 0) + (stored?.privateTags.length ?? 0),
+  };
+}
+
+// A list you just published replaces the copy here at once. Any load still in
+// flight would bring back the older list, so it's canceled.
+function applyStored(pubkey: string, update: (s: StoredModeration) => StoredModeration) {
+  loadToken++;
+  const next = update({ publicTags: [], privateTags: [], ...readStored(pubkey) });
+  writeStored(pubkey, next);
+  if (state.pubkey === pubkey) {
+    setState({ pubkey, mute: muteOf(next), follows: next.follows ? new Set(next.follows) : null });
+  }
+}
+
+export function applyFollowList(pubkey: string, tags: string[][]) {
+  applyStored(pubkey, (s) => ({
+    ...s,
+    follows: tags.filter((t) => t[0] === "p" && /^[0-9a-f]{64}$/.test(t[1] ?? "")).map((t) => t[1]),
+  }));
+}
+
+export function applyMuteList(
+  pubkey: string,
+  listId: string,
+  publicTags: string[][],
+  privateTags: string[][],
+) {
+  applyStored(pubkey, (s) => ({ ...s, muteListId: listId, publicTags, privateTags }));
+}

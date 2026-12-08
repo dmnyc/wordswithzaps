@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { nip19 } from "nostr-tools";
 import Modal from "./Modal";
 import UserAvatar from "./UserAvatar";
 import { fetchProfile } from "../nostr/profiles";
 import ThreadComposer from "./ThreadComposer";
+import NoteLink from "./NoteLink";
+import ProfileOverlay from "./ProfileOverlay";
 import {
   fetchGameThreadPosts,
   getGameThreadAddress,
@@ -13,10 +15,11 @@ import {
   type GameThreadPost,
   type GameThreadState,
 } from "../nostr/share";
-import { splitNoteContent } from "../utils/noteContent";
+import { isBlockLink, splitNoteContent, trimAroundBlocks } from "../utils/noteContent";
 import { nostrClientById, noteLinkIn } from "../utils/nostrClients";
 import { getDefaultNostrClient, subscribeAppSettings } from "../settings/appSettings";
 import type { NostrProfile } from "../types/nostr";
+import { getModeration, subscribeToModeration } from "../stores/moderationStore";
 import "./GameThreadModal.css";
 
 interface GameThreadModalProps {
@@ -62,6 +65,7 @@ export function GameThreadModal({
   onToast,
 }: GameThreadModalProps) {
   const nostrClientId = useSyncExternalStore(subscribeAppSettings, getDefaultNostrClient);
+  const { follows } = useSyncExternalStore(subscribeToModeration, getModeration);
   const [posts, setPosts] = useState<ThreadPostView[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -70,6 +74,17 @@ export function GameThreadModal({
   );
   const [replyTo, setReplyTo] = useState<ThreadPostView | null>(null);
   const listEndRef = useRef<HTMLDivElement | null>(null);
+  const pinnedRef = useRef(true);
+  const [profileFor, setProfileFor] = useState<string | null>(null);
+  // Everyone in the thread, newest poster first, as the first @mention picks.
+  const mentionCandidates = useMemo(() => {
+    const order: string[] = [];
+    for (const post of [...posts].reverse()) {
+      if (post.pubkey !== myPubkey && !order.includes(post.pubkey)) order.push(post.pubkey);
+    }
+    if (opponentPubkey && !order.includes(opponentPubkey)) order.push(opponentPubkey);
+    return order.map((pk) => profiles[pk]).filter((p): p is NostrProfile => !!p);
+  }, [posts, profiles, myPubkey, opponentPubkey]);
   const requestedProfiles = useRef(new Set<string>());
   const mountedRef = useRef(true);
   const threadRef = useRef(gameThread);
@@ -128,9 +143,51 @@ export function GameThreadModal({
     };
   }, []);
 
+  // Opens at the newest post and stays there as posts, names and images load,
+  // until you scroll up to read; scrolling back down (or posting) re-pins it.
+  // The modal renders a moment after `open`, so this waits for the list.
   useEffect(() => {
-    if (open) listEndRef.current?.scrollIntoView({ block: "end" });
-  }, [open, posts.length]);
+    if (!open) return;
+    pinnedRef.current = true;
+    let scroller: HTMLElement | null = null;
+    let observer: ResizeObserver | null = null;
+    let frame = 0;
+    // Where the view was last left. The scroll event from our own jump lands
+    // a frame later, when names and images may have made the list taller, so
+    // "far from the bottom" alone would read as you scrolling away. Only a
+    // move up from where it was counts as leaving.
+    let lastTop = 0;
+    const onScroll = () => {
+      if (!scroller) return;
+      const top = scroller.scrollTop;
+      if (scroller.scrollHeight - top - scroller.clientHeight < 48) pinnedRef.current = true;
+      else if (top < lastTop - 4) pinnedRef.current = false;
+      lastTop = top;
+    };
+    const stick = () => {
+      if (!scroller || !pinnedRef.current) return;
+      scroller.scrollTop = scroller.scrollHeight;
+      lastTop = scroller.scrollTop;
+    };
+    const attach = () => {
+      const end = listEndRef.current;
+      scroller = end?.closest<HTMLElement>(".wwz-modal-body") ?? null;
+      if (!end || !scroller) {
+        frame = requestAnimationFrame(attach);
+        return;
+      }
+      stick();
+      scroller.addEventListener("scroll", onScroll, { passive: true });
+      observer = new ResizeObserver(stick);
+      for (const child of Array.from(scroller.children)) observer.observe(child);
+    };
+    attach();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer?.disconnect();
+      scroller?.removeEventListener("scroll", onScroll);
+    };
+  }, [open]);
 
   const nameFor = (pubkey: string) => {
     if (pubkey === myPubkey) return "You";
@@ -174,6 +231,8 @@ export function GameThreadModal({
           tags: [],
           pending: true,
         };
+        // Your own post always scrolls into view.
+        pinnedRef.current = true;
         setPosts((prev) =>
           prev.some((p) => p.id === posted.id) ? prev : [...prev, posted],
         );
@@ -198,17 +257,18 @@ export function GameThreadModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Game thread"
+      title="Public game thread"
       className="game-thread-modal"
       footer={
         <ThreadComposer
+          mentionCandidates={mentionCandidates}
           draftKey={`game_${gameContext?.gameId ?? "none"}${replyTo ? `_${replyTo.id}` : ""}`}
           placeholder={
             replyTo
-              ? `Reply to ${nameFor(replyTo.pubkey)}…`
+              ? `Public reply to ${nameFor(replyTo.pubkey)}…`
               : posts.length
-                ? "Reply in the thread…"
-                : "Start the game thread…"
+                ? "Public reply in the thread…"
+                : "Start the public game thread…"
           }
           context={
             replyTo ? (
@@ -263,13 +323,24 @@ export function GameThreadModal({
           const mine = post.pubkey === myPubkey;
           return (
             <li key={post.id} className={`thread-post${mine ? " mine" : ""}`}>
-              <UserAvatar
-                src={profiles[post.pubkey]?.picture}
-                className="thread-avatar"
-              />
+              <button
+                type="button"
+                className="thread-avatar-btn"
+                aria-label={`View ${nameFor(post.pubkey)}'s profile`}
+                title="View profile"
+                onClick={() => setProfileFor(post.pubkey)}
+              >
+                <UserAvatar src={profiles[post.pubkey]?.picture} className="thread-avatar" />
+              </button>
               <div className="thread-post-body">
                 <div className="thread-post-meta">
-                  <span className="thread-author">{nameFor(post.pubkey)}</span>
+                  <button
+                    type="button"
+                    className="thread-author"
+                    onClick={() => setProfileFor(post.pubkey)}
+                  >
+                    {nameFor(post.pubkey)}
+                  </button>
                   <span className="thread-when">
                     {post.pending ? "Posted" : formatWhen(post.created_at)}
                   </span>
@@ -284,22 +355,25 @@ export function GameThreadModal({
                   )}
                 </div>
                 <div className="thread-content">
-                  {splitNoteContent(post.content).map((seg, i) =>
+                  {trimAroundBlocks(splitNoteContent(post.content), isBlockLink).map((seg, i) =>
                     seg.type === "text" ? (
                       <span key={i}>{seg.text}</span>
                     ) : seg.type === "link" ? (
-                      <a
+                      <NoteLink
                         key={i}
-                        href={seg.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        {seg.url.replace(/^https?:\/\//, "")}
-                      </a>
+                        url={seg.url}
+                        blur={post.pubkey !== myPubkey && !follows?.has(post.pubkey)}
+                        currentGameId={gameContext?.gameId}
+                      />
                     ) : (
-                      <span key={i} className="thread-mention">
+                      <button
+                        key={i}
+                        type="button"
+                        className="thread-mention"
+                        onClick={() => setProfileFor(seg.pubkey)}
+                      >
                         @{seg.pubkey === myPubkey ? "you" : nameFor(seg.pubkey)}
-                      </span>
+                      </button>
                     ),
                   )}
                 </div>
@@ -309,6 +383,17 @@ export function GameThreadModal({
         })}
       </ol>
       <div ref={listEndRef} />
+      {profileFor && (
+        <ProfileOverlay
+          pubkey={profileFor}
+          profile={profiles[profileFor] ?? null}
+          gameId={gameContext?.gameId}
+          gameAddress={
+            gameContext ? getGameThreadAddress(gameContext.gameId, gameContext.playerOne) : undefined
+          }
+          onClose={() => setProfileFor(null)}
+        />
+      )}
     </Modal>
   );
 }

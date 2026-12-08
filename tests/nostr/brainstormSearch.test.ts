@@ -1,10 +1,23 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { finalizeEvent, generateSecretKey } from "nostr-tools";
 import {
+  BRAINSTORM_HOUSE_OBSERVER,
   BRAINSTORM_SEARCH_RELAY,
   buildBrainstormSearchQuery,
+  cleanSearchText,
+  orderUnrankedProfiles,
   parseBrainstormProfileEvents,
   searchProfiles,
+  searchProfilesRanked,
 } from "../../src/nostr/profiles";
+
+/** A kind 0 signed by a fresh key, the way a relay would hand it over. */
+function signedProfile(content: Record<string, unknown>) {
+  return finalizeEvent(
+    { kind: 0, created_at: 1_700_000_000, tags: [], content: JSON.stringify(content) },
+    generateSecretKey(),
+  );
+}
 
 const SAMPLE_OBSERVER =
   "3f770d65d3a764a9c5cb503ae123e62ec7598ad035d836e2a810f3877a745b24";
@@ -118,6 +131,19 @@ describe("Brainstorm NIP-50 username search", () => {
     expect(profiles[1].displayName).toBe("Bob");
   });
 
+  it("orders unranked matches: exact name, then prefix, then the rest, NIP-05 breaking ties", () => {
+    const ordered = orderUnrankedProfiles(
+      [
+        { pubkey: "a", name: "mykeith" },
+        { pubkey: "b", name: "Keithy" },
+        { pubkey: "c", name: "keith" },
+        { pubkey: "d", displayName: "Keith", nip05: "k@example.com" },
+      ],
+      "keith",
+    );
+    expect(ordered.map((p) => p.pubkey)).toEqual(["d", "c", "b", "a"]);
+  });
+
   describe("WebSocket integration", () => {
     const originalWebSocket = globalThis.WebSocket;
     let sentFrames: unknown[][] = [];
@@ -186,73 +212,91 @@ describe("Brainstorm NIP-50 username search", () => {
       globalThis.WebSocket = originalWebSocket;
     });
 
-    it("queries wss://search.brainstorm.world/ with observer WoT and closes subscription on EOSE", async () => {
+    it("asks wss://search.brainstorm.world/ through the house observer, not the user's key", async () => {
       clientMocks.getCurrentUser.mockReturnValue({ pubkey: SAMPLE_OBSERVER });
       reqHandler = (ws, subId) => {
         ws.emit([
           "EVENT",
           subId,
-          {
-            kind: 0,
-            pubkey:
-              "718b756afa9d718b756afa9d718b756afa9d718b756afa9d718b756afa9d718b",
-            content: JSON.stringify({
-              name: "derek",
-              display_name: "Derek",
-              nip05: "derek@example.com",
-            }),
-          },
+          signedProfile({
+            name: "derek",
+            display_name: "Derek",
+            nip05: "derek@example.com",
+          }),
         ]);
         ws.emit(["EOSE", subId]);
       };
 
-      const results = await searchProfiles("derek", 10);
+      const results = await searchProfilesRanked("derek", 10);
 
       expect(connectedUrls[0]).toBe(BRAINSTORM_SEARCH_RELAY);
       const reqFrame = sentFrames.find((f) => f[0] === "REQ");
       expect(reqFrame?.[2]).toEqual({
         kinds: [0],
         limit: 10,
-        search: `derek observer:${SAMPLE_OBSERVER}`,
+        search: `derek observer:${BRAINSTORM_HOUSE_OBSERVER}`,
       });
+      expect(JSON.stringify(sentFrames)).not.toContain(SAMPLE_OBSERVER);
       expect(sentFrames.some((f) => f[0] === "CLOSE")).toBe(true);
-      expect(results).toHaveLength(1);
-      expect(results[0].name).toBe("derek");
-      expect(results[0].displayName).toBe("Derek");
+      expect(results.ranked).toBe(true);
+      expect(results.profiles).toHaveLength(1);
+      expect(results.profiles[0].name).toBe("derek");
+      expect(results.profiles[0].displayName).toBe("Derek");
     });
 
-    it("retries Brainstorm with include:spam when the observer WoT returns zero hits", async () => {
-      clientMocks.getCurrentUser.mockReturnValue({ pubkey: SAMPLE_OBSERVER });
+    it("drops results that are not signed by the key they name", async () => {
+      const good = signedProfile({ name: "derek" });
+      const forged = { ...signedProfile({ name: "derek-real" }), pubkey: good.pubkey.replace(/^./, "0") };
+      const unsigned = {
+        kind: 0,
+        pubkey: "1".repeat(64),
+        content: JSON.stringify({ name: "derek-unsigned" }),
+      };
+      reqHandler = (ws, subId) => {
+        for (const ev of [unsigned, forged, good]) ws.emit(["EVENT", subId, ev]);
+        ws.emit(["EOSE", subId]);
+      };
+
+      const results = await searchProfiles("derek", 10);
+
+      expect(results.map((p) => p.name)).toEqual(["derek"]);
+    });
+
+    it("strips search directives typed into the box", async () => {
+      expect(cleanSearchText("keith include:spam -bot observer:abc")).toBe("keith");
+      expect(cleanSearchText('  jack  "" ')).toBe("jack");
+      expect(cleanSearchText("x".repeat(100))).toHaveLength(64);
+
+      reqHandler = (ws, subId) => ws.emit(["EOSE", subId]);
+      await searchProfiles("keith include:spam", 5);
+      const first = sentFrames.find((f) => f[0] === "REQ")?.[2] as { search: string };
+      expect(first.search).toBe(`keith observer:${BRAINSTORM_HOUSE_OBSERVER}`);
+    });
+
+    it("retries with include:spam when nothing ranks, and says the list is unranked", async () => {
       reqHandler = (ws, subId, filter) => {
         if (!filter.search.includes("include:spam")) {
           ws.emit(["EOSE", subId]);
           return;
         }
-        ws.emit([
-          "EVENT",
-          subId,
-          {
-            kind: 0,
-            pubkey:
-              "9999999999999999999999999999999999999999999999999999999999999999",
-            content: JSON.stringify({ name: "newfriend" }),
-          },
-        ]);
+        ws.emit(["EVENT", subId, signedProfile({ name: "newfriend-fan" })]);
+        ws.emit(["EVENT", subId, signedProfile({ name: "NewFriend", nip05: "nf@example.com" })]);
         ws.emit(["EOSE", subId]);
       };
 
-      const results = await searchProfiles("newfriend", 5);
+      const results = await searchProfilesRanked("newfriend", 5);
 
       const reqFrames = sentFrames.filter((f) => f[0] === "REQ");
       expect(reqFrames).toHaveLength(2);
       expect((reqFrames[0][2] as { search: string }).search).toBe(
-        `newfriend observer:${SAMPLE_OBSERVER}`,
+        `newfriend observer:${BRAINSTORM_HOUSE_OBSERVER}`,
       );
       expect((reqFrames[1][2] as { search: string }).search).toBe(
-        `newfriend observer:${SAMPLE_OBSERVER} include:spam`,
+        `newfriend observer:${BRAINSTORM_HOUSE_OBSERVER} include:spam`,
       );
-      expect(results).toHaveLength(1);
-      expect(results[0].name).toBe("newfriend");
+      expect(results.ranked).toBe(false);
+      // The exact name comes before a name that only starts with it.
+      expect(results.profiles.map((p) => p.name)).toEqual(["NewFriend", "newfriend-fan"]);
     });
 
     it("returns [] without falling back to a global kind-0 relay scan when Brainstorm finds nothing", async () => {

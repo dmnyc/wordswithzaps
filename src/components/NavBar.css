@@ -256,7 +256,7 @@
     position: absolute;
     right: 0;
     top: calc(100% + 10px);
-    min-width: 180px;
+    min-width: 230px;
     background: #1a1a1a;
     border: none;
     border-radius: 10px;
@@ -267,60 +267,137 @@
     gap: 4px;
 }
 
-.menu-section {
-    padding: 6px 6px 2px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-}
 
-.menu-info-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 6px;
-    border-radius: 8px;
-    font-size: 12px;
-    color: #cfcfcf;
-}
 
-.menu-info-row span:last-child {
-    color: #ffcc00;
-    font-weight: 600;
-}
 
-.relay-label {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-}
 
-.relay-wifi-icon {
-    width: 14px;
-    height: 14px;
-    color: #9a9a9a;
-}
 
-.menu-link {
-    background: transparent;
-    border: none;
-    color: #ffcc00;
-    font-weight: 600;
-    font-size: 12px;
-    cursor: pointer;
-    padding: 0;
-    text-decoration: none;
-}
 
-.menu-link:hover {
-    color: #ffe070;
-}
 
 .relay-count-temporary {
     color: #9a9a9a;
     font-weight: 400;
+}
+
+/* Groups of rows, split by a hairline. */
+.menu-group {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.menu-group + .menu-group {
+    margin-top: 3px;
+    padding-top: 4px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.menu-item.icon-row .menu-icon {
+    flex-shrink: 0;
+    width: 17px;
+    height: 17px;
+}
+
+.menu-item.support .menu-icon,
+.menu-item.danger .menu-icon {
+    color: currentColor;
+    opacity: 1;
+}
+
+/* A value at the end of a row: relay count, signer. */
+.menu-item-value {
+    margin-left: auto;
+    padding-left: 10px;
+    color: #ffcc00;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.menu-item-value.muted {
+    color: #9a9a9a;
+    font-weight: 500;
+}
+
+.menu-item.static {
+    cursor: default;
+}
+
+.menu-item.static:hover {
+    background: transparent;
+}
+
+/* Zap animation: a small switch at the end of the row. */
+.menu-switch input {
+    appearance: none;
+    position: relative;
+    flex-shrink: 0;
+    width: 30px;
+    height: 18px;
+    margin: 0 0 0 auto;
+    border-radius: 999px;
+    background: #3a3a3a;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.menu-switch input::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #cfcfcf;
+    transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.menu-switch input:checked {
+    background: #ffcc00;
+}
+
+.menu-switch input:checked::after {
+    transform: translateX(12px);
+    background: #1a1a1a;
+}
+
+.menu-switch input:focus-visible {
+    outline: 2px solid #ffcc00;
+    outline-offset: 2px;
+}
+
+/* "Open posts in": the label above, the picker full width below. */
+.menu-select {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 12px 10px;
+    color: #eee;
+    font-size: 13px;
+}
+
+.menu-select-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.menu-select select {
+    width: 100%;
+    padding: 7px 8px;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 8px;
+    background: #222;
+    color: #eee;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.menu-select select:focus-visible {
+    outline: none;
+    border-color: #ffcc00;
 }
 
 .menu-section-title {
@@ -328,48 +405,13 @@
     text-transform: uppercase;
     letter-spacing: 0.08em;
     color: #9a9a9a;
-    padding: 4px 6px 0;
+    padding: 6px 12px 2px;
 }
 
-.menu-toggle {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: #eee;
-    font-size: 13px;
-    padding: 6px;
-    border-radius: 8px;
-    cursor: pointer;
-    transition: background 0.15s ease;
-}
 
-.menu-toggle:hover {
-    background: rgba(255, 255, 255, 0.08);
-}
 
-.menu-toggle input {
-    accent-color: #ffcc00;
-}
 
-.menu-select {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    color: #eee;
-    font-size: 13px;
-    padding: 6px;
-}
 
-.menu-select select {
-    padding: 4px 6px;
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    border-radius: 6px;
-    background: #222;
-    color: #eee;
-    font-size: 13px;
-    cursor: pointer;
-}
 
 .menu-item {
     background: transparent;

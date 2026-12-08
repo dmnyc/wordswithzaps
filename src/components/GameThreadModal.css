@@ -107,7 +107,28 @@
     margin-bottom: 2px;
 }
 
+.thread-avatar-btn {
+    flex: none;
+    align-self: flex-start;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: none;
+    line-height: 0;
+    cursor: pointer;
+}
+
+.thread-avatar-btn:hover .thread-avatar,
+.thread-avatar-btn:focus-visible .thread-avatar {
+    box-shadow: 0 0 0 2px #ffcc00;
+}
+
 .thread-author {
+    padding: 0;
+    border: none;
+    background: none;
+    font-family: inherit;
+    cursor: pointer;
     color: var(--text);
     font-weight: 600;
     font-size: 13px;
@@ -130,8 +151,21 @@
     overflow-wrap: anywhere;
 }
 
+.thread-author:hover {
+    text-decoration: underline;
+}
+
 .thread-mention {
+    padding: 0;
+    border: none;
+    background: none;
     color: var(--accent-soft);
+    font: inherit;
+    cursor: pointer;
+}
+
+.thread-mention:hover {
+    text-decoration: underline;
 }
 
 .thread-reply-btn {

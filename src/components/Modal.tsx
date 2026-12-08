@@ -1,4 +1,4 @@
-import { useEffect, useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import type { ReactNode } from "react";
 import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
 import { presenceClass, usePresence } from "../hooks/usePresence";
@@ -26,14 +26,18 @@ export function Modal({
   footer,
 }: ModalProps) {
   const titleId = useId();
+  const overlayRef = useRef<HTMLDivElement>(null);
   useBodyScrollLock(open);
 
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onClose();
-      }
+      if (event.key !== "Escape") return;
+      // With a dialog open over this one (a profile over a thread), Escape
+      // closes only the top one: the last overlay in the page.
+      const overlays = document.querySelectorAll(".wwz-modal-overlay");
+      if (overlayRef.current && overlays[overlays.length - 1] !== overlayRef.current) return;
+      onClose();
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => {
@@ -48,6 +52,7 @@ export function Modal({
 
   return (
     <div
+      ref={overlayRef}
       className={`wwz-modal-overlay t-modal-backdrop ${motion}`}
       onClick={(event) => {
         if (open && event.target === event.currentTarget) {

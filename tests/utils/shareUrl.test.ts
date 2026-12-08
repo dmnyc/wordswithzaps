@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   PUBLIC_APP_ORIGIN,
   buildShareLink,
+  gameIdOfLink,
   getShareOrigin,
+  shortLinkLabel,
 } from "../../src/utils/shareUrl";
 
 const at = (origin: string) => {
@@ -45,3 +47,25 @@ describe("buildShareLink", () => {
     );
   });
 });
+
+describe("links in notes", () => {
+  const GAME = "6859c383-4126-4f67-a07e-58c1cb5e1984";
+
+  it("finds the game in a Words With Zaps link, and nowhere else", () => {
+    expect(gameIdOfLink(`https://www.wordswithzaps.top/?gameId=${GAME}&p=${"e".repeat(64)}`)).toBe(GAME);
+    expect(gameIdOfLink(`https://wordswithzaps.top/?gameId=${GAME}`)).toBe(GAME);
+    expect(gameIdOfLink("https://wordswithzaps.top/")).toBeNull();
+    expect(gameIdOfLink(`https://evil.example/?gameId=${GAME}`)).toBeNull();
+    expect(gameIdOfLink("not a url")).toBeNull();
+  });
+
+  it("shortens a link to its site and the start of its path", () => {
+    expect(shortLinkLabel("https://www.example.com/")).toBe("example.com");
+    expect(shortLinkLabel("https://example.com/a/b")).toBe("example.com/a/b");
+    const long = shortLinkLabel("https://example.com/a/very/long/path/that/goes/on?x=1");
+    expect(long.endsWith("…")).toBe(true);
+    expect(long.length).toBe(36);
+    expect(long.startsWith("example.com/a/very")).toBe(true);
+  });
+});
+
