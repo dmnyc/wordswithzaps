@@ -19,7 +19,16 @@ import { sendPayment } from "./wallet/walletManager";
 import { rebroadcastGame } from "./nostr/games";
 import { startSubscriptions, stopSubscriptions } from "./nostr/zapReceipts";
 import { clearGamestrCache } from "./nostr/gamestr";
+import { getZapAnimationEnabled } from "./settings/appSettings";
 import "./index.css";
+
+/** The zap animation plays unless the user turned it off or prefers reduced motion. */
+function zapAnimationAllowed(): boolean {
+  const reducedMotion =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return getZapAnimationEnabled() && !reducedMotion;
+}
 
 // Rarely opened, heavy panels load on first use instead of with the app.
 const WalletSettings = lazy(() => import("./components/WalletSettings"));
@@ -193,7 +202,7 @@ function App() {
         showToast(message, "error");
         throw new Error(message);
       }
-      setShowZapAnimation(true);
+      if (zapAnimationAllowed()) setShowZapAnimation(true);
       showToast(`Sent ${amount} sat${amount === 1 ? "" : "s"}!`, "success");
     },
     [showToast],
@@ -535,7 +544,14 @@ function App() {
     setScreen("lobby");
   }, []);
 
-  const handleZapSent = useCallback(() => setShowZapAnimation(true), []);
+  // Every zap (lobby, game, nudge) plays the animation through here, once.
+  const handleZapSent = useCallback(() => {
+    if (zapAnimationAllowed()) setShowZapAnimation(true);
+  }, []);
+  const handleZapAnimationComplete = useCallback(
+    () => setShowZapAnimation(false),
+    [],
+  );
 
   const handleDisconnect = async () => {
     // Suspend active wallet SDK / BC session without erasing per-pubkey saved
@@ -699,7 +715,7 @@ function App() {
       />
 
       {showZapAnimation && (
-        <ZapAnimation onComplete={() => setShowZapAnimation(false)} />
+        <ZapAnimation onComplete={handleZapAnimationComplete} />
       )}
     </div>
   );
