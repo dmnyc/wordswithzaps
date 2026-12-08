@@ -366,7 +366,7 @@ export function Lobby({
       shareMode: ShareMode;
       replyTo?: string;
       publicMessage: string;
-      privateMessage: string;
+      zapComment: string;
     }) => {
       if (!nudgeTarget) return;
       const opponentPubkey =
@@ -380,7 +380,7 @@ export function Lobby({
               recipientPubkey: opponentPubkey,
               amountSats: options.zapAmount,
               gameId: nudgeTarget.game.gameId,
-              moveDescription: options.privateMessage,
+              moveDescription: options.zapComment,
             })
               .then(() => {
                 onZapSent?.();
