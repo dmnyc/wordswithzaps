@@ -43,3 +43,15 @@ export function canDeclareAbandoned(updatedAt: number, now?: number): boolean {
   const ageDays = (currentTime - updatedAt) / SECONDS_PER_DAY;
   return ageDays >= ABANDON_THRESHOLD_DAYS;
 }
+
+/** Active games with no move for this many days drop into the lobby's Idle section. */
+export const IDLE_HIDE_DAYS = 30;
+
+/**
+ * Whether an active game has been idle long enough to hide from the main list.
+ */
+export function isIdleGame(updatedAt: number, now?: number): boolean {
+  const currentTime = now ?? Math.floor(Date.now() / 1000);
+  const ageDays = (currentTime - updatedAt) / SECONDS_PER_DAY;
+  return ageDays >= IDLE_HIDE_DAYS;
+}
