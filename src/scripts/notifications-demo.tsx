@@ -22,9 +22,9 @@ const PLAYERS = [
   { name: "nami", amount: 20, content: "nice 🫲" },
   { name: "Sergio", amount: 33 },
   { name: "Sergio", amount: 33 },
-  { name: "Wordsmith", amount: 100, content: "That triple word score was brutal" },
+  { name: "Wordsmith", amount: 2100, content: "That triple word score was brutal" },
   { name: "satoshi_fan", amount: 21 },
-  { name: "Plebeian", amount: 50, content: "GG" },
+  { name: "Plebeian", amount: 50, content: "GG! That last play with QUIXOTIC on the triple word was unreal. Rematch tomorrow?" },
   { name: "nostr_nerd", amount: 21, content: "Your move 👀" },
   { name: "zapper", amount: 5 },
 ] as const;

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { useNotifications } from "../hooks/useNotifications";
 import { fetchProfile } from "../nostr/profiles";
 import type { NostrProfile } from "../types/nostr";
-import type { Notification } from "../stores/notificationStore";
 import UserAvatar from "./UserAvatar";
 import "./NotificationPanel.css";
 
@@ -23,11 +22,6 @@ function formatTime(timestamp: number): string {
   if (diff < 86400) return `${Math.floor(diff / 3600)}h`;
   if (diff < 604800) return `${Math.floor(diff / 86400)}d`;
   return new Date(timestamp * 1000).toLocaleDateString();
-}
-
-function getMessage(notification: Notification): string {
-  const sats = notification.amount;
-  return sats ? `zapped you ${sats.toLocaleString()} sats` : "zapped you";
 }
 
 export default function NotificationPanel({
@@ -108,6 +102,7 @@ export default function NotificationPanel({
               <button
                 key={n.id}
                 className={`notification-item ${n.read ? "" : "unread"}`}
+                aria-label={`${displayName} zapped you${n.amount ? ` ${n.amount.toLocaleString()} sats` : ""}`}
                 onClick={onClose}
               >
                 <div className="notification-item-avatar">
@@ -115,34 +110,28 @@ export default function NotificationPanel({
                     src={picture}
                     className="notification-avatar-img"
                   />
-                  <span className="notification-type-badge">
-                    {"\u26A1"}
-                  </span>
                 </div>
                 <div className="notification-item-body">
-                  <div className="notification-item-top">
-                    <span className="notification-item-name">
-                      {displayName}
-                    </span>
-                    <span className="notification-item-time">
-                      {formatTime(n.createdAt)}
-                    </span>
-                  </div>
-                  <div className="notification-item-message">
-                    {getMessage(n)}
-                  </div>
-                  {n.amount && (
-                    <div className="notification-item-zap-amount">
-                      {n.amount.toLocaleString()} sats
+                  <span className="notification-item-name">{displayName}</span>
+                  {n.content?.trim() && (
+                    <div className="notification-item-comment">
+                      {n.content.trim()}
                     </div>
                   )}
-                  {n.content && (
-                    <div className="notification-item-preview">
-                      {n.content.length > 60
-                        ? n.content.slice(0, 60) + "..."
-                        : n.content}
-                    </div>
-                  )}
+                </div>
+                <div className="notification-item-side">
+                  {n.amount ? (
+                    <span className="notification-item-amount">
+                      <span className="notification-item-bolt" aria-hidden="true">
+                        {"\u26A1"}
+                      </span>
+                      {n.amount.toLocaleString()}
+                      <span className="notification-item-unit">sats</span>
+                    </span>
+                  ) : null}
+                  <span className="notification-item-time">
+                    {formatTime(n.createdAt)}
+                  </span>
                 </div>
                 {!n.read && <span className="notification-unread-dot" />}
               </button>
