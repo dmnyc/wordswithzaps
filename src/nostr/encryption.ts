@@ -98,7 +98,7 @@ export function getEncryptionProvider(): EncryptionProvider {
       };
     }
     throw new Error(
-      "Your NIP-07 browser extension does not support NIP-44 encryption (try Alby or nos2x)",
+      "Your NIP-07 browser extension does not support NIP-44 encryption (try Sidecar or Alby)",
     );
   }
 
@@ -139,7 +139,7 @@ export function getEncryptionProvider(): EncryptionProvider {
   }
 
   throw new Error(
-    "NIP-44 encryption requires a NIP-07 extension with NIP-44 support (e.g., Alby, nos2x), a NIP-46 remote signer, or signing in with a private key",
+    "NIP-44 encryption requires a NIP-07 extension with NIP-44 support (e.g., Sidecar, Alby), a NIP-46 remote signer, or signing in with a private key",
   );
 }
 

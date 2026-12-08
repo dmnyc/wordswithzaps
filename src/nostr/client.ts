@@ -282,13 +282,13 @@ export async function ensureNDK(): Promise<NDK> {
 }
 
 /**
- * Connect to NIP-07 browser extension (Alby, nos2x, etc.)
+ * Connect to NIP-07 browser extension (Sidecar, Alby, etc.)
  */
 export async function connectWithNip07(): Promise<NDKUser> {
   const ndk = getNDK();
 
   if (typeof window === "undefined" || !window.nostr) {
-    throw new Error("No NIP-07 extension found. Please install Alby or nos2x.");
+    throw new Error("No NIP-07 extension found.\nPlease install Sidecar or Alby.");
   }
 
   const signer = new NDKNip07Signer();

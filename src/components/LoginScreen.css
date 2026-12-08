@@ -37,6 +37,7 @@
     border-radius: 8px;
     margin-bottom: 24px;
     font-size: 14px;
+    white-space: pre-line;
 }
 
 /* Option Cards */
@@ -139,6 +140,28 @@
 .login-option-desc {
     font-size: 12px;
     color: #7a7a7a;
+    text-wrap: pretty;
+}
+
+/* Keep multi-line button labels evenly split instead of leaving one orphan word */
+.login-screen button {
+    text-wrap-style: balance;
+}
+
+.login-nowrap {
+    white-space: nowrap;
+}
+
+.login-signer-tip {
+    font-size: 12px;
+    line-height: 1.5;
+    color: #7a7a7a;
+    margin: 0 0 12px;
+    text-wrap: pretty;
+}
+
+.login-signer-tip a {
+    color: #ffcc00;
 }
 
 /* Expanded View */
@@ -395,6 +418,18 @@
     color: #fff;
 }
 
+.login-back-label {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+}
+
+.login-back-label svg {
+    margin-left: -4px;
+    flex-shrink: 0;
+}
+
 .login-back {
     background: none;
     border: none;
@@ -519,16 +554,54 @@
     margin-bottom: 10px;
 }
 
-.login-raw-nsec-fallback {
-    text-align: center;
-    margin-top: 4px;
+.login-backup-tabs {
+    display: flex;
+    gap: 2px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.login-raw-nsec-panel {
+.login-backup-tab {
+    flex: 1;
+    padding: 8px 6px;
+    border: none;
+    background: transparent;
+    color: #7a7a7a;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color var(--duration-quick) var(--ease-out);
+}
+
+/* Format name on its own line, so both tabs are always two even lines */
+.login-backup-tab-format {
+    display: block;
+    margin-top: 1px;
+    font-size: 11px;
+    font-weight: 500;
+    font-family: monospace;
+    opacity: 0.75;
+}
+
+.login-backup-tab:hover {
+    color: #bbb;
+}
+
+.login-backup-tab.active {
+    color: #ffcc00;
+}
+
+.login-backup-tabs .t-tabs-line-indicator {
+    color: #ffcc00;
+}
+
+.login-security-note + .login-key-label {
+    margin-top: 12px;
+}
+
+.login-nsec-download {
+    width: 100%;
     margin-top: 10px;
-    padding-top: 12px;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-    text-align: left;
 }
 
 .login-hint code {
@@ -654,9 +727,14 @@
     margin-bottom: 12px;
 }
 
-.login-backup-btn:hover {
+.login-backup-btn:hover:not(:disabled) {
     transform: translateY(-1px);
     box-shadow: 0 4px 12px rgba(255, 204, 0, 0.3);
+}
+
+.login-backup-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
 }
 
 .login-backup-btn.downloaded {

@@ -29,7 +29,27 @@ import {
 import { UserAvatar } from "./UserAvatar";
 import { ZTileLoader } from "./ZTileLoader";
 import "./LoginScreen.css";
+
+/** "← Back" label used by every step that returns to the previous screen. */
+function BackLabel() {
+  return (
+    <span className="login-back-label">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+        <path
+          d="M10 3.5L5.5 8l4.5 4.5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      Back
+    </span>
+  );
+}
 import Shimmer from "./motion/Shimmer";
+import SlidingTabs from "./motion/SlidingTabs";
 
 const ENABLE_NOSTRCONNECT_QR = true;
 
@@ -80,6 +100,21 @@ export function LoginScreen({
   nip46Progress,
 }: LoginScreenProps) {
   const [view, setView] = useState<LoginView>("main");
+
+  // Errors from the signer hook belong to the screen they happened on. Hide
+  // them once the user moves to another screen (e.g. a missing extension
+  // error shouldn't follow them into the remote signer options).
+  const [errorView, setErrorView] = useState<LoginView | null>(null);
+  const [prevError, setPrevError] = useState(error);
+  const [prevView, setPrevView] = useState(view);
+  if (error !== prevError || view !== prevView) {
+    setPrevError(error);
+    setPrevView(view);
+    // A new error is pinned to the current screen; a screen change alone
+    // dismisses the old one.
+    setErrorView(error !== prevError && error ? view : null);
+  }
+  const visibleError = error && errorView === view ? error : null;
   const [generatedKeys, setGeneratedKeys] = useState<GeneratedKeys | null>(
     null,
   );
@@ -91,7 +126,9 @@ export function LoginScreen({
   );
   const [isEncryptingBackup, setIsEncryptingBackup] = useState(false);
   const [backupError, setBackupError] = useState<string | null>(null);
-  const [showRawNsecOption, setShowRawNsecOption] = useState(false);
+  const [backupTab, setBackupTab] = useState<"encrypted" | "nsec">(
+    "encrypted",
+  );
   const [displayName, setDisplayName] = useState("");
   const [selectedRelays, setSelectedRelays] = useState<string[]>([]);
   const [isPublishingRelays, setIsPublishingRelays] = useState(false);
@@ -148,7 +185,7 @@ export function LoginScreen({
     setBackupPassword("");
     setEncryptedBackupKey(null);
     setBackupError(null);
-    setShowRawNsecOption(false);
+    setBackupTab("encrypted");
     setBackupDownloaded(false);
     setView("create-keys");
   }, [generateKeypair]);
@@ -448,7 +485,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
     setBackupPassword("");
     setEncryptedBackupKey(null);
     setBackupError(null);
-    setShowRawNsecOption(false);
+    setBackupTab("encrypted");
     setDisplayName("");
     setSelectedRelays([]);
     setIsPublishingRelays(false);
@@ -514,7 +551,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
         />
         <p className="login-subtitle">A P2P Crossword Game on Nostr</p>
 
-        {error && <div className="login-error">{error}</div>}
+        {visibleError && <div className="login-error">{visibleError}</div>}
 
         {/* Main View - Option Cards */}
         {view === "main" && (
@@ -533,7 +570,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
                   {isConnecting ? "Connecting..." : "Browser Extension"}
                 </div>
                 <div className="login-option-desc">
-                  Alby, nos2x, or other NIP-07 extension
+                  Sidecar, Alby, or another <span className="login-nowrap">NIP-07</span> extension
                 </div>
               </div>
             </button>
@@ -550,7 +587,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
               <div className="login-option-content">
                 <div className="login-option-title">Remote Signer</div>
                 <div className="login-option-desc">
-                  Amber or another NIP-46 bunker
+                  Amber or another <span className="login-nowrap">NIP-46</span> bunker
                 </div>
               </div>
             </button>
@@ -616,7 +653,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
             </div>
 
             <button className="login-cancel" onClick={resetToMain}>
-              Cancel
+              <BackLabel />
             </button>
           </div>
         )}
@@ -686,7 +723,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
             )}
 
             <button className="login-cancel" onClick={handleCancelQR}>
-              Cancel
+              <BackLabel />
             </button>
           </div>
         )}
@@ -716,7 +753,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
                     className="login-btn-secondary"
                     onClick={() => setView("nip46-options")}
                   >
-                    Back
+                    <BackLabel />
                   </button>
                   <button
                     className="login-btn"
@@ -798,7 +835,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
             {privateKeyKind === "ncryptsec" && (
               <>
                 <div className="login-encrypted-note">
-                  Encrypted key (NIP-49) detected — enter your password to
+                  Encrypted key (<span className="login-nowrap">NIP-49</span>) detected — enter your password to
                   unlock.
                 </div>
                 <input
@@ -824,8 +861,8 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
               <div className="login-security-note">
                 <strong>Unencrypted nsec keys are discouraged.</strong> Raw{" "}
                 <code>nsec</code> keys have no password protection if exposed.
-                For better security, use a browser extension (NIP-07), remote
-                signer (NIP-46), or an encrypted <code>ncryptsec1...</code> key
+                For better security, use a browser extension (<span className="login-nowrap">NIP-07</span>), remote
+                signer (<span className="login-nowrap">NIP-46</span>), or an encrypted <code>ncryptsec1...</code> key
                 instead.
               </div>
             )}
@@ -836,7 +873,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
                 onClick={resetToMain}
                 disabled={isDecrypting || isConnecting}
               >
-                Cancel
+                <BackLabel />
               </button>
               <button
                 className="login-btn"
@@ -859,7 +896,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
             </div>
 
             <p className="login-hint">
-              Use an encrypted <code>ncryptsec1...</code> key (NIP-49). Raw{" "}
+              Use an encrypted <code>ncryptsec1...</code> key (<span className="login-nowrap">NIP-49</span>). Raw{" "}
               <code>nsec1...</code> keys are discouraged. Your key stays on
               this device and is never sent to any server.
             </p>
@@ -905,107 +942,138 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
               </div>
             </div>
 
-            {/* Recommended: Encrypted ncryptsec backup */}
+            {/* Private key backup: encrypted ncryptsec or raw nsec */}
             <div className="login-key-section">
               <div className="login-key-label">
-                <span>Encrypted Backup (ncryptsec · Recommended)</span>
+                <span>Private Key Backup</span>
               </div>
-              <input
-                type="password"
-                className="login-input login-input-compact"
-                placeholder="Choose a password to encrypt your key"
-                value={backupPassword}
-                onChange={(e) => {
-                  setBackupPassword(e.target.value);
-                  setBackupError(null);
-                }}
-                disabled={isEncryptingBackup}
+              <SlidingTabs
+                className="login-backup-tabs"
+                tabClassName="login-backup-tab"
+                active={backupTab}
+                onChange={setBackupTab}
+                tabs={[
+                  {
+                    id: "encrypted",
+                    label: (
+                      <>
+                        Encrypted
+                        <span className="login-backup-tab-format">ncryptsec</span>
+                      </>
+                    ),
+                  },
+                  {
+                    id: "nsec",
+                    label: (
+                      <>
+                        Unencrypted
+                        <span className="login-backup-tab-format">nsec</span>
+                      </>
+                    ),
+                  },
+                ]}
               />
-              {encryptedBackupKey && (
-                <div className="login-key-box" style={{ marginBottom: "10px" }}>
-                  {encryptedBackupKey}
+            </div>
+
+            {backupTab === "encrypted" ? (
+              <div className="login-key-section">
+                <input
+                  type="password"
+                  className="login-input login-input-compact"
+                  placeholder="Choose a password to encrypt your key"
+                  value={backupPassword}
+                  onChange={(e) => {
+                    setBackupPassword(e.target.value);
+                    setBackupError(null);
+                  }}
+                  disabled={isEncryptingBackup}
+                />
+                {encryptedBackupKey && (
+                  <div className="login-key-box" style={{ marginBottom: "10px" }}>
+                    {encryptedBackupKey}
+                    <button
+                      className="login-key-copy"
+                      onClick={() =>
+                        copyToClipboard(encryptedBackupKey, "ncryptsec")
+                      }
+                    >
+                      {copied === "ncryptsec" ? "✓" : "Copy"}
+                    </button>
+                  </div>
+                )}
+                <button
+                  className={`login-backup-btn ${backupDownloaded && encryptedBackupKey ? "downloaded" : ""}`}
+                  onClick={downloadEncryptedBackupFile}
+                  disabled={!backupPassword || isEncryptingBackup}
+                >
+                  {isEncryptingBackup
+                    ? "Encrypting..."
+                    : backupDownloaded && encryptedBackupKey
+                      ? "✓ Encrypted Backup Downloaded"
+                      : "Encrypt & Download Backup"}
+                </button>
+                <p className="login-signer-tip">
+                  Keep this file and password somewhere safe. To sign in here and
+                  in other Nostr apps, import it into a signer like{" "}
+                  <a href="https://sidecar.top" target="_blank" rel="noopener noreferrer">
+                    Sidecar
+                  </a>{" "}
+                  (browser extension) or{" "}
+                  <a
+                    href="https://zapstore.dev/apps/com.greenart7c3.nostrsigner"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Amber
+                  </a>{" "}
+                  (Android).
+                </p>
+              </div>
+            ) : (
+              <div className="login-key-section">
+                <div className="login-security-note">
+                  Anyone who sees this key controls your account. Store it
+                  somewhere safe and private.
+                </div>
+                <div className="login-key-label">
+                  <span>Raw Private Key (nsec)</span>
+                  <button
+                    className="login-key-toggle"
+                    onClick={() => setShowPrivateKey(!showPrivateKey)}
+                  >
+                    {showPrivateKey ? "Hide" : "Show"}
+                  </button>
+                </div>
+                <div
+                  className={`login-key-box ${showPrivateKey ? "" : "masked"}`}
+                >
+                  {showPrivateKey
+                    ? generatedKeys.nsec
+                    : "••••••••••••••••••••••••••••••••••••••••••••••••"}
                   <button
                     className="login-key-copy"
                     onClick={() =>
-                      copyToClipboard(encryptedBackupKey, "ncryptsec")
+                      copyToClipboard(generatedKeys.nsec, "nsec")
                     }
                   >
-                    {copied === "ncryptsec" ? "✓" : "Copy"}
+                    {copied === "nsec" ? "✓" : "Copy"}
                   </button>
                 </div>
-              )}
-              <button
-                className={`login-backup-btn ${backupDownloaded && encryptedBackupKey ? "downloaded" : ""}`}
-                onClick={downloadEncryptedBackupFile}
-                disabled={!backupPassword || isEncryptingBackup}
-              >
-                {isEncryptingBackup
-                  ? "Encrypting..."
-                  : backupDownloaded && encryptedBackupKey
-                    ? "✓ Encrypted Backup Downloaded"
-                    : "Encrypt & Download ncryptsec Backup"}
-              </button>
-            </div>
-
-            {/* Discouraged: Unencrypted nsec fallback */}
-            <div className="login-raw-nsec-fallback">
-              {!showRawNsecOption ? (
                 <button
                   type="button"
-                  className="login-other-options-link"
-                  onClick={() => setShowRawNsecOption(true)}
+                  className="login-btn-secondary login-nsec-download"
+                  onClick={downloadBackupFile}
                 >
-                  Use unencrypted nsec instead (not recommended)
+                  {backupDownloaded && !encryptedBackupKey
+                    ? "✓ nsec Backup Downloaded"
+                    : "Download nsec Backup"}
                 </button>
-              ) : (
-                <div className="login-raw-nsec-panel">
-                  <div className="login-security-note">
-                    <strong>Unencrypted nsec is discouraged.</strong> Anyone who
-                    sees this key controls your account.
-                  </div>
-                  <div className="login-key-section">
-                    <div className="login-key-label">
-                      <span>Raw Private Key (nsec)</span>
-                      <button
-                        className="login-key-toggle"
-                        onClick={() => setShowPrivateKey(!showPrivateKey)}
-                      >
-                        {showPrivateKey ? "Hide" : "Show"}
-                      </button>
-                    </div>
-                    <div
-                      className={`login-key-box ${showPrivateKey ? "" : "masked"}`}
-                    >
-                      {showPrivateKey
-                        ? generatedKeys.nsec
-                        : "••••••••••••••••••••••••••••••••••••••••••••••••"}
-                      <button
-                        className="login-key-copy"
-                        onClick={() =>
-                          copyToClipboard(generatedKeys.nsec, "nsec")
-                        }
-                      >
-                        {copied === "nsec" ? "✓" : "Copy"}
-                      </button>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="login-btn-secondary"
-                    style={{ width: "100%" }}
-                    onClick={downloadBackupFile}
-                  >
-                    {backupDownloaded && !encryptedBackupKey
-                      ? "✓ Unencrypted Backup Downloaded"
-                      : "Download Unencrypted nsec"}
-                  </button>
-                </div>
-              )}
-            </div>
+              </div>
+            )}
 
             <div className="login-btn-row" style={{ marginTop: "16px" }}>
               <button className="login-btn-secondary" onClick={resetToMain}>
-                Cancel
+                <BackLabel />
               </button>
               <button
                 className="login-btn"
@@ -1091,7 +1159,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
             )}
 
             <p className="login-relay-desc">
-              Published as your public NIP-65 relay list so opponents and other
+              Published as your public <span className="login-nowrap">NIP-65</span> relay list so opponents and other
               Nostr apps can find you.
             </p>
 
@@ -1135,7 +1203,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
                 onClick={() => setView("create-profile")}
                 disabled={isPublishingRelays || isConnecting}
               >
-                Back
+                <BackLabel />
               </button>
               <button
                 className="login-btn"
