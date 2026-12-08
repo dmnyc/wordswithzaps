@@ -38,6 +38,8 @@ interface LobbyProps {
   onToast?: (message: string, tone?: "success" | "error" | "info") => void;
   onZapSent?: () => void;
   onOpenWallet?: () => void;
+  /** Still restoring the user's saved wallet: show a caption, not the setup prompt. */
+  walletChecking?: boolean;
   prefillGameId?: string | null;
   prefillError?: string | null;
 }
@@ -47,6 +49,7 @@ export function Lobby({
   onToast,
   onZapSent,
   onOpenWallet,
+  walletChecking = false,
   prefillGameId,
   prefillError,
 }: LobbyProps) {
@@ -691,9 +694,20 @@ export function Lobby({
         )}
       </div>
 
-      {/* Wallet setup prompt for users without any connected wallet
-          (Spark or Bitcoin Connect — isWalletConnected covers both). */}
-      {!isWalletConnected && onOpenWallet && (
+      {/* While a returning user's wallet is restoring, say so quietly instead
+          of asking them to set one up. */}
+      {!isWalletConnected && walletChecking && (
+        <p className="wallet-checking" role="status">
+          <svg viewBox="0 0 24 24" fill="currentColor" width="12" height="12" aria-hidden="true">
+            <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />
+          </svg>
+          Looking for your wallet…
+        </p>
+      )}
+
+      {/* Wallet setup prompt once no wallet was found (Spark, NWC, or
+          Bitcoin Connect; isWalletConnected covers all of them). */}
+      {!isWalletConnected && !walletChecking && onOpenWallet && (
         <div className="wallet-prompt">
           <p className="wallet-prompt-title">Words With Zaps is better with zaps!</p>
           <p className="wallet-prompt-desc">Connect a wallet for the full experience.</p>
