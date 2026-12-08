@@ -505,7 +505,7 @@
     height: 14px;
 }
 
-@media (max-width: 1339px) {
+@media (max-width: 1339.98px) {
     /* The pills need the margins beside the 800px game column (about 260px
        each side), so below this width the game screen keeps the full bar and
        the toggle isn't offered. */
