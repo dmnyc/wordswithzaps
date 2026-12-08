@@ -9,7 +9,13 @@
 }
 
 .game-view.loading {
-    min-height: 400px;
+    /* Center the spinning Z (and the error/retry state) in the whole
+       viewport, independent of the menu bar's height or whether it is
+       collapsed. The bar (sticky, z-index 900) stays on top and clickable. */
+    position: fixed;
+    inset: 0;
+    max-width: none;
+    margin: 0;
     justify-content: center;
     color: var(--text-muted);
 }

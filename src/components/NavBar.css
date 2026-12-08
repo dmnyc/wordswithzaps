@@ -239,14 +239,17 @@
     white-space: nowrap;
 }
 
-.menu-caret {
-    font-size: 12px;
-    opacity: 0.7;
-    transition: transform 0.15s ease;
+.menu-hamburger {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    opacity: 0.75;
+    transition: opacity 0.15s ease;
 }
 
-.menu-caret.open {
-    transform: rotate(180deg);
+.user-button:hover .menu-hamburger,
+.menu-hamburger.open {
+    opacity: 1;
 }
 
 .user-menu {
@@ -399,6 +402,114 @@
     }
 
     .user-name {
+        display: none;
+    }
+}
+
+/* --- Collapsible bar (game screen, wide desktop only) --- */
+
+@media (min-width: 1340px) {
+    /* The bar leaves the page flow and splits into two floating pills: the
+       logo in the top-left corner and the controls in the top-right, so the
+       board moves up into the space the bar used to take. The bar itself is
+       an invisible, click-through frame; only the pills catch the pointer. */
+    .main-nav.collapsed {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        right: 12px;
+        padding: 0;
+        background: transparent;
+        border: none;
+        box-shadow: none;
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+        pointer-events: none;
+    }
+
+    .main-nav.collapsed .nav-left,
+    .main-nav.collapsed .nav-right {
+        pointer-events: auto;
+        background: rgba(12, 12, 12, 0.55);
+        backdrop-filter: blur(18px) saturate(160%);
+        -webkit-backdrop-filter: blur(18px) saturate(160%);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 999px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .main-nav.collapsed .nav-left {
+        gap: 6px;
+        padding: 6px 6px 6px 14px;
+    }
+
+    .main-nav.collapsed .nav-right {
+        gap: 2px;
+        padding: 4px;
+    }
+
+    .main-nav.collapsed .nav-logo.full {
+        display: none;
+    }
+
+    .main-nav.collapsed .nav-logo.abbr {
+        display: block;
+        height: 22px;
+    }
+
+    .main-nav.collapsed .user-name {
+        display: none;
+    }
+
+    .main-nav.collapsed .user-button {
+        padding: 4px 8px 4px 4px;
+    }
+
+    .main-nav.collapsed .wallet-status-btn {
+        height: 40px;
+    }
+}
+
+@media (min-width: 1340px) {
+    @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+        .main-nav.collapsed .nav-left,
+        .main-nav.collapsed .nav-right {
+            background: rgba(12, 12, 12, 0.92);
+        }
+    }
+}
+
+/* Compact/full toggle beside the logo. */
+.nav-dock-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: #cfcfcf;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.nav-dock-toggle:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+}
+
+.nav-dock-toggle svg {
+    width: 14px;
+    height: 14px;
+}
+
+@media (max-width: 1339.98px) {
+    /* The pills need the margins beside the 800px game column (about 260px
+       each side), so below this width the game screen keeps the full bar and
+       the toggle isn't offered. */
+    .nav-dock-toggle {
         display: none;
     }
 }
