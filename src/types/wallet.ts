@@ -66,6 +66,8 @@ export interface ZapParams {
   amountSats: number;
   gameId: string;
   moveDescription: string; // e.g. "Played QUIZ for 22 points"
+  /** The game's address, tagged on the zap request so the zap names its game. */
+  gameAddress?: string;
 }
 
 export interface WalletProvider {

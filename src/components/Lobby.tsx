@@ -8,6 +8,7 @@ import {
 import {
   fetchGameThread,
   getCachedGameThread,
+  getGameThreadAddress,
   publishShareMessage,
   type GameThreadContext,
   type GameThreadState,
@@ -32,6 +33,7 @@ import { getDecayTier, type DecayInfo } from "../utils/gameDecay";
 import { useWallet } from "../hooks/useWallet";
 import { isGameDismissed, addDismissedGame } from "../settings/appSettings";
 import "./Lobby.css";
+import { buildShareLink } from "../utils/shareUrl";
 
 interface LobbyProps {
   onGameStart: (gameId: string, opponentPubkey: string) => void;
@@ -307,13 +309,10 @@ export function Lobby({
 
   const nudgeGameLink = useMemo(() => {
     if (!nudgeTarget) return "";
-    const url = new URL(window.location.href);
-    url.search = "";
-    url.searchParams.set("gameId", nudgeTarget.game.gameId);
-    if (user?.pubkey) {
-      url.searchParams.set("p", user.pubkey);
-    }
-    return url.toString();
+    return buildShareLink({
+      gameId: nudgeTarget.game.gameId,
+      p: user?.pubkey,
+    });
   }, [nudgeTarget, user?.pubkey]);
 
   const nudgeGameContext = useMemo<GameThreadContext | undefined>(() => {
@@ -384,6 +383,9 @@ export function Lobby({
               recipientPubkey: opponentPubkey,
               amountSats: options.zapAmount,
               gameId: nudgeTarget.game.gameId,
+              gameAddress: nudgeGameContext
+                ? getGameThreadAddress(nudgeGameContext.gameId, nudgeGameContext.playerOne)
+                : undefined,
               moveDescription: options.zapComment,
             })
               .then(() => {

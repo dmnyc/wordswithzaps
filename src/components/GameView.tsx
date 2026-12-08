@@ -7,6 +7,7 @@ import {
   fetchGameThread,
   getCachedGameThread,
   publishShareMessage,
+  getGameThreadAddress,
   type GameThreadContext,
   type GameThreadState,
   type ShareMode,
@@ -30,6 +31,8 @@ import {
 } from "../settings/appSettings";
 import { updateGamestrAfterGame, isGamePublished } from "../nostr/gamestr";
 import ZapNudgeModal from "./ZapNudgeModal";
+import GameThreadModal from "./GameThreadModal";
+import { buildShareLink } from "../utils/shareUrl";
 import GameOverModal from "./GameOverModal";
 import AchievementModal from "./AchievementModal";
 import GameRulesModal from "./GameRulesModal";
@@ -184,10 +187,20 @@ export function GameView({
     };
   }, [gameId, gameState?.meta.playerOne, gameState?.meta.playerTwo, opponentPubkey]);
 
+  // The game's address, tagged on zaps sent from this game.
+  const gameAddress = useMemo(
+    () =>
+      gameThreadContext
+        ? getGameThreadAddress(gameThreadContext.gameId, gameThreadContext.playerOne)
+        : undefined,
+    [gameThreadContext],
+  );
+
   const [gameThread, setGameThread] = useState<GameThreadState | null>(() =>
     gameId ? getCachedGameThread(gameId) : null,
   );
   const [loadingGameThread, setLoadingGameThread] = useState(false);
+  const [showThreadModal, setShowThreadModal] = useState(false);
 
   useEffect(() => {
     setGameThread(gameId ? getCachedGameThread(gameId) : null);
@@ -289,21 +302,14 @@ export function GameView({
     };
   }, [myPubkey]);
 
-  const gameLink = useMemo(() => {
-    const url = new URL(window.location.href);
-    url.search = "";
-    url.searchParams.set("gameId", gameId);
-    if (myPubkey) {
-      url.searchParams.set("p", myPubkey);
-    }
-    return url.toString();
-  }, [gameId, myPubkey]);
+  // Shared links always use the public site, even when playing on localhost
+  // or a preview deploy.
+  const gameLink = useMemo(
+    () => buildShareLink({ gameId, p: myPubkey }),
+    [gameId, myPubkey],
+  );
 
-  const appLink = useMemo(() => {
-    const url = new URL(window.location.href);
-    url.search = "";
-    return url.toString();
-  }, []);
+  const appLink = useMemo(() => buildShareLink(), []);
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -724,6 +730,7 @@ export function GameView({
               recipientPubkey: opponentPubkey,
               amountSats: options.zapAmount,
               gameId,
+              gameAddress,
               moveDescription: "It's your turn!",
             }).then(() => {
               triggerZapAnimation();
@@ -796,6 +803,12 @@ export function GameView({
         }
 
         const hadExistingThread = Boolean(gameThread);
+        onToast?.(
+          options.shareMode === "public-thread"
+            ? "Posting your move to the game thread…"
+            : "Sharing your move…",
+          "info",
+        );
         sharePromise = publishShareMessage({
           text: shareText,
           shareMode: options.shareMode,
@@ -997,6 +1010,7 @@ export function GameView({
           recipientPubkey: opponentPubkey,
           amountSats: amount,
           gameId,
+          gameAddress,
           moveDescription: message,
         });
         triggerZapAnimation();
@@ -1154,6 +1168,7 @@ export function GameView({
         recipientPubkey: opponentPubkey,
         amountSats: amount,
         gameId,
+        gameAddress,
         moveDescription: message,
       })
         .then(() => {
@@ -1465,6 +1480,10 @@ export function GameView({
           onShare={handleCopyLink}
           onShowRules={() => setShowRulesModal(true)}
           onShowRelays={onOpenRelayList}
+          onShowThread={
+            gameThreadContext ? () => setShowThreadModal(true) : undefined
+          }
+          threadPostCount={gameThread?.postCount ?? 0}
           onRefresh={() => loadGame(gameId, opponentPubkey)}
           onForfeit={
             gameState.meta.status === "active" ? handleForfeit : undefined
@@ -1476,6 +1495,7 @@ export function GameView({
               recipientPubkey: pubkey,
               amountSats: amount,
               gameId,
+              gameAddress,
               moveDescription: message,
             })
               .then(() => {
@@ -1784,6 +1804,17 @@ export function GameView({
           </div>
         </div>
       )}
+
+      <GameThreadModal
+        open={showThreadModal}
+        onClose={() => setShowThreadModal(false)}
+        gameContext={gameThreadContext}
+        gameThread={gameThread}
+        myPubkey={myPubkey}
+        opponentPubkey={opponentPubkey || undefined}
+        onThreadUpdated={setGameThread}
+        onToast={onToast}
+      />
 
       <GameRulesModal
         open={showRulesModal}

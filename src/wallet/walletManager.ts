@@ -917,12 +917,16 @@ export async function zapUser(params: ZapParams): Promise<string> {
     }
 
     // NIP-57 zap request - only include required/valid tags
-    // Note: gameId is a UUID, not a valid Nostr event ID, so we omit the "e" tag
-    const zapRequest = createEvent(9734, moveDescription, [
+    // Note: gameId is a UUID, not a valid Nostr event ID, so we omit the "e" tag.
+    // The game's address goes in an "a" tag (NIP-57 allows one for an
+    // addressable event) so the receipt names the game it came from.
+    const zapTags: string[][] = [
       ["relays", ...DEFAULT_RELAYS],
       ["amount", (amountSats * 1000).toString()],
       ["p", recipientPubkey],
-    ]);
+    ];
+    if (params.gameAddress) zapTags.push(["a", params.gameAddress]);
+    const zapRequest = createEvent(9734, moveDescription, zapTags);
 
     const ndk = getNDK();
     zapRequest.ndk = ndk;

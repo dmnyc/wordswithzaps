@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import {
+  PUBLIC_APP_ORIGIN,
+  buildShareLink,
+  getShareOrigin,
+} from "../../src/utils/shareUrl";
+
+const at = (origin: string) => {
+  const u = new URL(origin);
+  return { hostname: u.hostname, origin: u.origin };
+};
+
+describe("getShareOrigin", () => {
+  it("keeps the production origin", () => {
+    expect(getShareOrigin(at("https://wordswithzaps.top"))).toBe(
+      "https://wordswithzaps.top",
+    );
+  });
+
+  it("never exposes localhost, LAN, or preview hosts", () => {
+    for (const origin of [
+      "http://localhost:5191",
+      "http://127.0.0.1:5173",
+      "http://192.168.1.20:5191",
+      "https://wordswithzaps-git-feature-x-the-daniels-projects.vercel.app",
+    ]) {
+      expect(getShareOrigin(at(origin))).toBe(PUBLIC_APP_ORIGIN);
+    }
+  });
+});
+
+describe("buildShareLink", () => {
+  it("builds a public game link from localhost", () => {
+    expect(
+      buildShareLink({ gameId: "abc", p: "f".repeat(64) }, at("http://localhost:5191")),
+    ).toBe(`https://wordswithzaps.top/?gameId=abc&p=${"f".repeat(64)}`);
+  });
+
+  it("skips empty params", () => {
+    expect(buildShareLink({ gameId: "abc", p: "" }, at("http://localhost:5191"))).toBe(
+      "https://wordswithzaps.top/?gameId=abc",
+    );
+    expect(buildShareLink({}, at("http://localhost:5191"))).toBe(
+      "https://wordswithzaps.top/",
+    );
+  });
+});

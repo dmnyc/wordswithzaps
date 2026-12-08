@@ -334,3 +334,20 @@
         gap: 2px;
     }
 }
+
+/* Big screens: the board grows (see Board.css), so the rack does too. */
+@media (min-width: 1000px) and (min-height: 1000px) {
+    .rack {
+        --rack-tile-size: 44px;
+        --rack-tile-letter: 24px;
+        --rack-tile-value: 11px;
+        --rack-tile-value-right: 4px;
+        --rack-tile-radius: 4px;
+    }
+
+    .rack-slot {
+        width: 46px;
+        height: 46px;
+    }
+}
+

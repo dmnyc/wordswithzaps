@@ -22,6 +22,8 @@ interface ScoreBoardProps {
   onForfeit?: () => void;
   onShowRules?: () => void;
   onShowRelays?: () => void;
+  onShowThread?: () => void;
+  threadPostCount?: number;
   onRefresh?: () => void;
   forfeitDisabled?: boolean;
   onBackToLobby?: () => void;
@@ -44,6 +46,8 @@ export function ScoreBoard({
   onForfeit,
   onShowRules,
   onShowRelays,
+  onShowThread,
+  threadPostCount = 0,
   onRefresh,
   forfeitDisabled = false,
   onBackToLobby,
@@ -148,6 +152,35 @@ export function ScoreBoard({
 
         {/* Actions - desktop only */}
         <div className="scoreboard-actions actions-desktop">
+          {onShowThread && (
+            <button
+              className="thread-btn"
+              onClick={onShowThread}
+              title="Game thread"
+              aria-label={
+                threadPostCount > 0
+                  ? `Game thread, ${threadPostCount} post${threadPostCount === 1 ? "" : "s"}`
+                  : "Game thread"
+              }
+            >
+              <svg
+                className="action-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.9-.9L3 21l1.9-5.1A8.4 8.4 0 0 1 12 3.1a8.4 8.4 0 0 1 9 8.4z" />
+              </svg>
+              {threadPostCount > 0 && (
+                <span className="thread-count-badge">
+                  {threadPostCount > 99 ? "99+" : threadPostCount}
+                </span>
+              )}
+            </button>
+          )}
           {onShowRules && (
             <button
               className="rules-btn"
@@ -274,6 +307,35 @@ export function ScoreBoard({
           </button>
         )}
         <div className="scoreboard-actions actions-mobile">
+          {onShowThread && (
+            <button
+              className="thread-btn"
+              onClick={onShowThread}
+              title="Game thread"
+              aria-label={
+                threadPostCount > 0
+                  ? `Game thread, ${threadPostCount} post${threadPostCount === 1 ? "" : "s"}`
+                  : "Game thread"
+              }
+            >
+              <svg
+                className="action-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.9-.9L3 21l1.9-5.1A8.4 8.4 0 0 1 12 3.1a8.4 8.4 0 0 1 9 8.4z" />
+              </svg>
+              {threadPostCount > 0 && (
+                <span className="thread-count-badge">
+                  {threadPostCount > 99 ? "99+" : threadPostCount}
+                </span>
+              )}
+            </button>
+          )}
           {onShowRules && (
             <button
               className="rules-btn"

@@ -76,7 +76,7 @@ export function GameControls({
                     ? "Game Over"
                     : isMyTurn
                       ? "Play Turn"
-                      : "Waiting…"
+                      : "Waiting for opponent"
               }
             />
           </button>

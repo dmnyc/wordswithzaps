@@ -147,6 +147,7 @@
 }
 
 .back-btn,
+.thread-btn,
 .rules-btn,
 .share-btn,
 .relay-btn,
@@ -178,6 +179,36 @@
 
 .back-btn .action-icon {
     color: #fff;
+}
+
+.thread-btn {
+    position: relative;
+    background: rgba(104, 211, 145, 0.15);
+}
+
+.thread-btn:hover {
+    background: rgba(104, 211, 145, 0.25);
+}
+
+.thread-btn .action-icon {
+    color: #68d391;
+}
+
+.thread-count-badge {
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    box-sizing: border-box;
+    border-radius: 8px;
+    background: #68d391;
+    color: #0b0b0b;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
 }
 
 .rules-btn {

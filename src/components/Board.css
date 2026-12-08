@@ -1,5 +1,16 @@
 .board {
-    --cell-size: min(40px, max(30px, calc((100dvh - 220px) / 16)));
+    /* Fill the height that's free: about 340px goes to the header, rack,
+       controls, and the toast area under them, plus the menu bar when it's in
+       the page flow (--nav-space). Also capped by width; 24px to 60px (phones
+       use 19-32px, see below). */
+    --cell-size: clamp(
+        24px,
+        min(
+            calc((100dvh - var(--nav-space, 58px) - 340px) / 15),
+            calc((100vw - 48px) / 15.6)
+        ),
+        60px
+    );
     --cell-gap: 2px;
     --cell-pad: 6px;
     display: grid;

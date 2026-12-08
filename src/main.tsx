@@ -8,10 +8,12 @@ import './motion.css'
 //   http://localhost:<port>/?demo=motion
 //   http://localhost:<port>/?demo=notifications  (&open=1 opens the panel)
 //   http://localhost:<port>/?demo=drag  (tile dragging; try it with touch)
+//   http://localhost:<port>/?demo=layout  (game screen layout, board scaling, toast)
 const DEMOS = {
   motion: () => import('./scripts/motion-demo'),
   notifications: () => import('./scripts/notifications-demo'),
   drag: () => import('./scripts/drag-demo'),
+  layout: () => import('./scripts/layout-demo'),
 } as const
 
 const demoName = new URLSearchParams(window.location.search).get('demo')

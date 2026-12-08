@@ -265,6 +265,33 @@ describe("Game thread sharing (NIP-10 kind 1 replies)", () => {
   describe("buildGameThreadTags", () => {
     const gameAddress = getGameThreadAddress("g1", P1);
 
+    it("never p-tags the poster and tags hashtags", () => {
+      const tags = buildGameThreadTags({
+        gameAddress,
+        recipientPubkey: P2,
+        selfPubkey: P1,
+        text: "GG #Rematch #WordsWithZaps",
+        thread: {
+          rootEventId: EV1,
+          rootAuthor: P1,
+          lastEventId: EV2,
+          lastAuthor: P2,
+          lastCreatedAt: 200,
+          postCount: 2,
+          relayHint: "http://not-a-relay",
+        },
+      });
+      expect(tags).toEqual([
+        ["e", EV1, "", "root", P1],
+        ["e", EV2, "", "reply", P2],
+        ["a", gameAddress],
+        ["p", P2],
+        ["t", "wordswithzaps"],
+        ["t", "rematch"],
+        ["client", "Words With Zaps"],
+      ]);
+    });
+
     it("builds top-level post tags when no thread exists yet", () => {
       const tags = buildGameThreadTags({
         gameAddress,
@@ -395,7 +422,7 @@ describe("Game thread sharing (NIP-10 kind 1 replies)", () => {
         ["e", EV1, "wss://relay.damus.io", "root", P1],
         ["e", EV2, "wss://relay.damus.io", "reply", P2],
         ["a", expectedAddr],
-        ["p", P1],
+        // P1 is posting, so P1 is not p-tagged in their own post.
         ["p", P2],
         ["t", "wordswithzaps"],
         ["client", "Words With Zaps"],

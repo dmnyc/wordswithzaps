@@ -25,7 +25,11 @@ function useIsSheet(): boolean {
   return matches;
 }
 
-export default function NotificationBell() {
+interface NotificationBellProps {
+  onOpenGame?: (gameId: string, opponentPubkey: string) => void;
+}
+
+export default function NotificationBell({ onOpenGame }: NotificationBellProps = {}) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const { totalUnread } = useNotifications();
@@ -59,6 +63,7 @@ export default function NotificationBell() {
       className={`t-dropdown ${presenceClass(panel.state)}`}
       variant={isSheet ? "sheet" : "dropdown"}
       onClose={() => setOpen(false)}
+      onOpenGame={onOpenGame}
     />
   ) : null;
 
@@ -67,7 +72,8 @@ export default function NotificationBell() {
       <button
         className="notification-bell-btn"
         onClick={() => setOpen((prev) => !prev)}
-        title="Zaps"
+        title="Notifications"
+        aria-label={totalUnread > 0 ? `Notifications, ${totalUnread} unread` : "Notifications"}
       >
         {totalUnread > 0 ? (
           <BellFilledIcon className="notification-bell-icon active" />

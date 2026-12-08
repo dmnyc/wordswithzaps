@@ -1,7 +1,7 @@
 /**
  * Notification Store
  *
- * Manages zap notifications with localStorage persistence.
+ * Manages zap and game-thread notifications with localStorage persistence.
  * Follows the same singleton + listener pattern as walletStore.ts.
  */
 
@@ -10,15 +10,29 @@ const MAX_NOTIFICATIONS = 150;
 // Storage left behind by the in-app DM feature, which has been removed.
 const LEGACY_DM_KEY_PREFIX = "wwz_dm_";
 
+export type NotificationType = "zap" | "thread";
+
 export interface Notification {
   id: string;
-  type: "zap";
+  type: NotificationType;
   fromPubkey: string;
+  /** Zap comment, or the thread post's text. */
   content?: string;
   amount?: number;
   createdAt: number;
   read: boolean;
+  /** The game this is about, when known. */
+  gameId?: string;
+  gameAddress?: string;
+  /** Thread posts: the post itself, so it can be answered. */
+  eventId?: string;
+  /** Thread posts: their e, p, and a tags (what a reply needs). */
+  tags?: string[][];
+  /** Thread posts: a relay the post was seen on. */
+  relay?: string;
 }
+
+const KNOWN_TYPES = new Set<NotificationType>(["zap", "thread"]);
 
 // --- State ---
 let _notifications: Notification[] = [];
@@ -39,7 +53,7 @@ function notifyListeners() {
 
 function capNotifications(notifications: Notification[]): Notification[] {
   return notifications
-    .filter((n) => n.type === "zap")
+    .filter((n) => KNOWN_TYPES.has(n.type))
     .sort((a, b) => b.createdAt - a.createdAt)
     .slice(0, MAX_NOTIFICATIONS);
 }

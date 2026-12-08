@@ -8,7 +8,7 @@ interface AppToastProps {
 }
 
 /**
- * The status pill at the top of the screen (bottom on phones). It slides in
+ * The status pill at the bottom of the screen, under the board. It slides in
  * from its edge and fades out; error toasts also give a short shake once
  * they land.
  */
