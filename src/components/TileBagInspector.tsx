@@ -1,4 +1,5 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useSyncExternalStore } from "react";
+import { getDevToolsVisible, subscribeAppSettings } from "../settings/appSettings";
 import { LETTER_VALUES } from "../engine/constants";
 import "./TileBagInspector.css";
 
@@ -16,8 +17,10 @@ export function TileBagInspector({ tileBag }: TileBagInspectorProps) {
     }
     return Object.entries(map).sort(([a], [b]) => a.localeCompare(b));
   }, [tileBag]);
+  // Shown and hidden with the DEV button, by the menu's Dev tools switch.
+  const visible = useSyncExternalStore(subscribeAppSettings, getDevToolsVisible);
 
-  if (import.meta.env.PROD) return null;
+  if (import.meta.env.PROD || !visible) return null;
 
   const content = (
     <div className="tile-bag-inspector-content">

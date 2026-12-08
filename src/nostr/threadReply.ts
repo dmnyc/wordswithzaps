@@ -5,23 +5,43 @@
  * - NIP-10 reply tags carry a relay hint and the author's pubkey on both the
  *   root and the parent `e` tag, and a nested reply keeps the root's hint and
  *   author from the parent rather than dropping them.
- * - A relay hint is a plain `wss://` URL or nothing: tag values copied from
- *   someone else's event never land in our signed note unchecked.
- * - Everyone already in the conversation is p-tagged so they are notified,
- *   deduped, and never the replier themselves.
+ * - A relay hint is a plain `wss://` URL on a public host, or nothing: tag
+ *   values copied from someone else's event never land in our signed note
+ *   unchecked, and a private address (localhost, a LAN IP) is no use to
+ *   anyone else reading the thread.
+ * - The hint for a note is its author's own write relay (NIP-65), where an
+ *   outbox reader looks first, as Sidecar does. The root keeps a hint the
+ *   parent already names for it. When the author has no write relay, the
+ *   relay the note was seen on, then the thread's relay, stand in.
+ * - Everyone already in the conversation, and everyone @mentioned in the
+ *   text, is p-tagged so they are notified, deduped, and never the replier
+ *   themselves.
  * - Each hashtag is a lowercase `t` tag (NIP-24), once, and not a `#` inside a
  *   link or before a bare number.
  */
 
 import { GAME_D_TAG_PREFIX, GAME_KIND } from "../types/nostr";
+import { mentionedPubkeys } from "../utils/mentions";
 
 const HEX_64_RE = /^[0-9a-f]{64}$/i;
 const HINT_RE = /^wss:\/\/[^\s"'<>\\]{1,200}$/i;
 
 export const CLIENT_TAG = ["client", "Words With Zaps"];
 
+// Hosts nobody else can reach: loopback, link-local, private ranges, and
+// names that only resolve on a local network.
+const PRIVATE_HOST_RE =
+  /^(localhost|.*\.localhost|.*\.local|.*\.internal|.*\.lan|0\.0\.0\.0|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|169\.254\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|\[(::1?|f[cd][0-9a-f]*:.*|fe80:.*)\])$/i;
+
 export function isRelayHint(url: unknown): url is string {
-  return typeof url === "string" && HINT_RE.test(url);
+  if (typeof url !== "string" || !HINT_RE.test(url)) return false;
+  const host = url.slice("wss://".length).split(/[/?#]/)[0].replace(/:\d+$/, "");
+  return host.length > 0 && !PRIVATE_HOST_RE.test(host);
+}
+
+/** The first usable relay hint among `candidates`, or "". */
+export function firstHint(...candidates: (string | undefined)[]): string {
+  return candidates.find((c): c is string => isRelayHint(c)) ?? "";
 }
 
 function isPubkey(pk: unknown): pk is string {
@@ -93,7 +113,8 @@ export function gameIdFromAddress(address: string | undefined): string | undefin
 
 /**
  * Tags for a kind 1 reply to `parent`, in the thread it belongs to.
- * `relayHintFor` gives a relay for a pubkey when the event carries none.
+ * `relayHintFor` gives an author's write relay; `fallbackHint` is the
+ * thread's relay, for when nothing better is known.
  */
 export function buildThreadReplyTags(options: {
   parent: ThreadEventRef;
@@ -101,11 +122,11 @@ export function buildThreadReplyTags(options: {
   text?: string;
   gameAddress?: string;
   relayHintFor?: (pubkey: string) => string | undefined;
+  fallbackHint?: string;
 }): string[][] {
-  const { parent, selfPubkey, text = "", relayHintFor } = options;
+  const { parent, selfPubkey, text = "", relayHintFor, fallbackHint } = options;
   const self = selfPubkey?.toLowerCase();
-  const hint = (url: string | undefined, pk?: string) =>
-    isRelayHint(url) ? url : pk && isRelayHint(relayHintFor?.(pk)) ? relayHintFor!(pk)! : "";
+  const writeRelay = (pk?: string) => (pk ? relayHintFor?.(pk) : undefined);
 
   const tags: string[][] = [];
   const parentAuthor = parent.pubkey.toLowerCase();
@@ -115,11 +136,15 @@ export function buildThreadReplyTags(options: {
   // The root keeps the hint and author the parent named for it; a root the
   // parent didn't attribute is left without an author rather than guessed.
   const rootAuthor = parentIsRoot ? parentAuthor : root.pubkey;
-  const rootTag = ["e", root.id, hint(root.relay || (parentIsRoot ? parent.relay : ""), rootAuthor), "root"];
+  const parentHint = firstHint(writeRelay(parentAuthor), parent.relay, fallbackHint);
+  const rootHint = parentIsRoot
+    ? parentHint
+    : firstHint(root.relay, writeRelay(rootAuthor), fallbackHint);
+  const rootTag = ["e", root.id, rootHint, "root"];
   if (rootAuthor) rootTag.push(rootAuthor);
   tags.push(rootTag);
   if (!parentIsRoot) {
-    tags.push(["e", parent.id.toLowerCase(), hint(parent.relay, parentAuthor), "reply", parentAuthor]);
+    tags.push(["e", parent.id.toLowerCase(), parentHint, "reply", parentAuthor]);
   }
 
   const gameAddress = options.gameAddress ?? gameAddressOf(parent.tags);
@@ -138,6 +163,8 @@ export function buildThreadReplyTags(options: {
   addP(parentAuthor);
   addP(rootAuthor);
   for (const t of parent.tags) if (t[0] === "p") addP(t[1]);
+  // Everyone @mentioned in the text too, so the mention reaches them.
+  for (const pk of mentionedPubkeys(text)) addP(pk);
   for (const pk of people) tags.push(["p", pk]);
 
   const topics = new Set(["wordswithzaps"]);

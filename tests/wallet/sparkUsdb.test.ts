@@ -268,6 +268,7 @@ describe("mapSdkPayment & extractPaymentPreimage (SDK 0.29)", () => {
           poolId: "pool-1",
           conversionId: "conv-1",
           status: "completed",
+          purpose: { type: "autoConversion" },
         },
       },
     } as unknown as Payment;
@@ -275,8 +276,11 @@ describe("mapSdkPayment & extractPaymentPreimage (SDK 0.29)", () => {
     const mapped = mapSdkPayment(autoConverted);
     expect(mapped.type).toBe("outgoing");
     expect(mapped.tokenTicker).toBe("USDB");
-    expect(mapped.description).toBe("Stable Balance (USDB)");
-    expect(mapped.conversionNote).toBe("Auto-converted (USDB)");
+    // No memo: the transaction list titles conversion rows itself.
+    expect(mapped.description).toBeUndefined();
+    // Its own conversionInfo: the conversion step itself, a swap.
+    expect(mapped.isSwap).toBe(true);
+    expect(mapped.conversionNote).toBe("Auto-converted");
 
     const unknownToken = {
       id: "",
@@ -307,7 +311,7 @@ describe("mapSdkPayment & extractPaymentPreimage (SDK 0.29)", () => {
     expect(mappedUnknown.status).toBe("pending");
     expect(mappedUnknown.tokenTicker).toBe("TOKEN");
     expect(mappedUnknown.tokenAmountFormatted).toBe("1.00");
-    expect(mappedUnknown.description).toBe("TOKEN transfer");
+    expect(mappedUnknown.description).toBeUndefined(); // titled "Token received/sent" in the list
   });
 
   it("maps a Lightning payment with preimage, zap request, and Stable Balance conversion", () => {
@@ -356,7 +360,36 @@ describe("mapSdkPayment & extractPaymentPreimage (SDK 0.29)", () => {
     expect(mapped.preimage).toBe("preimage-abc");
     expect(mapped.paymentHash).toBe("hash123");
     expect(mapped.zapRequestJson).toBe(zapJson);
-    expect(mapped.conversionNote).toBe("Converted via USDB");
+    // Only conversionDetails: a real Lightning receive that was converted.
+    expect(mapped.isSwap).toBe(false);
+    expect(mapped.conversionNote).toBe("Converted to USDB");
+  });
+
+  it("maps the sats side of a conversion as a swap, not a receive", () => {
+    const leg = {
+      id: "pay-swap-sats",
+      paymentType: "receive",
+      status: "completed",
+      amount: 4133n,
+      fees: 0n,
+      timestamp: 1700000700,
+      method: "spark",
+      details: {
+        type: "spark",
+        conversionInfo: {
+          type: "amm",
+          poolId: "pool-1",
+          conversionId: "conv-2",
+          status: "completed",
+          purpose: { type: "selfTransfer" },
+        },
+      },
+    } as unknown as Payment;
+
+    const mapped = mapSdkPayment(leg);
+    expect(mapped.asset).toBe("btc");
+    expect(mapped.isSwap).toBe(true);
+    expect(mapped.conversionNote).toBe("Swap");
   });
 
   it("maps Lightning description fallbacks from senderComment and lnurlPayInfo.comment", () => {

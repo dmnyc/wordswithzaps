@@ -1,9 +1,14 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { TbUserCheck, TbUserPlus, TbVolume, TbVolumeOff } from "react-icons/tb";
 import { nip19 } from "nostr-tools";
 import type { NostrProfile } from "../types/nostr";
 import Modal from "./Modal";
 import ProfileZapModal from "./ProfileZapModal";
 import UserAvatar from "./UserAvatar";
+import { nostrClientById, profileLinkIn } from "../utils/nostrClients";
+import { getDefaultNostrClient } from "../settings/appSettings";
+import { getCurrentUser } from "../nostr/client";
+import { getModeration, subscribeToModeration } from "../stores/moderationStore";
 import "./PlayerProfileModal.css";
 
 interface PlayerProfileModalProps {
@@ -11,7 +16,11 @@ interface PlayerProfileModalProps {
   profile: NostrProfile | null;
   pubkey: string;
   walletConnected: boolean;
-  onZap: (pubkey: string, amount: number, message: string) => void;
+  /**
+   * Leave out to hide the Zap button. Return a promise to have the card show
+   * how the zap went.
+   */
+  onZap?: (pubkey: string, amount: number, message: string) => void | Promise<unknown>;
   onClose: () => void;
   onOpenWalletSettings?: () => void;
 }
@@ -26,6 +35,64 @@ export function PlayerProfileModal({
   onOpenWalletSettings,
 }: PlayerProfileModalProps) {
   const [showZapModal, setShowZapModal] = useState(false);
+  const myPubkey = getCurrentUser()?.pubkey;
+  const isSelf = !myPubkey || myPubkey === pubkey;
+  const { follows, mute } = useSyncExternalStore(subscribeToModeration, getModeration);
+  // null: your follow list hasn't loaded, so Follow can't say which it is yet.
+  const following = follows ? follows.has(pubkey) : null;
+  const muted = mute.pubkeys.has(pubkey);
+  const [busy, setBusy] = useState<"follow" | "mute" | "zap" | null>(null);
+  const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null);
+
+  // Follow and mute are loaded lazily: they pull in the signer and relays.
+  const toggleFollow = async () => {
+    if (following === null || busy) return;
+    setBusy("follow");
+    setStatus(null);
+    try {
+      const { setFollowing } = await import("../nostr/listEdits");
+      await setFollowing(pubkey, !following);
+      setStatus({ text: following ? "Unfollowed." : "Following." });
+    } catch (err) {
+      setStatus({ text: err instanceof Error ? err.message : "Couldn't update your follow list.", error: true });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const toggleMute = async () => {
+    if (busy) return;
+    setBusy("mute");
+    setStatus(null);
+    try {
+      const { setMuted } = await import("../nostr/listEdits");
+      const changed = await setMuted(pubkey, !muted);
+      setStatus({
+        text: !muted
+          ? "Muted privately. Only you can see who's on your mute list."
+          : changed
+            ? "Unmuted."
+            : "They weren't on your mute list.",
+      });
+    } catch (err) {
+      setStatus({ text: err instanceof Error ? err.message : "Couldn't update your mute list.", error: true });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const sendZap = (amount: number, message: string) => {
+    const result = onZap?.(pubkey, amount, message);
+    if (!result || typeof (result as Promise<unknown>).then !== "function") return;
+    setBusy("zap");
+    setStatus({ text: `Zapping ${amount.toLocaleString()} sats…` });
+    (result as Promise<unknown>)
+      .then(() => setStatus({ text: `Zapped ${amount.toLocaleString()} sats ⚡` }))
+      .catch((err) =>
+        setStatus({ text: err instanceof Error ? `Zap failed: ${err.message}` : "Zap failed", error: true }),
+      )
+      .finally(() => setBusy(null));
+  };
   const npub = useMemo(() => {
     try {
       return nip19.npubEncode(pubkey);
@@ -37,7 +104,8 @@ export function PlayerProfileModal({
   const displayName =
     profile?.displayName || profile?.name || npub.slice(0, 16) + "...";
   const truncatedNpub = npub.slice(0, 20) + "..." + npub.slice(-6);
-  const jumbleUrl = `https://jumble.social/${npub}`;
+  const client = nostrClientById(getDefaultNostrClient());
+  const profileUrl = profileLinkIn(client, pubkey);
   const [copied, setCopied] = useState(false);
 
   const handleCopyNpub = useCallback(() => {
@@ -153,37 +221,83 @@ export function PlayerProfileModal({
         )}
 
         <div className="player-profile-actions">
-          <button
-            type="button"
-            className="player-profile-zap-btn"
-            onClick={() => setShowZapModal(true)}
-            disabled={!profile?.lud16}
-            title={profile?.lud16 ? "Zap this user" : "No lightning address"}
-          >
-            <img src="/assets/bolt-yellow.svg" alt="" className="zap-icon" />
-            Zap
-          </button>
-          <a
-            href={jumbleUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="player-profile-link"
-          >
-            View on Jumble
-            <svg
-              className="player-profile-link-icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+          {onZap && (
+            <button
+              type="button"
+              className="player-profile-zap-btn"
+              onClick={() => setShowZapModal(true)}
+              disabled={!profile?.lud16 || busy === "zap"}
+              title={profile?.lud16 ? "Zap this user" : "No lightning address"}
             >
-              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-              <polyline points="15 3 21 3 21 9" />
-              <line x1="10" y1="14" x2="21" y2="3" />
-            </svg>
-          </a>
+              <img src="/assets/bolt-yellow.svg" alt="" className="zap-icon" />
+              Zap
+            </button>
+          )}
+          {!isSelf && (
+            <>
+              <button
+                type="button"
+                className={`player-profile-follow-btn${following ? " following" : ""}`}
+                onClick={toggleFollow}
+                disabled={following === null || busy !== null}
+                title={
+                  following === null
+                    ? "Loading your follow list"
+                    : following
+                      ? `Unfollow ${displayName}`
+                      : `Follow ${displayName}`
+                }
+              >
+                {following ? <TbUserCheck aria-hidden="true" /> : <TbUserPlus aria-hidden="true" />}
+                {busy === "follow"
+                  ? following
+                    ? "Unfollowing…"
+                    : "Following…"
+                  : following
+                    ? "Following"
+                    : "Follow"}
+              </button>
+              <button
+                type="button"
+                className={`player-profile-mute-btn${muted ? " muted" : ""}`}
+                onClick={toggleMute}
+                disabled={busy !== null}
+                aria-pressed={muted}
+                aria-label={muted ? `Unmute ${displayName}` : `Mute ${displayName} privately`}
+                title={muted ? "Muted. Tap to unmute" : "Mute privately"}
+              >
+                {muted ? <TbVolumeOff aria-hidden="true" /> : <TbVolume aria-hidden="true" />}
+              </button>
+            </>
+          )}
+          {status && (
+            <p className={`player-profile-status${status.error ? " error" : ""}`} role="status">
+              {status.text}
+            </p>
+          )}
+          {profileUrl && (
+            <a
+              href={profileUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="player-profile-link"
+            >
+              View on {client.name}
+              <svg
+                className="player-profile-link-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                <polyline points="15 3 21 3 21 9" />
+                <line x1="10" y1="14" x2="21" y2="3" />
+              </svg>
+            </a>
+          )}
         </div>
       </div>
 
@@ -192,7 +306,7 @@ export function PlayerProfileModal({
         recipientName={displayName}
         walletConnected={walletConnected}
         onZap={(amount, message) => {
-          onZap(pubkey, amount, message);
+          sendZap(amount, message);
           setShowZapModal(false);
         }}
         onClose={() => setShowZapModal(false)}

@@ -13,6 +13,8 @@ vi.mock("../../src/nostr/client", () => ({
   fetchEvents: (...args: unknown[]) => mockFetchEvents(...args),
   publishEvent: (...args: unknown[]) => mockPublishEvent(...args),
   fetchUserReadRelays: (...args: unknown[]) => mockFetchUserReadRelays(...args),
+  // No NIP-65 write relays known: hints fall back to the thread's relay.
+  fetchUserWriteRelays: async () => [],
   getDiscoveryRelayUrls: (...args: unknown[]) =>
     mockGetDiscoveryRelayUrls(...args),
   getCurrentUser: () => mockGetCurrentUser(),

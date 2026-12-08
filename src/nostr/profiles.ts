@@ -1,5 +1,5 @@
 import { secureImageUrl } from "../utils/secureUrl";
-import { nip19 } from "nostr-tools";
+import { nip19, verifyEvent, type Event as NostrEvent } from "nostr-tools";
 import type { NostrProfile } from "../types/nostr";
 import {
   fetchEvents,
@@ -17,12 +17,71 @@ const BRAINSTORM_SEARCH_TIMEOUT_MS = 5000;
 const HEX_PUBKEY_RE = /^[a-f0-9]{64}$/i;
 const OBSERVER_TOKEN_RE = /(?:^|\s)observer:[a-f0-9]{64}(?:\s|$)/i;
 const INCLUDE_SPAM_TOKEN_RE = /(?:^|\s)include:spam(?:\s|$)/i;
+/**
+ * The viewpoint Brainstorm ranks through: the relay's own key, as Sidecar
+ * uses. Brainstorm refuses a ranked search that names no observer, and
+ * naming the person typing would send their pubkey with every keystroke and
+ * come back empty for an account it has not scored. Scores are public, so
+ * any key works; this one says nothing about the user.
+ */
+export const BRAINSTORM_HOUSE_OBSERVER =
+  "be7bf5de068c1d842ed34a7c270507ec940f5ea51671cfd062a95e9d09420d0a";
+const MAX_SEARCH_TEXT = 64;
 
 interface BrainstormProfileEvent {
   kind: number;
   pubkey: string;
   content: string;
   created_at?: number;
+  id?: string;
+  sig?: string;
+  tags?: string[][];
+}
+
+/**
+ * What was typed, made safe for a NIP-50 search string. The relay reads
+ * `key:value` words and a leading minus as instructions (another viewpoint,
+ * no spam floor, an exclusion); none of that is the user's to give from a
+ * name box, so those words are dropped and the name is what is left.
+ */
+export function cleanSearchText(text: string): string {
+  return String(text ?? "")
+    // eslint-disable-next-line no-control-regex -- stripping control characters is the point
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w && !/^[a-z]+:\S/i.test(w) && !w.startsWith("-") && !/^["'*]+$/.test(w))
+    .join(" ")
+    .slice(0, MAX_SEARCH_TEXT)
+    .trim();
+}
+
+/** A search answer counts only if it is signed by the key it names. */
+function signedProfileEvent(event: BrainstormProfileEvent): boolean {
+  try {
+    return verifyEvent(event as unknown as NostrEvent);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Unranked matches, put in an order a person would expect: the name as
+ * typed, then names that start with it, then the rest; a NIP-05 breaks ties.
+ */
+export function orderUnrankedProfiles(
+  profiles: NostrProfile[],
+  query: string,
+): NostrProfile[] {
+  const q = query.trim().toLowerCase();
+  const score = (p: NostrProfile) => {
+    const names = [p.displayName, p.name].filter(Boolean).map((n) => n!.trim().toLowerCase());
+    const nameScore = names.includes(q) ? 0 : names.some((n) => n.startsWith(q)) ? 1 : 2;
+    return nameScore * 2 + (p.nip05 ? 0 : 1);
+  };
+  return profiles
+    .map((p, i) => ({ p, i, s: score(p) }))
+    .sort((a, b) => a.s - b.s || a.i - b.i)
+    .map(({ p }) => p);
 }
 
 interface PendingBrainstormRequest {
@@ -67,7 +126,7 @@ function scheduleBrainstormIdleClose(): void {
 const stringOrUndefined = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 
-const parseProfile = (pubkey: string, content: string): NostrProfile | null => {
+export const parseProfile = (pubkey: string, content: string): NostrProfile | null => {
   try {
     const metadata = JSON.parse(content) as Record<string, unknown>;
     const displayName =
@@ -125,12 +184,14 @@ export function buildBrainstormSearchQuery(
 export function parseBrainstormProfileEvents(
   events: BrainstormProfileEvent[],
   limit: number,
+  verify?: (event: BrainstormProfileEvent) => boolean,
 ): NostrProfile[] {
   const profiles: NostrProfile[] = [];
   const seenPubkeys = new Set<string>();
 
   for (const event of events) {
     if (!event || event.kind !== PROFILE_KIND) continue;
+    if (verify && !verify(event)) continue;
     if (typeof event.pubkey !== "string" || seenPubkeys.has(event.pubkey)) {
       continue;
     }
@@ -681,39 +742,56 @@ export async function updateProfile(updates: ProfileUpdates): Promise<void> {
 }
 
 // Search profiles by query string (name, display_name, nip05) via Brainstorm NIP-50
-export async function searchProfiles(
+export interface ProfileSearchResult {
+  profiles: NostrProfile[];
+  /**
+   * False when Brainstorm could not rank by trust and the list is plain name
+   * matches (its trust index down, or a name below its spam floor).
+   */
+  ranked: boolean;
+}
+
+export async function searchProfilesRanked(
   query: string,
   limit: number = 20,
-): Promise<NostrProfile[]> {
+): Promise<ProfileSearchResult> {
   const trimmed = query.trim();
-  if (!trimmed) return [];
+  if (!trimmed) return { profiles: [], ranked: true };
 
   const directPubkey = normalizePubkey(trimmed);
   if (directPubkey) {
     const profile = await fetchProfile(directPubkey);
-    return profile ? [profile] : [];
+    return { profiles: profile ? [profile] : [], ranked: true };
   }
+
+  const text = cleanSearchText(trimmed);
+  if (text.length < 2) return { profiles: [], ranked: true };
 
   try {
-    const observerPubkey = getCurrentUser()?.pubkey ?? null;
-    const brainstormEvents = await searchBrainstorm(trimmed, limit, {
+    const observerPubkey = BRAINSTORM_HOUSE_OBSERVER;
+    const brainstormEvents = await searchBrainstorm(text, limit, {
       observerPubkey,
     });
-    let profiles = parseBrainstormProfileEvents(brainstormEvents, limit);
+    const profiles = parseBrainstormProfileEvents(brainstormEvents, limit, signedProfileEvent);
+    if (profiles.length > 0) return { profiles, ranked: true };
 
-    // If the user's WoT-filtered search returns no hits (e.g. brand-new pubkey
-    // without computed Brainstorm trust scores, or searching for a friend outside
-    // their WoT), retry on Brainstorm with the trust floor lifted.
-    if (profiles.length === 0 && observerPubkey) {
-      const broaderEvents = await searchBrainstorm(trimmed, limit, {
-        observerPubkey,
-        includeSpam: true,
-      });
-      profiles = parseBrainstormProfileEvents(broaderEvents, limit);
-    }
-
-    return profiles;
+    // Nothing ranked: a new or quiet account below the trust floor, or the
+    // relay's trust index is down. Retry once with the floor lifted, so the
+    // name can still be found, and say the list is not ranked.
+    const broaderEvents = await searchBrainstorm(text, limit, {
+      observerPubkey,
+      includeSpam: true,
+    });
+    const broader = parseBrainstormProfileEvents(broaderEvents, limit, signedProfileEvent);
+    return { profiles: orderUnrankedProfiles(broader, text), ranked: false };
   } catch {
-    return [];
+    return { profiles: [], ranked: true };
   }
+}
+
+export async function searchProfiles(
+  query: string,
+  limit: number = 20,
+): Promise<NostrProfile[]> {
+  return (await searchProfilesRanked(query, limit)).profiles;
 }

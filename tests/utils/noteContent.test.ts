@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { nip19 } from "nostr-tools";
-import { splitNoteContent } from "../../src/utils/noteContent";
+import { splitNoteContent, trimAroundBlocks } from "../../src/utils/noteContent";
 
 const PK = "f".repeat(63) + "1";
 const NPUB = nip19.npubEncode(PK);
@@ -31,3 +31,30 @@ describe("splitNoteContent", () => {
     ]);
   });
 });
+
+describe("mediaKind", () => {
+  it("recognizes images and videos by their file ending, https only", async () => {
+    const { mediaKind } = await import("../../src/utils/noteContent");
+    expect(mediaKind("https://blossom.primal.net/7ad5858b7cf7c5af198a8ac28339f7b04d76fda8b38ec94bb5daf07a43484b72.jpg")).toBe("image");
+    expect(mediaKind("https://example.com/a/b.WEBP?x=1")).toBe("image");
+    expect(mediaKind("https://example.com/clip.mp4")).toBe("video");
+    expect(mediaKind("https://example.com/page.html")).toBeNull();
+    expect(mediaKind("https://example.com/")).toBeNull();
+    expect(mediaKind("http://example.com/a.jpg")).toBeNull();
+    expect(mediaKind("not a url")).toBeNull();
+  });
+});
+
+describe("trimAroundBlocks", () => {
+  it("drops the line breaks around a block link and keeps other text", () => {
+    const segs = splitNoteContent("Final board:\n\nhttps://x.example/a.png\n\nGG https://x.example/page");
+    const out = trimAroundBlocks(segs, (url) => url.endsWith(".png"));
+    expect(out).toEqual([
+      { type: "text", text: "Final board:" },
+      { type: "link", url: "https://x.example/a.png" },
+      { type: "text", text: "GG " },
+      { type: "link", url: "https://x.example/page" },
+    ]);
+  });
+});
+

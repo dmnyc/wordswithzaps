@@ -121,9 +121,31 @@
     font-size: calc(var(--cell-size, 36px) * 0.225);
 }
 
-/* Blank tile styling */
+/* Blank tiles: a paler face, a teal letter and a dashed ring, so a played
+   blank reads as "worth 0, stands in for this letter" at a glance. */
+.tile.blank,
+.tile.placed.blank,
+.tile.placed.blank:hover {
+    background: linear-gradient(145deg, #fbf8ef, #efe9d8);
+}
+
 .tile.blank .tile-letter {
-    color: #666;
+    color: #1f6f8b;
+}
+
+.tile.blank::after {
+    content: "";
+    position: absolute;
+    inset: 11%;
+    border: 1.5px dashed rgba(31, 111, 139, 0.55);
+    border-radius: 2px;
+    pointer-events: none;
+}
+
+/* The easter-egg gold wins over the blank face; the ring stays. */
+.tile.placed.blank.bonus-word,
+.tile.placed.blank.bonus-word:hover {
+    background: linear-gradient(145deg, #ffdb33, #ccaa00);
 }
 
 /* Mobile responsive breakpoints */
@@ -206,12 +228,27 @@
     margin: 0;
     z-index: 2000;
     pointer-events: none;
-    transition: none;
+    /* Grows to board-tile size over the board; the transform follows the
+       finger and must not lag. */
+    transition:
+        width 0.12s ease-out,
+        height 0.12s ease-out;
     /* See-through enough to show the highlighted square underneath. */
     opacity: 0.85;
     box-shadow:
         0 8px 18px rgba(0, 0, 0, 0.45),
         inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+/* Board-sized drag image for mouse drags from the rack (Tile.tsx). Briefly
+   in the page while the browser snapshots it, behind everything. */
+.tile.tile-drag-image {
+    position: fixed;
+    left: 0;
+    top: 0;
+    margin: 0;
+    z-index: -1;
+    pointer-events: none;
 }
 
 /* Outline of the square a touch-dragged tile will drop on, drawn above the
@@ -228,4 +265,9 @@
         inset 0 0 6px rgba(255, 204, 0, 0.5);
     z-index: 2001;
     pointer-events: none;
+}
+
+.tile.tile-touch-ghost .tile-letter,
+.tile.tile-touch-ghost .tile-value {
+    transition: font-size 0.12s ease-out;
 }

@@ -25,6 +25,17 @@ function useIsSheet(): boolean {
   return matches;
 }
 
+// Desktop can open the panel as a large overlay; the choice is remembered.
+const EXPANDED_KEY = "wwz_bell_expanded";
+
+function readExpanded(): boolean {
+  try {
+    return localStorage.getItem(EXPANDED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 interface NotificationBellProps {
   onOpenGame?: (gameId: string, opponentPubkey: string) => void;
 }
@@ -35,35 +46,55 @@ export default function NotificationBell({ onOpenGame }: NotificationBellProps =
   const { totalUnread } = useNotifications();
   const panel = usePresence(open, 150);
   const isSheet = useIsSheet();
-  useBodyScrollLock(open && isSheet);
+  const [expanded, setExpanded] = useState(readExpanded);
+  // Phones always get the sheet; the overlay is the desktop's full size.
+  const isOverlay = expanded && !isSheet;
+  useBodyScrollLock(open && (isSheet || isOverlay));
+  const toggleExpanded = () =>
+    setExpanded((prev) => {
+      try {
+        localStorage.setItem(EXPANDED_KEY, prev ? "0" : "1");
+      } catch {
+        // Ignore storage errors
+      }
+      return !prev;
+    });
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      // The sheet covers the whole screen and closes from its own Close bar.
-      if (isSheet) return;
+      // The sheet closes from its Close bar, the overlay from its backdrop.
+      if (isSheet || isOverlay) return;
+      // A lightbox or profile opened from the panel sits at the document
+      // root; clicks in it aren't outside the bell.
+      if ((event.target as Element | null)?.closest?.("[data-wwz-overlay]")) return;
       if (ref.current && !ref.current.contains(event.target as Node)) {
         setOpen(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [isSheet]);
+  }, [isSheet, isOverlay]);
 
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      // Escape closes an open profile first, not the bell under it.
+      if (event.key === "Escape" && !document.querySelector("[data-wwz-overlay]")) {
+        setOpen(false);
+      }
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [open]);
 
+  const motion = presenceClass(panel.state);
   const panelElement = panel.mounted ? (
     <NotificationPanel
-      className={`t-dropdown ${presenceClass(panel.state)}`}
-      variant={isSheet ? "sheet" : "dropdown"}
+      className={`${isOverlay ? "t-modal" : "t-dropdown"} ${motion}`}
+      variant={isSheet ? "sheet" : isOverlay ? "expanded" : "dropdown"}
       onClose={() => setOpen(false)}
       onOpenGame={onOpenGame}
+      onToggleExpanded={isSheet ? undefined : toggleExpanded}
     />
   ) : null;
 
@@ -89,7 +120,18 @@ export default function NotificationBell({ onOpenGame }: NotificationBellProps =
           sheet renders at the document root. */}
       {isSheet && panelElement
         ? createPortal(panelElement, document.body)
-        : panelElement}
+        : isOverlay && panelElement
+          ? createPortal(
+              <>
+                <div
+                  className={`notification-backdrop t-modal-backdrop ${motion}`}
+                  onClick={() => setOpen(false)}
+                />
+                {panelElement}
+              </>,
+              document.body,
+            )
+          : panelElement}
     </div>
   );
 }

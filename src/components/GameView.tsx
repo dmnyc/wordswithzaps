@@ -1461,7 +1461,7 @@ export function GameView({
             </button>
             {onBackToLobby && (
               <button className="secondary-btn" onClick={onBackToLobby}>
-                Back to Lobby
+                Back to all games
               </button>
             )}
           </div>

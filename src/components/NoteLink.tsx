@@ -1,0 +1,140 @@
+import { useState } from "react";
+import { mediaKind } from "../utils/noteContent";
+import ImageLightbox from "./ImageLightbox";
+import { gameIdOfLink, shortLinkLabel } from "../utils/shareUrl";
+import "./NoteLink.css";
+
+interface NoteLinkProps {
+  url: string;
+  /** Show images and videos inline. Off for likely spam. */
+  showMedia?: boolean;
+  /** Plain text instead of a link (likely spam). */
+  linkify?: boolean;
+  /** Blur media until tapped: the author isn't someone you follow. */
+  blur?: boolean;
+  /** Open a game link in the app instead of a new tab. */
+  onOpenGame?: (gameId: string) => void;
+  /** The game on screen: a link to it says so instead of offering to open it. */
+  currentGameId?: string;
+}
+
+// Media you've chosen to show stays shown for the rest of the visit, even as
+// the bell closes and reopens.
+const revealed = new Set<string>();
+
+/**
+ * A link in a note: an image or video shown inline when it points at one,
+ * otherwise a short link. Images open in a lightbox. Media from people you
+ * don't follow is blurred until you tap it. Media that fails to load falls
+ * back to the link.
+ */
+export default function NoteLink({
+  url,
+  showMedia = true,
+  linkify = true,
+  blur = false,
+  onOpenGame,
+  currentGameId,
+}: NoteLinkProps) {
+  const [failed, setFailed] = useState(false);
+  const [shown, setShown] = useState(() => revealed.has(url));
+  const [lightbox, setLightbox] = useState(false);
+  const label = shortLinkLabel(url);
+  if (!linkify) return <span>{url}</span>;
+
+  const kind = showMedia && !failed ? mediaKind(url) : null;
+  const hidden = blur && !shown;
+  const reveal = () => {
+    revealed.add(url);
+    setShown(true);
+  };
+
+  if (kind === "image") {
+    return (
+      <>
+        <button
+          type="button"
+          className={`note-media${hidden ? " blurred" : ""}`}
+          aria-label={hidden ? "Show image from someone you don't follow" : "View image"}
+          onClick={hidden ? reveal : () => setLightbox(true)}
+        >
+          <img
+            src={url}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onError={() => setFailed(true)}
+          />
+          {hidden && <span className="note-media-veil">Not followed · Tap to show</span>}
+        </button>
+        {lightbox && <ImageLightbox url={url} onClose={() => setLightbox(false)} />}
+      </>
+    );
+  }
+  if (kind === "video") {
+    return (
+      <span className={`note-media${hidden ? " blurred" : ""}`}>
+        <video
+          src={url}
+          controls={!hidden}
+          muted
+          playsInline
+          preload="metadata"
+          onError={() => setFailed(true)}
+        />
+        {hidden && (
+          <button type="button" className="note-media-veil" onClick={reveal}>
+            Not followed · Tap to show
+          </button>
+        )}
+      </span>
+    );
+  }
+  // A link to a game reads as the game, not a wall of ids.
+  const gameId = gameIdOfLink(url);
+  if (gameId) {
+    const here = gameId === currentGameId;
+    const body = (
+      <>
+        <span className="note-game-tile" aria-hidden="true">
+          Z
+        </span>
+        <span className="note-game-text">
+          <span className="note-game-title">{here ? "This game" : "Words With Zaps game"}</span>
+          <span className="note-game-id">#{gameId.slice(0, 8)}</span>
+        </span>
+        {!here && <span className="note-game-open">Open ›</span>}
+      </>
+    );
+    if (here) {
+      return (
+        <span className="note-game-link here" title="You're looking at this game">
+          {body}
+        </span>
+      );
+    }
+    return (
+      <a
+        className="note-game-link"
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={url}
+        onClick={(event) => {
+          if (!onOpenGame) return;
+          event.preventDefault();
+          onOpenGame(gameId);
+        }}
+      >
+        {body}
+      </a>
+    );
+  }
+
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer" title={url}>
+      {label}
+    </a>
+  );
+}

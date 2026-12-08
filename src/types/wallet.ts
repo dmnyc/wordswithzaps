@@ -58,6 +58,8 @@ export interface SparkPayment {
   /** Optional raw NIP-57 kind 9734 zap request JSON (from lnurlReceiveMetadata) */
   zapRequestJson?: string;
   /** Optional conversion note (e.g. "Converted via USDB") */
+  /** A conversion step inside the wallet (sats to a token or back), not a payment. */
+  isSwap?: boolean;
   conversionNote?: string;
 }
 
@@ -68,6 +70,8 @@ export interface ZapParams {
   moveDescription: string; // e.g. "Played QUIZ for 22 points"
   /** The game's address, tagged on the zap request so the zap names its game. */
   gameAddress?: string;
+  /** A note being zapped (a game thread post), tagged with `e`. */
+  eventId?: string;
 }
 
 export interface WalletProvider {
@@ -123,8 +127,15 @@ export interface Transaction {
   status: "pending" | "succeeded" | "failed";
   zapPubkey?: string; // Sender (incoming) or recipient (outgoing) pubkey from NIP-57 zap request
   zapComment?: string; // Comment from the zap request content field
+  /** The game the zap was sent from, when its zap request names one. */
+  zapGameId?: string;
   asset?: "btc" | "token";
   tokenTicker?: string;
   tokenAmountFormatted?: string;
+  /** Exact amount in the token's smallest unit, with its decimals. */
+  tokenAmountRaw?: string;
+  tokenDecimals?: number;
+  /** A conversion step inside the wallet (sats to a token or back), not a payment. */
+  isSwap?: boolean;
   conversionNote?: string;
 }

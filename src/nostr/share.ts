@@ -8,8 +8,11 @@ import {
   publishEvent,
 } from "./client";
 import { GAME_D_TAG_PREFIX, GAME_KIND } from "../types/nostr";
+import { writeRelayHints } from "./relayHints";
+import { mentionedPubkeys } from "../utils/mentions";
 import {
   buildThreadReplyTags,
+  firstHint,
   gameAddressOf,
   gameIdFromAddress,
   hashtagTags,
@@ -214,9 +217,12 @@ export function buildGameThreadTags(options: {
   selfPubkey?: string;
   /** The post's text, for its hashtags. */
   text?: string;
+  /** An author's write relay (see relayHints.ts), the first choice of hint. */
+  relayHintFor?: (pubkey: string) => string | undefined;
 }): string[][] {
-  const { gameAddress, recipientPubkey, thread, explicitReplyTo, selfPubkey, text } =
+  const { gameAddress, recipientPubkey, thread, explicitReplyTo, selfPubkey, text, relayHintFor } =
     options;
+  const writeRelay = (pk?: string) => (pk && HEX_64_RE.test(pk) ? relayHintFor?.(pk) : undefined);
   const tags: string[][] = [];
   const pSet = new Set<string>();
   const self = selfPubkey?.toLowerCase();
@@ -226,19 +232,27 @@ export function buildGameThreadTags(options: {
       pSet.add(pk.toLowerCase());
     }
   };
-  // Relay hints are plain wss:// URLs or nothing.
-  const hintOf = (url?: string) => (isRelayHint(url) ? url : "");
-
+  // Relay hints are public wss:// URLs or nothing. A note's hint is its
+  // author's write relay; the thread's root keeps the hint it already has.
   if (explicitReplyTo) {
-    const eTag = ["e", explicitReplyTo.eventId, hintOf(explicitReplyTo.relayHint), "root"];
+    const eTag = [
+      "e",
+      explicitReplyTo.eventId,
+      firstHint(writeRelay(explicitReplyTo.author), explicitReplyTo.relayHint),
+      "root",
+    ];
     if (explicitReplyTo.author && HEX_64_RE.test(explicitReplyTo.author)) {
       eTag.push(explicitReplyTo.author.toLowerCase());
     }
     tags.push(eTag);
     addPubkey(explicitReplyTo.author);
   } else if (thread) {
-    const relayHint = hintOf(thread.relayHint);
-    const rootTag = ["e", thread.rootEventId, relayHint, "root"];
+    const rootTag = [
+      "e",
+      thread.rootEventId,
+      firstHint(thread.relayHint, writeRelay(thread.rootAuthor)),
+      "root",
+    ];
     if (thread.rootAuthor && HEX_64_RE.test(thread.rootAuthor)) {
       rootTag.push(thread.rootAuthor.toLowerCase());
     }
@@ -246,7 +260,12 @@ export function buildGameThreadTags(options: {
     addPubkey(thread.rootAuthor);
 
     if (thread.lastEventId && thread.lastEventId !== thread.rootEventId) {
-      const replyTag = ["e", thread.lastEventId, relayHint, "reply"];
+      const replyTag = [
+        "e",
+        thread.lastEventId,
+        firstHint(writeRelay(thread.lastAuthor), thread.relayHint),
+        "reply",
+      ];
       if (thread.lastAuthor && HEX_64_RE.test(thread.lastAuthor)) {
         replyTag.push(thread.lastAuthor.toLowerCase());
       }
@@ -260,6 +279,8 @@ export function buildGameThreadTags(options: {
   }
 
   addPubkey(recipientPubkey);
+  // Everyone @mentioned in the text, so the mention reaches them.
+  for (const pk of mentionedPubkeys(text || "")) addPubkey(pk);
   for (const pk of pSet) {
     tags.push(["p", pk]);
   }
@@ -433,6 +454,7 @@ export async function publishShareMessage(options: {
       thread: activeThread,
       selfPubkey,
       text,
+      relayHintFor: await writeRelayHints([activeThread?.rootAuthor, activeThread?.lastAuthor]),
     });
     const event = createEvent(1, text, tags);
     const confirmedRelays = await publishEvent(event, {
@@ -518,6 +540,7 @@ export async function publishShareMessage(options: {
       explicitReplyTo: target,
       selfPubkey,
       text,
+      relayHintFor: await writeRelayHints([target?.author]),
     });
     const replyEvent = createEvent(1, text, tags);
     const confirmedRelays = await publishEvent(replyEvent, {
@@ -687,12 +710,14 @@ export async function publishThreadReply(options: {
   const gameId =
     options.gameId ?? gameIdFromAddress(gameAddress) ?? findGameIdForThreadRoot(rootOf(parent).id);
   const cached = gameId ? getCachedGameThread(gameId) : null;
+  const relayHintFor = await writeRelayHints([parent.pubkey, rootOf(parent).pubkey]);
   const tags = buildThreadReplyTags({
     parent,
     selfPubkey: self,
     text,
     gameAddress,
-    relayHintFor: () => cached?.relayHint,
+    relayHintFor,
+    fallbackHint: cached?.relayHint,
   });
 
   const recipients = Array.from(

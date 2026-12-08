@@ -16,8 +16,36 @@
     padding: 12px 16px 10px;
     border-bottom: 1px solid rgba(255, 255, 255, 0.06);
     display: flex;
-    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
     gap: 8px;
+}
+
+.notification-panel-tools {
+    display: flex;
+    gap: 2px;
+    margin: -6px -8px -6px 0;
+}
+
+.notification-panel-tool {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border: none;
+    border-radius: 8px;
+    background: none;
+    color: #9a9a9a;
+    font-size: 17px;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.notification-panel-tool:hover,
+.notification-panel-tool:focus-visible {
+    background: rgba(255, 255, 255, 0.08);
+    color: #eee;
 }
 
 .notification-panel-title {
@@ -55,6 +83,21 @@
     display: flex;
     align-items: center;
     gap: 10px;
+}
+
+.notification-avatar-btn {
+    flex-shrink: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    line-height: 0;
+    cursor: pointer;
+}
+
+.notification-avatar-btn:hover .notification-avatar-img,
+.notification-avatar-btn:focus-visible .notification-avatar-img {
+    box-shadow: 0 0 0 2px #ffcc00;
 }
 
 .notification-avatar-img {
@@ -157,6 +200,13 @@
     color: #8fd9a8;
 }
 
+.notification-item-zap {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+}
+
 .notification-item-amount {
     display: inline-flex;
     align-items: baseline;
@@ -200,13 +250,24 @@
 }
 
 .notification-mention {
+    padding: 0;
+    border: none;
+    background: none;
     color: var(--accent-soft, #ffd84d);
+    font: inherit;
+    cursor: pointer;
+}
+
+.notification-mention:hover {
+    text-decoration: underline;
 }
 
 .notification-item-actions {
     display: flex;
-    gap: 12px;
-    margin-top: 6px;
+    align-items: center;
+    gap: 4px;
+    margin-top: 4px;
+    margin-left: -6px;
 }
 
 .notification-action {
@@ -222,6 +283,198 @@
 .notification-action:hover,
 .notification-action[aria-expanded="true"] {
     color: #eee;
+}
+
+/* Reply, react and zap: icon buttons as in Sidecar. */
+.notification-action.icon {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 30px;
+    height: 28px;
+    padding: 0 7px;
+    border-radius: 999px;
+    font-size: 17px;
+    line-height: 1;
+}
+
+.notification-action:not(.icon) {
+    margin-left: 6px;
+}
+
+.notification-action.icon:hover,
+.notification-action.icon.active {
+    background: rgba(255, 255, 255, 0.07);
+}
+
+.notification-action.reacted,
+.notification-action.zapped {
+    color: #ffcc00;
+}
+
+.notification-action.reacted:hover,
+.notification-action.zapped:hover {
+    color: #ffd84d;
+}
+
+.notification-action-emoji {
+    font-size: 13px;
+}
+
+.notification-action-count {
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.notification-action-error {
+    margin: 4px 0 0;
+    color: #ff6b6b;
+    font-size: 12px;
+}
+
+.notification-reactions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 6px;
+    padding: 6px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.05);
+    animation: notification-tray-in 140ms ease-out;
+}
+
+.notification-reaction {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 50%;
+    background: none;
+    font-size: 19px;
+    line-height: 1;
+    cursor: pointer;
+    transition: transform 120ms ease, background 120ms ease;
+}
+
+.notification-reaction:hover,
+.notification-reaction:focus-visible {
+    background: rgba(255, 255, 255, 0.1);
+    transform: scale(1.15);
+}
+
+.notification-reaction.mine {
+    border-color: rgba(255, 204, 0, 0.6);
+    background: rgba(255, 204, 0, 0.12);
+}
+
+/* Zap a post: amount, presets, message, send. */
+.note-zap-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding: 10px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.05);
+    animation: notification-tray-in 140ms ease-out;
+}
+
+.note-zap-amounts {
+    display: flex;
+    gap: 6px;
+}
+
+.note-zap-amount,
+.note-zap-message {
+    box-sizing: border-box;
+    min-width: 0;
+    padding: 7px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.3);
+    color: #eee;
+    font: inherit;
+    font-size: 13px;
+}
+
+.note-zap-amount {
+    flex: 1;
+    width: 0;
+    -moz-appearance: textfield;
+}
+
+.note-zap-amount::-webkit-outer-spin-button,
+.note-zap-amount::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+.note-zap-amount:focus,
+.note-zap-message:focus {
+    outline: none;
+    border-color: #ffcc00;
+}
+
+.note-zap-preset {
+    flex-shrink: 0;
+    padding: 0 10px;
+    border: 1px solid rgba(255, 204, 0, 0.35);
+    border-radius: 999px;
+    background: none;
+    color: #ffcc00;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.note-zap-preset:hover,
+.note-zap-preset.active {
+    background: rgba(255, 204, 0, 0.15);
+}
+
+.note-zap-send {
+    padding: 8px 12px;
+    border: none;
+    border-radius: 8px;
+    background: #ffcc00;
+    color: #1a1a1a;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.note-zap-send:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.note-zap-note,
+.note-zap-error {
+    margin: 0;
+    font-size: 12px;
+}
+
+.note-zap-note {
+    color: #9a9a9a;
+}
+
+.note-zap-error {
+    color: #ff6b6b;
+}
+
+@keyframes notification-tray-in {
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .notification-reactions,
+    .note-zap-form {
+        animation: none;
+    }
 }
 
 .notification-reply {
@@ -298,4 +551,74 @@
 
 .notification-panel-close:active {
     background: rgba(255, 255, 255, 0.12);
+}
+
+/* Strangers' posts nspam takes for spam: collapsed at the bottom, never hidden. */
+.notification-spam {
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.notification-spam-toggle {
+    display: block;
+    width: 100%;
+    padding: 12px 16px;
+    border: none;
+    background: none;
+    color: #7a7a7a;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+}
+
+.notification-spam-toggle:hover {
+    color: #bbb;
+}
+
+.notification-spam .notification-group {
+    opacity: 0.7;
+}
+
+/* Desktop's full size: a centered overlay over a dimmed page, rendered at
+   the document root. Wider media and more breathing room. */
+.notification-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 999;
+    background: rgba(0, 0, 0, 0.6);
+}
+
+.notification-panel.expanded {
+    position: fixed;
+    inset: 40px 0;
+    margin: 0 auto;
+    width: min(720px, calc(100vw - 48px));
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 16px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    z-index: 1000;
+}
+
+.notification-panel.expanded .notification-panel-header {
+    padding: 16px 24px 14px;
+}
+
+.notification-panel.expanded .notification-panel-title {
+    font-size: 16px;
+}
+
+.notification-panel.expanded .notification-panel-list,
+.notification-panel.expanded .notification-panel-empty {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+}
+
+.notification-panel.expanded .notification-group {
+    padding: 16px 24px 14px;
+}
+
+.notification-panel.expanded .note-media img,
+.notification-panel.expanded .note-media video {
+    max-height: 420px;
 }

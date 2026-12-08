@@ -95,7 +95,7 @@ export function ScoreBoard({
           <button
             className="back-btn"
             onClick={onBackToLobby}
-            title="Back to lobby"
+            title="All games"
             type="button"
           >
             <svg
@@ -106,9 +106,12 @@ export function ScoreBoard({
               strokeWidth="2.5"
               strokeLinecap="round"
               strokeLinejoin="round"
+              aria-hidden="true"
             >
-              <polyline points="15 18 9 12 15 6" />
+              <line x1="19" y1="12" x2="5" y2="12" />
+              <polyline points="12 19 5 12 12 5" />
             </svg>
+            <span className="back-btn-label">All games</span>
           </button>
         )}
         <div className={`player-score ${player1.isActive ? "active" : ""}`}>
@@ -290,7 +293,7 @@ export function ScoreBoard({
           <button
             className="back-btn"
             onClick={onBackToLobby}
-            title="Back to lobby"
+            title="All games"
             type="button"
           >
             <svg

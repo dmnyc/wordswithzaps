@@ -1,0 +1,38 @@
+.zap-kind-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 7px 1px 3px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 16px;
+    white-space: nowrap;
+    vertical-align: middle;
+}
+
+.zap-kind-badge.game {
+    background: rgba(255, 204, 0, 0.14);
+    color: #ffcc00;
+}
+
+/* A tiny game tile, the same gold as the logo's ZAPS tiles. */
+.zap-kind-tile {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 12px;
+    height: 12px;
+    border-radius: 2px;
+    background: #ffcc00;
+    color: #1a1a1a;
+    font-size: 9px;
+    font-weight: 800;
+    line-height: 1;
+}
+
+.zap-kind-badge.opponent {
+    padding-left: 7px;
+    background: rgba(255, 255, 255, 0.08);
+    color: #b5b5b5;
+}

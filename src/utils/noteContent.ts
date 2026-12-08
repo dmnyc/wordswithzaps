@@ -1,4 +1,5 @@
 import { nip19 } from "nostr-tools";
+import { gameIdOfLink } from "./shareUrl";
 
 export type NoteSegment =
   | { type: "text"; text: string }
@@ -59,4 +60,51 @@ export function splitNoteContent(content: string): NoteSegment[] {
   }
   pushText(content.slice(last));
   return out;
+}
+
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|svg)$/i;
+const VIDEO_EXT = /\.(mp4|webm|mov|m4v)$/i;
+
+/**
+ * Whether a link points straight at an image or a video file, judged by the
+ * path's file ending (a Blossom URL is its hash plus the ending). Only
+ * https: links count, so media never loads over plain http.
+ */
+export function mediaKind(url: string): "image" | "video" | null {
+  let path: string;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:") return null;
+    path = u.pathname;
+  } catch {
+    return null;
+  }
+  if (IMAGE_EXT.test(path)) return "image";
+  if (VIDEO_EXT.test(path)) return "video";
+  return null;
+}
+
+/**
+ * Line breaks next to a link shown as its own block (an image, a video, a
+ * game card) would add blank space around it: the block already sits on its
+ * own line. Drops them, keeping all other text as written.
+ */
+export function trimAroundBlocks(
+  segments: NoteSegment[],
+  isBlock: (url: string) => boolean,
+): NoteSegment[] {
+  const out = segments.map((s) => ({ ...s }));
+  out.forEach((seg, i) => {
+    if (seg.type !== "link" || !isBlock(seg.url)) return;
+    const before = out[i - 1];
+    const after = out[i + 1];
+    if (before?.type === "text") before.text = before.text.replace(/[ \t]*\n[\s]*$/, "");
+    if (after?.type === "text") after.text = after.text.replace(/^[ \t]*\n\s*/, "");
+  });
+  return out.filter((s) => s.type !== "text" || s.text !== "");
+}
+
+/** Whether a link renders as its own block: an image, a video, or a game card. */
+export function isBlockLink(url: string): boolean {
+  return mediaKind(url) !== null || gameIdOfLink(url) !== null;
 }

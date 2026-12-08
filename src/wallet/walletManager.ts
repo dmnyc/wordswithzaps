@@ -5,6 +5,7 @@
  * Routes operations to Spark (embedded) or Bitcoin Connect (external).
  */
 
+import { gameAddressOf, gameIdFromAddress } from "../nostr/threadReply";
 import {
   WalletKind,
   type Wallet,
@@ -926,6 +927,7 @@ export async function zapUser(params: ZapParams): Promise<string> {
       ["p", recipientPubkey],
     ];
     if (params.gameAddress) zapTags.push(["a", params.gameAddress]);
+    if (params.eventId) zapTags.push(["e", params.eventId]);
     const zapRequest = createEvent(9734, moveDescription, zapTags);
 
     const ndk = getNDK();
@@ -985,13 +987,17 @@ export async function zapUser(params: ZapParams): Promise<string> {
 function parseZapFromDescription(
   description: string | undefined,
   isIncoming: boolean,
-): { pubkey: string; comment?: string } | null {
+): { pubkey: string; comment?: string; gameId?: string } | null {
   if (!description) return null;
 
   try {
     const parsed = JSON.parse(description);
     // Must be a kind 9734 zap request event
     if (parsed.kind !== 9734 || !parsed.pubkey) return null;
+    // Zaps sent from a game name it in an `a` tag (since v1.9.0).
+    const gameId = gameIdFromAddress(
+      gameAddressOf(Array.isArray(parsed.tags) ? parsed.tags : []),
+    );
 
     // For incoming zaps: the sender is the event pubkey
     // For outgoing zaps: the recipient is in the "p" tag
@@ -999,6 +1005,7 @@ function parseZapFromDescription(
       return {
         pubkey: parsed.pubkey,
         comment: parsed.content || undefined,
+        gameId,
       };
     } else {
       const pTag = parsed.tags?.find((t: string[]) => t[0] === "p");
@@ -1006,6 +1013,7 @@ function parseZapFromDescription(
         return {
           pubkey: pTag[1],
           comment: parsed.content || undefined,
+          gameId,
         };
       }
     }
@@ -1047,6 +1055,7 @@ export async function getTransactionHistory(
           if (zapInfo) {
             tx.zapPubkey = zapInfo.pubkey;
             tx.zapComment = zapInfo.comment;
+            tx.zapGameId = zapInfo.gameId;
           }
           return tx;
         });
@@ -1083,6 +1092,9 @@ export async function getTransactionHistory(
             asset: p.asset,
             tokenTicker: p.tokenTicker,
             tokenAmountFormatted: p.tokenAmountFormatted,
+            tokenAmountRaw: p.tokenAmountRaw,
+            tokenDecimals: p.tokenDecimals,
+            isSwap: p.isSwap,
             conversionNote: p.conversionNote,
           };
 
@@ -1093,6 +1105,7 @@ export async function getTransactionHistory(
           if (zapInfo) {
             tx.zapPubkey = zapInfo.pubkey;
             tx.zapComment = zapInfo.comment;
+            tx.zapGameId = zapInfo.gameId;
           }
 
           return tx;
@@ -1111,6 +1124,7 @@ export async function getTransactionHistory(
           if (zapInfo) {
             tx.zapPubkey = zapInfo.pubkey;
             tx.zapComment = zapInfo.comment;
+            tx.zapGameId = zapInfo.gameId;
           }
           return tx;
         });

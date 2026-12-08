@@ -8,14 +8,31 @@ import {
   BitcoinConnectLogo,
   EyeIcon,
 } from "./icons/WalletIcons";
-import { WifiIcon } from "./icons/RelayIcons";
 import { updateSetting } from "../settings/nostrSettings";
 import {
   getZapAnimationEnabled,
   setZapAnimationEnabled,
+  getDefaultNostrClient,
+  setDefaultNostrClient,
+  getDevToolsVisible,
+  setDevToolsVisible,
 } from "../settings/appSettings";
 import NotificationBell from "./NotificationBell";
+import { NOSTR_CLIENTS } from "../utils/nostrClients";
 import UserAvatar from "./UserAvatar";
+import {
+  TbAccessPoint,
+  TbArrowLeft,
+  TbBolt,
+  TbCode,
+  TbExternalLink,
+  TbInfoCircle,
+  TbKey,
+  TbLink,
+  TbLogout,
+  TbSparkles,
+  TbUserEdit,
+} from "react-icons/tb";
 import { presenceClass, usePresence } from "../hooks/usePresence";
 import "./NavBar.css";
 import PopNumber from "./motion/PopNumber";
@@ -124,11 +141,15 @@ export function NavBar({
   );
   const [menuOpen, setMenuOpen] = useState(false);
   const [zapAnimationOn, setZapAnimationOn] = useState(getZapAnimationEnabled);
+  const [devToolsOn, setDevToolsOn] = useState(getDevToolsVisible);
+  const [nostrClient, setNostrClient] = useState(getDefaultNostrClient);
 
   // Settings can change from another device (synced via relays); re-read
   // whenever the menu opens.
   useEffect(() => {
-    if (menuOpen) setZapAnimationOn(getZapAnimationEnabled());
+    if (!menuOpen) return;
+    setZapAnimationOn(getZapAnimationEnabled());
+    setNostrClient(getDefaultNostrClient());
   }, [menuOpen]);
   const [walletMenuOpen, setWalletMenuOpen] = useState(false);
   const [hideBalance, setHideBalance] = useState(() => {
@@ -387,82 +408,73 @@ export function NavBar({
             className={`user-menu t-dropdown ${presenceClass(userMenu.state)}`}
             data-origin="top-right"
           >
-            {onShareGame && (
-              <button
-                className="menu-item"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onShareGame();
-                }}
-              >
-                Copy Game Link
-              </button>
-            )}
-            {onBackToLobby && (
-              <button
-                className="menu-item"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onBackToLobby();
-                }}
-              >
-                Back to Lobby
-              </button>
-            )}
-            {onOpenProfileSettings && (
-              <button
-                className="menu-item"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onOpenProfileSettings();
-                }}
-              >
-                Edit Profile
-              </button>
-            )}
-            {onOpenSupportZap && (
-              <button
-                className="menu-item support"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onOpenSupportZap();
-                }}
-              >
-                Zap to support!
-              </button>
-            )}
-            {onOpenAbout && (
-              <button
-                className="menu-item"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onOpenAbout();
-                }}
-              >
-                About
-              </button>
+            {(onShareGame || onBackToLobby) && (
+              <div className="menu-group">
+                {onShareGame && (
+                  <button
+                    className="menu-item icon-row"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onShareGame();
+                    }}
+                  >
+                    <TbLink className="menu-icon" aria-hidden="true" />
+                    Copy Game Link
+                  </button>
+                )}
+                {onBackToLobby && (
+                  <button
+                    className="menu-item icon-row"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onBackToLobby();
+                    }}
+                  >
+                    <TbArrowLeft className="menu-icon" aria-hidden="true" />
+                    All games
+                  </button>
+                )}
+              </div>
             )}
 
-            <div className="menu-section">
-              <div className="menu-section-title">Preferences</div>
-              <label className="menu-toggle">
-                <input
-                  type="checkbox"
-                  checked={zapAnimationOn}
-                  onChange={(e) => {
-                    setZapAnimationOn(e.target.checked);
-                    setZapAnimationEnabled(e.target.checked);
+            <div className="menu-group">
+              {onOpenProfileSettings && (
+                <button
+                  className="menu-item icon-row"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenProfileSettings();
                   }}
-                />
-                <span>Zap animation</span>
-              </label>
-            </div>
-
-            <div className="menu-section">
-              <div className="menu-section-title">Connection</div>
-              <div className="menu-info-row">
-                <span>Method</span>
-                <span>
+                >
+                  <TbUserEdit className="menu-icon" aria-hidden="true" />
+                  Edit Profile
+                </button>
+              )}
+              {onOpenRelayList ? (
+                <button
+                  className="menu-item icon-row"
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenRelayList();
+                  }}
+                  title={relayCountTitle}
+                >
+                  <TbAccessPoint className="menu-icon" aria-hidden="true" />
+                  Relays
+                  <span className="menu-item-value">{relayCountLabel}</span>
+                </button>
+              ) : (
+                <div className="menu-item icon-row static" title={relayCountTitle}>
+                  <TbAccessPoint className="menu-icon" aria-hidden="true" />
+                  Relays
+                  <span className="menu-item-value">{relayCountLabel}</span>
+                </div>
+              )}
+              <div className="menu-item icon-row static">
+                <TbKey className="menu-icon" aria-hidden="true" />
+                Signer
+                <span className="menu-item-value muted">
                   {connectionMethod === "nip07"
                     ? "Extension"
                     : connectionMethod === "private-key"
@@ -472,37 +484,95 @@ export function NavBar({
                         : "—"}
                 </span>
               </div>
-              <div className="menu-info-row">
-                <span className="relay-label">
-                  <WifiIcon className="relay-wifi-icon" />
-                  Relays
-                </span>
-                {onOpenRelayList ? (
-                  <button
-                    className="menu-link"
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onOpenRelayList();
-                    }}
-                    title={relayCountTitle}
-                  >
-                    {relayCountLabel}
-                  </button>
-                ) : (
-                  <span title={relayCountTitle}>{relayCountLabel}</span>
-                )}
-              </div>
             </div>
-            <button
-              className="menu-item danger"
-              onClick={() => {
-                setMenuOpen(false);
-                onDisconnect();
-              }}
-            >
-              Disconnect
-            </button>
+
+            <div className="menu-group">
+              <div className="menu-section-title">Preferences</div>
+              <label className="menu-item icon-row menu-switch">
+                <TbSparkles className="menu-icon" aria-hidden="true" />
+                Zap animation
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={zapAnimationOn}
+                  onChange={(e) => {
+                    setZapAnimationOn(e.target.checked);
+                    setZapAnimationEnabled(e.target.checked);
+                  }}
+                />
+              </label>
+              {import.meta.env.DEV && (
+                <label className="menu-item icon-row menu-switch">
+                  <TbCode className="menu-icon" aria-hidden="true" />
+                  Dev tools
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={devToolsOn}
+                    onChange={(e) => {
+                      setDevToolsOn(e.target.checked);
+                      setDevToolsVisible(e.target.checked);
+                    }}
+                  />
+                </label>
+              )}
+              <label className="menu-select">
+                <span className="menu-select-label">
+                  <TbExternalLink className="menu-icon" aria-hidden="true" />
+                  Open posts in
+                </span>
+                <select
+                  value={nostrClient}
+                  onChange={(e) => {
+                    setNostrClient(e.target.value);
+                    setDefaultNostrClient(e.target.value);
+                  }}
+                >
+                  {NOSTR_CLIENTS.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="menu-group">
+              {onOpenAbout && (
+                <button
+                  className="menu-item icon-row"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenAbout();
+                  }}
+                >
+                  <TbInfoCircle className="menu-icon" aria-hidden="true" />
+                  About
+                </button>
+              )}
+              {onOpenSupportZap && (
+                <button
+                  className="menu-item icon-row support"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenSupportZap();
+                  }}
+                >
+                  <TbBolt className="menu-icon" aria-hidden="true" />
+                  Zap to support!
+                </button>
+              )}
+              <button
+                className="menu-item icon-row danger"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onDisconnect();
+                }}
+              >
+                <TbLogout className="menu-icon" aria-hidden="true" />
+                Disconnect
+              </button>
+            </div>
           </div>
         )}
       </div>
