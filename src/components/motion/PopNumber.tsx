@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 interface PopNumberProps {
   value: number;
@@ -13,7 +13,8 @@ export function PopNumber({ value, className }: PopNumberProps) {
   const previous = useRef(value);
   const [run, setRun] = useState(0);
 
-  useEffect(() => {
+  // Layout effect so the new digits never paint un-animated for a frame.
+  useLayoutEffect(() => {
     if (previous.current === value) return;
     previous.current = value;
     setRun((n) => n + 1);

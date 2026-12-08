@@ -42,19 +42,25 @@ export default function DMPanel({
   const [loadingThread, setLoadingThread] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // On open, start at the requested conversation or the list. (The view is
-  // reset here rather than on close so the closing animation keeps showing
-  // what was on screen.)
-  useEffect(() => {
-    if (!open) return;
-    if (initialPubkey) {
-      setActivePubkey(initialPubkey);
-      setView("thread");
-    } else {
-      setView("list");
-      setActivePubkey(null);
+  // On open (or a new target while open), start at the requested conversation
+  // or the list. This is reset on open rather than on close so the closing
+  // animation keeps showing what was on screen. It's done during render, not
+  // in an effect, so the mark-read and history effects never run against the
+  // conversation from last time.
+  const openTarget = open ? (initialPubkey ?? "") : null;
+  const [lastOpenTarget, setLastOpenTarget] = useState<string | null>(null);
+  if (openTarget !== lastOpenTarget) {
+    setLastOpenTarget(openTarget);
+    if (openTarget !== null) {
+      if (initialPubkey) {
+        setActivePubkey(initialPubkey);
+        setView("thread");
+      } else {
+        setView("list");
+        setActivePubkey(null);
+      }
     }
-  }, [open, initialPubkey]);
+  }
 
   // Clear the draft on close
   useEffect(() => {

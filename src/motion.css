@@ -128,6 +128,8 @@
     transition:
         transform var(--dropdown-open-dur) var(--dropdown-ease),
         opacity var(--dropdown-open-dur) var(--dropdown-ease);
+}
+.t-dropdown:not(.is-open) {
     will-change: transform, opacity;
 }
 .t-dropdown[data-origin="top-right"] {
@@ -161,6 +163,11 @@
     transition:
         transform var(--modal-open-dur) var(--modal-ease),
         opacity var(--modal-open-dur) var(--modal-ease);
+}
+/* will-change only while animating: like a real transform, it makes the
+   dialog the containing block for position: fixed content inside it (such as
+   a modal opened from within a modal). */
+.t-modal:not(.is-open) {
     will-change: transform, opacity;
 }
 /* `none` rather than scale(1): a leftover transform would make the dialog

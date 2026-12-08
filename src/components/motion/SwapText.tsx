@@ -17,7 +17,11 @@ export function SwapText({ text, className }: SwapTextProps) {
   const ref = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
-    if (text === shown) return;
+    if (text === shown) {
+      // The text changed back before the swap finished: show it again.
+      setPhase((p) => (p === "exit" ? "idle" : p));
+      return;
+    }
     setPhase("exit");
     const timer = window.setTimeout(() => {
       setShown(text);
