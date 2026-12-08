@@ -12,7 +12,9 @@ import { WifiIcon } from "./icons/RelayIcons";
 import { updateSetting } from "../settings/nostrSettings";
 import NotificationBell from "./NotificationBell";
 import UserAvatar from "./UserAvatar";
+import { presenceClass, usePresence } from "../hooks/usePresence";
 import "./NavBar.css";
+import PopNumber from "./motion/PopNumber";
 
 const BALANCE_HIDDEN_KEY = "wordswithzaps_balance_hidden";
 
@@ -126,6 +128,10 @@ export function NavBar({
       return false;
     }
   });
+
+  // Keep each menu mounted briefly after closing so it can animate out.
+  const userMenu = usePresence(menuOpen, 150);
+  const walletMenu = usePresence(walletMenuOpen, 150);
 
   const [profileSnapshot, setProfileSnapshot] = useState<Record<
     string,
@@ -275,12 +281,19 @@ export function NavBar({
                 <span
                   className={`wallet-balance-text ${showUsdbPrimary ? "usdb" : ""}`}
                 >
-                  {balanceText}
+                  {!showUsdbPrimary && balanceKnown ? (
+                    <PopNumber value={walletBalance} />
+                  ) : (
+                    balanceText
+                  )}
                 </span>
               )}
             </button>
-            {walletMenuOpen && (
-              <div className="wallet-menu">
+            {walletMenu.mounted && (
+              <div
+                className={`wallet-menu t-dropdown ${presenceClass(walletMenu.state)}`}
+                data-origin="top-right"
+              >
                 <div className="wallet-menu-header">
                   {walletType !== "none" && (
                     <WalletTypeIcon walletType={walletType} />
@@ -358,8 +371,11 @@ export function NavBar({
           </svg>
         </button>
 
-        {menuOpen && (
-          <div className="user-menu">
+        {userMenu.mounted && (
+          <div
+            className={`user-menu t-dropdown ${presenceClass(userMenu.state)}`}
+            data-origin="top-right"
+          >
             {onShareGame && (
               <button
                 className="menu-item"

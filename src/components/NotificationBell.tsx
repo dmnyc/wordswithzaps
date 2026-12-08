@@ -2,7 +2,9 @@ import { useState, useRef, useEffect } from "react";
 import { useNotifications } from "../hooks/useNotifications";
 import { BellIcon, BellFilledIcon } from "./icons/NotificationIcons";
 import NotificationPanel from "./NotificationPanel";
+import { presenceClass, usePresence } from "../hooks/usePresence";
 import "./NotificationBell.css";
+import NotificationBadge from "./motion/NotificationBadge";
 
 interface NotificationBellProps {
   onOpenMessages?: (pubkey?: string) => void;
@@ -14,6 +16,7 @@ export default function NotificationBell({
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const { totalUnread } = useNotifications();
+  const panel = usePresence(open, 150);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -37,14 +40,14 @@ export default function NotificationBell({
         ) : (
           <BellIcon className="notification-bell-icon" />
         )}
-        {totalUnread > 0 && (
-          <span className="notification-badge">
-            {totalUnread > 99 ? "99+" : totalUnread}
-          </span>
-        )}
+        <NotificationBadge
+          count={totalUnread}
+          className="notification-badge-anchor"
+        />
       </button>
-      {open && (
+      {panel.mounted && (
         <NotificationPanel
+          className={`t-dropdown ${presenceClass(panel.state)}`}
           onClose={() => setOpen(false)}
           onOpenMessages={(pubkey) => {
             setOpen(false);

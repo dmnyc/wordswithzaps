@@ -23,6 +23,8 @@ import { rebroadcastGame } from "./nostr/games";
 import { startSubscriptions, stopSubscriptions } from "./nostr/dm";
 import { clearGamestrCache } from "./nostr/gamestr";
 import "./index.css";
+import { usePresence } from "./hooks/usePresence";
+import AppToast from "./components/motion/AppToast";
 
 type Screen = "login" | "lobby" | "game";
 
@@ -63,9 +65,18 @@ function App() {
     myPubkey: string;
   } | null>(null);
   const [toast, setToast] = useState<{
+    id: number;
     message: string;
     tone?: "success" | "error" | "info";
   } | null>(null);
+  // The last toast stays on screen while it animates out.
+  const [lastToast, setLastToast] = useState<typeof toast>(null);
+  const toastIdRef = useRef(0);
+  const toastPresence = usePresence(Boolean(toast), 250);
+  useEffect(() => {
+    if (toast) setLastToast(toast);
+  }, [toast]);
+  const shownToast = toast ?? lastToast;
   const toastTimeoutRef = useRef<number | null>(null);
 
   const {
@@ -171,7 +182,8 @@ function App() {
 
   const showToast = useCallback(
     (message: string, tone: "success" | "error" | "info" = "success") => {
-      setToast({ message, tone });
+      toastIdRef.current += 1;
+      setToast({ id: toastIdRef.current, message, tone });
       if (toastTimeoutRef.current) {
         window.clearTimeout(toastTimeoutRef.current);
       }
@@ -641,12 +653,14 @@ function App() {
         </>
       )}
 
-      {toast && (
-        <div className={`app-toast ${toast.tone || "success"}`}>
-          {toast.message.length > 80
-            ? toast.message.slice(0, 80) + "…"
-            : toast.message}
-        </div>
+      {toastPresence.mounted && shownToast && (
+        <AppToast
+          // A new toast replaces the old one and animates in again.
+          key={shownToast.id}
+          message={shownToast.message}
+          tone={shownToast.tone || "success"}
+          closing={toastPresence.state === "closing"}
+        />
       )}
 
       {showWalletSettings && (

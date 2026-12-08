@@ -50,6 +50,7 @@ import {
   getSparkReceiveAddress,
 } from "../wallet/walletManager";
 import "./WalletSettings.css";
+import Shimmer from "./motion/Shimmer";
 
 interface WalletSettingsProps {
   onClose: () => void;
@@ -656,7 +657,9 @@ function FundsView({
                     </span>
                   </div>
                   {sparkAddressLoading ? (
-                    <p className="wallet-hint">Loading Spark address...</p>
+                    <p className="wallet-hint">
+                      <Shimmer text="Loading Spark address..." />
+                    </p>
                   ) : sparkAddress ? (
                     <>
                       <div className="receive-qr-container">
@@ -1593,8 +1596,8 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
     const isExternalWallet = walletToRemove.id === "bitcoin-connect";
 
     return (
-      <div className="wallet-settings-overlay">
-        <div className="wallet-settings-modal">
+      <div className="wallet-settings-overlay t-overlay-in">
+        <div className="wallet-settings-modal t-overlay-panel-in">
           <h2>Disconnect Wallet</h2>
           <p className="wallet-hint" style={{ marginBottom: "16px" }}>
             Are you sure you want to disconnect{" "}
@@ -1649,8 +1652,8 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   }
 
   return (
-    <div className="wallet-settings-overlay">
-      <div className="wallet-settings-modal">
+    <div className="wallet-settings-overlay t-overlay-in">
+      <div className="wallet-settings-modal t-overlay-panel-in">
         <button
           className="wallet-settings-close"
           onClick={() => {
@@ -2471,7 +2474,9 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
             <h2>Recent Transactions</h2>
             <div className="transactions-list">
               {loadingTransactions && transactions.length === 0 ? (
-                <p className="wallet-empty">Loading...</p>
+                <p className="wallet-empty">
+                  <Shimmer text="Loading..." />
+                </p>
               ) : transactions.length === 0 ? (
                 <p className="wallet-empty">No transactions yet</p>
               ) : (

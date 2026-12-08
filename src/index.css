@@ -95,7 +95,9 @@ h1 {
     position: fixed;
     top: 14px;
     left: 50%;
-    transform: translateX(-50%);
+    /* Centering and slide direction for the t-toast transition. */
+    --toast-x: -50%;
+    --toast-dir: -1;
     background: rgba(104, 211, 145, 0.16);
     color: #68d391;
     padding: 6px 14px;
@@ -112,6 +114,11 @@ h1 {
     color: #ff9b9b;
 }
 
+/* Error toasts shake once they've landed. */
+.app-toast.error.t-shake {
+    animation-delay: 200ms;
+}
+
 .app-toast.info {
     background: rgba(255, 255, 255, 0.12);
     color: #f5f5f5;
@@ -121,7 +128,6 @@ h1 {
     .app-toast {
         top: 64px;
         left: 50%;
-        transform: translateX(-50%);
         width: min(800px, calc(100% - 16px));
         max-width: none;
         text-align: center;
@@ -132,6 +138,7 @@ h1 {
     .app-toast {
         top: auto;
         bottom: 12px;
+        --toast-dir: 1;
         width: auto;
         max-width: calc(100% - 24px);
     }
