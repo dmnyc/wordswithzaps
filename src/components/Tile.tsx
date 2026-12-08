@@ -1,5 +1,10 @@
-import { memo } from "react";
+import { memo, useEffect, useRef } from "react";
 import { LETTER_VALUES } from "../engine/constants";
+import {
+  attachTouchDrag,
+  nativeDragEnabled,
+  type TouchDragOptions,
+} from "../utils/touchDrag";
 import "./Tile.css";
 
 interface TileProps {
@@ -11,6 +16,8 @@ interface TileProps {
   isBonusWord?: boolean;
   onDragStart?: (event: React.DragEvent<HTMLDivElement>) => void;
   onDragEnd?: (event: React.DragEvent<HTMLDivElement>) => void;
+  /** Lets a finger drag the tile on touch screens. */
+  touchDrag?: TouchDragOptions;
 }
 
 export function Tile({
@@ -22,7 +29,19 @@ export function Tile({
   isBonusWord = false,
   onDragStart,
   onDragEnd,
+  touchDrag,
 }: TileProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const touchDragRef = useRef(touchDrag);
+  touchDragRef.current = touchDrag;
+  const canTouchDrag = !!touchDrag;
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !canTouchDrag) return;
+    return attachTouchDrag(el, () => touchDragRef.current ?? null);
+  }, [canTouchDrag]);
+
   // For unplayed blanks in rack: letter="BLANK", isBlank=true -> show empty
   // For played blanks on board: letter="P" (chosen), isBlank=true -> show "P" but 0 points
   const isUnplayedBlank = letter === "BLANK";
@@ -35,8 +54,10 @@ export function Tile({
 
   return (
     <div
+      ref={ref}
       className={`tile ${isDragging ? "dragging" : ""} ${isPlaced ? "placed" : ""} ${isBlank ? "blank" : ""} ${isHighlighted ? "highlighted" : ""} ${isBonusWord ? "bonus-word" : ""}`}
-      draggable={!!onDragStart}
+      draggable={nativeDragEnabled && !!onDragStart}
+      data-touch-drag={canTouchDrag || undefined}
       onDragStart={handleDragStart}
       onDragEnd={onDragEnd}
     >
