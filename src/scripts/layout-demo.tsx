@@ -4,9 +4,13 @@
  * and a toast with fake data, so board scaling and toast placement can be
  * checked at any window size. Nothing touches relays.
  *
+ * With &turn=me, tap a rack tile then a square to place it; Clear flies the
+ * placed tiles back to the rack and Shuffle slides the rack tiles around.
+ *
  *   &toast=0   hide the toast
  *   &turn=me   show the "Play Turn" state instead of waiting
  */
+import { useState } from "react";
 import NavBar from "../components/NavBar";
 import ScoreBoard from "../components/ScoreBoard";
 import Board from "../components/Board";
@@ -14,6 +18,8 @@ import Rack from "../components/Rack";
 import ZoomableBoard from "../components/ZoomableBoard";
 import GameControls from "../components/GameControls";
 import AppToast from "../components/motion/AppToast";
+import type { TilePlacement } from "../types/game";
+import type { RackReturnFlight } from "../utils/rackMotion";
 import "../components/GameView.css";
 
 const ME = "a".repeat(64);
@@ -29,11 +35,60 @@ const BOARD: Record<string, string> = {
   "6,8": "E",
 };
 const noop = () => {};
+const START_RACK = ["U", "I", "E", "BLANK", "S", "O", "I"];
+// Pre-placed so Clear has something to send home: a column down from BASE.
+const START_PLACEMENTS: TilePlacement[] = [
+  { letter: "S", x: 7, y: 8 },
+  { letter: "O", x: 7, y: 9 },
+  { letter: "U", x: 7, y: 10 },
+];
+
+function shuffle<T>(items: T[]): T[] {
+  const a = [...items];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
 
 export default function LayoutDemo() {
   const params = new URLSearchParams(window.location.search);
   const showToast = params.get("toast") !== "0";
   const myTurn = params.get("turn") === "me";
+  const [rack, setRack] = useState(START_RACK);
+  const [placements, setPlacements] = useState<TilePlacement[]>(
+    myTurn ? START_PLACEMENTS : [],
+  );
+  const [selected, setSelected] = useState<number | null>(null);
+  const [shuffleKey, setShuffleKey] = useState(0);
+  const [returnFlight, setReturnFlight] = useState<RackReturnFlight | null>(null);
+
+  // Same derivation as GameView: rack tiles not on the board.
+  const available = [...rack];
+  for (const p of placements) {
+    const i = available.indexOf(p.isBlank ? "BLANK" : p.letter);
+    if (i !== -1) available.splice(i, 1);
+  }
+
+  const placeTile = (x: number, y: number) => {
+    if (selected === null) return;
+    const letter = available[selected];
+    setPlacements((prev) => [...prev, { letter: letter === "BLANK" ? "A" : letter, x, y, isBlank: letter === "BLANK" }]);
+    setSelected(null);
+  };
+
+  const clear = () => {
+    const tiles = placements.flatMap((p) => {
+      const cell = document.querySelector<HTMLElement>(`[data-cell="${p.x},${p.y}"]`);
+      if (!cell) return [];
+      const { left, top, width, height } = cell.getBoundingClientRect();
+      return [{ letter: p.isBlank ? "BLANK" : p.letter, rect: { left, top, width, height } }];
+    });
+    if (tiles.length) setReturnFlight((prev) => ({ key: (prev?.key ?? 0) + 1, tiles }));
+    setPlacements([]);
+    setSelected(null);
+  };
 
   return (
     <div className="app game-mode">
@@ -71,18 +126,20 @@ export default function LayoutDemo() {
         <ZoomableBoard gameId="layout-demo">
           <Board
             board={BOARD}
-            pendingPlacements={[]}
-            selectedTileIndex={null}
-            onPlaceTile={noop}
+            pendingPlacements={placements}
+            selectedTileIndex={selected}
+            onPlaceTile={placeTile}
             onRemoveTile={noop}
             onMoveTile={noop}
             disabled={!myTurn}
           />
         </ZoomableBoard>
         <Rack
-          tiles={["U", "I", "E", "BLANK", "S", "O", "I"]}
-          selectedTile={null}
-          onSelectTile={noop}
+          tiles={available}
+          selectedTile={selected}
+          onSelectTile={setSelected}
+          shuffleKey={shuffleKey}
+          returnFlight={returnFlight}
           onReturnTile={noop}
           onReorder={noop}
           disabled={!myTurn}
@@ -97,8 +154,11 @@ export default function LayoutDemo() {
           onPlay={noop}
           onPass={noop}
           onExchange={noop}
-          onClear={noop}
-          onShuffle={noop}
+          onClear={clear}
+          onShuffle={() => {
+            setShuffleKey((k) => k + 1);
+            setRack(shuffle);
+          }}
         />
       </div>
       {showToast && (

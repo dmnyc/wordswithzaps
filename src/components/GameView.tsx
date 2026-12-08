@@ -33,6 +33,7 @@ import { updateGamestrAfterGame, isGamePublished } from "../nostr/gamestr";
 import ZapNudgeModal from "./ZapNudgeModal";
 import GameThreadModal from "./GameThreadModal";
 import { buildShareLink } from "../utils/shareUrl";
+import type { RackReturnFlight } from "../utils/rackMotion";
 import GameOverModal from "./GameOverModal";
 import AchievementModal from "./AchievementModal";
 import GameRulesModal from "./GameRulesModal";
@@ -106,6 +107,7 @@ export function GameView({
   const [exchangeMode, setExchangeMode] = useState(false);
   const [exchangeSelection, setExchangeSelection] = useState<number[]>([]);
   const [shuffleCount, setShuffleCount] = useState(0);
+  const [returnFlight, setReturnFlight] = useState<RackReturnFlight | null>(null);
   const [pendingBlankPosition, setPendingBlankPosition] = useState<{
     x: number;
     y: number;
@@ -857,6 +859,7 @@ export function GameView({
     },
     [
       gameId,
+      gameAddress,
       gameLink,
       gameThread,
       gameThreadContext,
@@ -881,9 +884,17 @@ export function GameView({
   }, []);
 
   const handleClear = useCallback(() => {
+    // Note where each tile sits on the board so the rack can fly it home.
+    const tiles = pendingPlacements.flatMap((p) => {
+      const cell = document.querySelector<HTMLElement>(`[data-cell="${p.x},${p.y}"]`);
+      if (!cell) return [];
+      const { left, top, width, height } = cell.getBoundingClientRect();
+      return [{ letter: p.isBlank ? "BLANK" : p.letter, rect: { left, top, width, height } }];
+    });
+    if (tiles.length > 0) setReturnFlight((prev) => ({ key: (prev?.key ?? 0) + 1, tiles }));
     setPendingPlacements([]);
     setSelectedTileIndex(null);
-  }, []);
+  }, [pendingPlacements]);
 
   const handleShuffle = useCallback(() => {
     setShuffleCount((c) => c + 1);
@@ -1023,6 +1034,7 @@ export function GameView({
     },
     [
       gameId,
+      gameAddress,
       gameLink,
       onToast,
       opponentPubkey,
@@ -1182,6 +1194,7 @@ export function GameView({
     },
     [
       gameId,
+      gameAddress,
       onToast,
       opponentPubkey,
       pendingAchievement,
@@ -1569,6 +1582,7 @@ export function GameView({
         onReorder={handleRackReorder}
         disabled={!isMyTurn || gameState.meta.status !== "active"}
         shuffleKey={shuffleCount}
+        returnFlight={returnFlight}
         exchangeMode={exchangeMode}
         exchangeSelection={exchangeSelection}
         onToggleExchangeSelect={handleToggleExchangeSelect}

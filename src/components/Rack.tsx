@@ -1,10 +1,11 @@
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import Tile from "./Tile";
 import {
   onTouchDrop,
   rackDropSide,
   type TileDragPayload,
 } from "../utils/touchDrag";
+import { matchRackTiles, type RackReturnFlight } from "../utils/rackMotion";
 import "./Rack.css";
 
 interface RackProps {
@@ -18,6 +19,29 @@ interface RackProps {
   exchangeMode?: boolean;
   exchangeSelection?: number[];
   onToggleExchangeSelect?: (index: number) => void;
+  /** Tiles to fly back from the board (Clear). */
+  returnFlight?: RackReturnFlight | null;
+}
+
+const SHUFFLE_MS = 420;
+const RETURN_MS = 480;
+const EASE = "cubic-bezier(0.3, 0.7, 0.25, 1)";
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+/** Lift the tile's slot above its neighbors while it moves. */
+function raiseWhile(slot: HTMLElement, animation: Animation) {
+  slot.style.zIndex = "5";
+  const done = () => {
+    slot.style.zIndex = "";
+  };
+  animation.onfinish = done;
+  animation.oncancel = done;
 }
 
 export function Rack({
@@ -31,33 +55,97 @@ export function Rack({
   exchangeMode = false,
   exchangeSelection = [],
   onToggleExchangeSelect,
+  returnFlight = null,
 }: RackProps) {
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
-  const [shuffleAnimation, setShuffleAnimation] = useState(false);
-  const [lastShuffleKey, setLastShuffleKey] = useState(0);
   const [lastTileCount, setLastTileCount] = useState(tiles.length);
 
-  // Cancel animation and clear stuck drag state if tile count changes
+  // Clear stuck drag state if tile count changes
   useEffect(() => {
     if (tiles.length !== lastTileCount) {
       setLastTileCount(tiles.length);
-      setShuffleAnimation(false);
       setDraggingIndex(null);
       setDragOverIndex(null);
     }
   }, [tiles.length, lastTileCount]);
 
-  // Trigger animation when shuffleKey changes (but not on initial render)
-  useEffect(() => {
-    if (shuffleKey > 0 && shuffleKey !== lastShuffleKey) {
-      setLastShuffleKey(shuffleKey);
-      setShuffleAnimation(true);
-      // Animation is 0.6s + stagger delay (7 tiles × 60ms = 420ms)
-      const timer = setTimeout(() => setShuffleAnimation(false), 1050);
-      return () => clearTimeout(timer);
-    }
-  }, [shuffleKey, lastShuffleKey]);
+  // Shuffle and Clear: slide each tile from where it was (another slot, or
+  // its square on the board) to its new slot. Slots keep their DOM nodes by
+  // index, so this measures the new layout and plays each tile in from its
+  // old position (FLIP).
+  const prevTilesRef = useRef(tiles);
+  const lastShuffleKeyRef = useRef(shuffleKey);
+  const lastFlightKeyRef = useRef(returnFlight?.key ?? 0);
+  useLayoutEffect(() => {
+    const prev = prevTilesRef.current;
+    prevTilesRef.current = tiles;
+    const shuffled = shuffleKey !== lastShuffleKeyRef.current;
+    lastShuffleKeyRef.current = shuffleKey;
+    const flight =
+      returnFlight && returnFlight.key !== lastFlightKeyRef.current ? returnFlight : null;
+    if (flight) lastFlightKeyRef.current = flight.key;
+    if ((!shuffled && !flight) || prefersReducedMotion()) return;
+
+    const root = rackRef.current;
+    if (!root || typeof Element.prototype.animate !== "function") return;
+    const slots = Array.from(
+      root.querySelectorAll<HTMLElement>(".rack-tiles > .rack-slot"),
+    );
+    const rects = slots.map((slot) => slot.getBoundingClientRect());
+    const sources = matchRackTiles(
+      prev,
+      tiles,
+      flight?.tiles.map((t) => t.letter) ?? [],
+    );
+
+    let moved = 0;
+    let returned = 0;
+    sources.forEach((source, i) => {
+      const slot = slots[i];
+      const tile = slot?.querySelector<HTMLElement>(".tile");
+      if (!slot || !tile) return;
+      const to = rects[i];
+      if (source.kind === "slot" && source.from !== i && rects[source.from]) {
+        const from = rects[source.from];
+        const dx = from.left - to.left;
+        const dy = from.top - to.top;
+        raiseWhile(
+          slot,
+          tile.animate(
+            [
+              { transform: `translate(${dx}px, ${dy}px)` },
+              {
+                transform: `translate(${dx / 2}px, ${dy / 2 - 16}px) scale(1.08)`,
+                offset: 0.45,
+              },
+              { transform: "none" },
+            ],
+            { duration: SHUFFLE_MS, easing: EASE, delay: moved++ * 25, fill: "backwards" },
+          ),
+        );
+      } else if (source.kind === "returned" && flight) {
+        const from = flight.tiles[source.originIndex].rect;
+        const dx = from.left + from.width / 2 - (to.left + to.width / 2);
+        const dy = from.top + from.height / 2 - (to.top + to.height / 2);
+        const scale = to.width > 0 ? from.width / to.width : 1;
+        raiseWhile(
+          slot,
+          tile.animate(
+            [
+              { transform: `translate(${dx}px, ${dy}px) scale(${scale})` },
+              {
+                transform: `translate(${dx * 0.4}px, ${dy * 0.4 - 24}px) scale(${(scale + 1.1) / 2})`,
+                offset: 0.55,
+              },
+              { transform: "none" },
+            ],
+            { duration: RETURN_MS, easing: EASE, delay: returned++ * 55, fill: "backwards" },
+          ),
+        );
+      }
+    });
+  }, [tiles, shuffleKey, returnFlight]);
 
   const handleDragStart = useCallback(
     (index: number) => (event: React.DragEvent<HTMLDivElement>) => {
@@ -70,7 +158,7 @@ export function Rack({
   );
 
   const handleDragEnd = useCallback(
-    (_event: React.DragEvent<HTMLDivElement>) => {
+    () => {
       setDraggingIndex(null);
       setDragOverIndex(null);
     },
@@ -227,13 +315,8 @@ export function Rack({
 
           return (
             <div
-              key={shuffleAnimation ? `${index}-${shuffleKey}` : index}
-              className={`rack-slot ${isSelected ? "selected" : ""} ${isExchangeSelected ? "exchange-selected" : ""} ${dropClass} ${shuffleAnimation ? "shuffling" : ""} ${exchangeMode ? "exchange-mode" : ""}`}
-              style={
-                shuffleAnimation
-                  ? { animationDelay: `${index * 60}ms` }
-                  : undefined
-              }
+              key={index}
+              className={`rack-slot ${isSelected ? "selected" : ""} ${isExchangeSelected ? "exchange-selected" : ""} ${dropClass} ${exchangeMode ? "exchange-mode" : ""}`}
               data-rack-slot={index}
               onClick={() => handleClick(index)}
               onDragOver={(e) => handleSlotDragOver(e, index)}
