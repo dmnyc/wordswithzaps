@@ -10,8 +10,7 @@ import LoginScreen from "./components/LoginScreen";
 import Lobby from "./components/Lobby";
 import GameView from "./components/GameView";
 import NavBar from "./components/NavBar";
-import CreatorZapModal from "./components/CreatorZapModal";
-import AboutModal from "./components/AboutModal";
+import AboutModal, { type AboutTab } from "./components/AboutModal";
 import RelayListModal from "./components/RelayListModal";
 import ZapAnimation from "./components/ZapAnimation";
 import WelcomeModal from "./components/WelcomeModal";
@@ -113,8 +112,9 @@ function App() {
   >(null);
   const [showWalletSettings, setShowWalletSettings] = useState(false);
   const [showProfileSettings, setShowProfileSettings] = useState(false);
-  const [showCreatorZapModal, setShowCreatorZapModal] = useState(false);
+  // About and Support share one dialog; the tab is kept while it animates out.
   const [showAboutModal, setShowAboutModal] = useState(false);
+  const [aboutTab, setAboutTab] = useState<AboutTab>("about");
   const [showRelayListModal, setShowRelayListModal] = useState(false);
   const [showZapAnimation, setShowZapAnimation] = useState(false);
   const [showWelcomeModal, setShowWelcomeModal] = useState(false);
@@ -137,26 +137,27 @@ function App() {
     setShowProfileSettings(false);
   }, []);
 
+  // "Zap to support" opens the dialog on the Support tab. An optional
+  // onReturn (e.g. the Game Over screen) reopens the caller when it closes.
   const handleOpenCreatorZap = useCallback((onReturn?: () => void) => {
     creatorZapReturnRef.current = onReturn || null;
-    setShowCreatorZapModal(true);
-  }, []);
-
-  const handleCloseCreatorZap = useCallback(() => {
-    setShowCreatorZapModal(false);
-    const returnCallback = creatorZapReturnRef.current;
-    creatorZapReturnRef.current = null;
-    if (returnCallback) {
-      returnCallback();
-    }
+    setAboutTab("support");
+    setShowAboutModal(true);
   }, []);
 
   const handleOpenAbout = useCallback(() => {
+    creatorZapReturnRef.current = null;
+    setAboutTab("about");
     setShowAboutModal(true);
   }, []);
 
   const handleCloseAbout = useCallback(() => {
     setShowAboutModal(false);
+    const returnCallback = creatorZapReturnRef.current;
+    creatorZapReturnRef.current = null;
+    if (returnCallback) {
+      returnCallback();
+    }
   }, []);
 
   const handleOpenRelayList = useCallback(() => {
@@ -571,6 +572,7 @@ function App() {
           waitForNostrConnect={waitForNostrConnect}
           cancelNostrConnect={cancelNostrConnect}
           nip46Progress={nip46Progress}
+          onOpenAbout={handleOpenAbout}
         />
       )}
 
@@ -666,19 +668,15 @@ function App() {
         )}
       </Suspense>
 
-      <CreatorZapModal
-        open={showCreatorZapModal}
+      <AboutModal
+        open={showAboutModal}
+        tab={aboutTab}
+        onTabChange={setAboutTab}
         walletConnected={
           walletReady || walletState.connected || bitcoinConnectConnected
         }
-        onClose={handleCloseCreatorZap}
         onSendZap={handleZapCreator}
-      />
-
-      <AboutModal
-        open={showAboutModal}
         onClose={handleCloseAbout}
-        onZapCreator={handleOpenCreatorZap}
       />
 
       <RelayListModal
