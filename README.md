@@ -9,7 +9,7 @@ Words With Zaps is a serverless, censorship-resistant word game where game state
 - **Game state** is stored as encrypted addressable events on Nostr relays (Kind 30078 / NIP-78)
 - **Identity** uses Nostr keys with multiple login options (NIP-07, NIP-46, or local keypair)
 - **Privacy** is ensured via NIP-44 encrypted game state between players
-- **Notifications** can be sent as Lightning zaps (NIP-57) or shared as public notes, public replies, standard DMs (NIP-04), or gift-wrapped DMs (NIP-17)
+- **Notifications** can be sent as Lightning zaps (NIP-57) or posted to each game's public thread
 - **Relay discovery** uses NIP-65 relay lists merged with default relays
 
 ## Features
@@ -18,7 +18,7 @@ Words With Zaps is a serverless, censorship-resistant word game where game state
 - Custom scoring: 42-point Zapathon bonus for using all 7 tiles, 21-point Zap Square bonus at corners and center, 2x bonus for Bitcoin and Nostr themed words
 - End-to-end encrypted game state (NIP-44 with NIP-04 fallback)
 - Lightning zaps as move notifications via Breez SDK (Spark) or Bitcoin Connect
-- Post-move sharing: public note, public reply (kind 1), standard DM (kind 4), or gift-wrapped DM (NIP-17/kind 14)
+- Post-move sharing to a per-game public thread (kind 1 replies)
 - Achievement system: Zapathon (all 7 tiles), Zap Square bonus, Double Word Score, High Score
 - Pass, swap tiles, or forfeit
 - Last-move tile highlighting with animated glow
@@ -128,11 +128,7 @@ src/
 | Kind | NIP | Purpose |
 |------|-----|---------|
 | 0 | NIP-01 | User profiles |
-| 1 | NIP-01 | Public move share notes and replies |
-| 4 | NIP-04 | Standard private move share DMs |
-| 13 | NIP-59 | Seal (gift wrap intermediate layer) |
-| 14 | NIP-17 | Private DM rumor (unsigned, inside seal) |
-| 1059 | NIP-59 | Gift wrap (outer encryption layer) |
+| 1 | NIP-01 | Game thread posts and replies |
 | 9734 | NIP-57 | Zap requests (move notifications) |
 | 10002 | NIP-65 | Relay lists |
 | 30078 | NIP-78 | Game state, player racks, settings |
@@ -141,14 +137,12 @@ src/
 ### NIPs
 
 - **NIP-01**: Events, profiles, subscriptions
-- **NIP-04**: Encrypted direct messages (standard/compatible DMs)
+- **NIP-04**: Fallback encryption for game state
 - **NIP-07**: Browser extension signing
 - **NIP-10**: Reply threading (e tags with root marker)
-- **NIP-17**: Private direct messages (gift-wrapped, secure DMs)
-- **NIP-44**: Encrypted payloads (primary encryption for game state and NIP-17)
+- **NIP-44**: Encrypted payloads (primary encryption for game state)
 - **NIP-46**: Nostr Connect / remote signing
 - **NIP-57**: Lightning zaps
-- **NIP-59**: Gift wrap (seals and wraps for NIP-17)
 - **NIP-65**: Relay list metadata
 - **NIP-78**: Arbitrary custom app data
 - **Gamestr (Kind 30762)**: Decentralized gaming leaderboard scores

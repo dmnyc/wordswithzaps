@@ -56,7 +56,6 @@ interface GameViewProps {
   onOpenRelayList?: () => void;
   onBackToLobby?: () => void;
   onZapSent?: () => void;
-  onMessage?: (pubkey: string) => void;
 }
 
 type WordScorePop = {
@@ -76,7 +75,6 @@ export function GameView({
   onOpenRelayList,
   onBackToLobby,
   onZapSent,
-  onMessage,
 }: GameViewProps) {
   void _onShareGame; // Reserved for share UI
   const {
@@ -802,8 +800,6 @@ export function GameView({
           shareText = `I just played ${word} for ${points} points in #WordsWithZaps.\n\n${turnLine}\n\n${gameLink}`;
         }
 
-        const isPrivateMode =
-          options.shareMode === "private" || options.shareMode === "private-dm";
         const hadExistingThread = Boolean(gameThread);
         sharePromise = publishShareMessage({
           text: shareText,
@@ -819,9 +815,8 @@ export function GameView({
             const cached = getCachedGameThread(gameId);
             if (cached) setGameThread(cached);
           }
-          const toastLabel = isPrivateMode
-            ? "Shared privately!"
-            : options.shareMode === "public-thread"
+          const toastLabel =
+            options.shareMode === "public-thread"
               ? hadExistingThread || (result.thread && result.thread.postCount > 1)
                 ? "Replied in game thread!"
                 : "Started game thread!"
@@ -1500,7 +1495,6 @@ export function GameView({
                 onToast?.(`Zap failed: ${msg}`, "error");
               });
           }}
-          onMessage={onMessage}
           onOpenWalletSettings={onOpenWalletSettings}
         />
 
@@ -1615,8 +1609,7 @@ export function GameView({
           opponentLabel={opponentLabel}
           walletConnected={isWalletConnected}
           zapsDisabled={zapsDisabled}
-          sharePreviewTextPublic={sharePreviewText.public}
-          sharePreviewTextPrivate={sharePreviewText.private}
+          sharePreviewText={sharePreviewText.public}
           gameThread={gameThread}
           loadingThread={loadingGameThread}
           onConfirm={handleConfirmPlay}

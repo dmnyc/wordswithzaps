@@ -1,0 +1,86 @@
+.share-toggle {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    padding: 4px;
+    background: rgba(255, 255, 255, 0.06);
+    border-radius: 10px;
+}
+
+.share-toggle-option {
+    background: transparent;
+    border: none;
+    border-radius: 7px;
+    color: #9a9a9a;
+    padding: 9px 10px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+        background-color 0.15s,
+        color 0.15s;
+}
+
+.share-toggle-option:hover:not(.active) {
+    color: #eaeaea;
+}
+
+.share-toggle-option.active {
+    background: rgba(255, 204, 0, 0.18);
+    color: #ffcc00;
+}
+
+.share-toggle-option:focus-visible {
+    outline: 2px solid rgba(255, 204, 0, 0.5);
+    outline-offset: 1px;
+}
+
+/* Preview text blocks around the link card. */
+.share-preview-text {
+    margin: 0 0 10px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.share-preview-text:last-child {
+    margin-bottom: 0;
+}
+
+/* The game URL is long; show it the way most Nostr clients do, as a card. */
+.share-link-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.25);
+    min-width: 0;
+}
+
+.share-link-card-image {
+    width: 64px;
+    height: 34px;
+    object-fit: cover;
+    border-radius: 6px;
+    flex-shrink: 0;
+}
+
+.share-link-card-text {
+    min-width: 0;
+}
+
+.share-link-card-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: #eaeaea;
+}
+
+.share-link-card-url {
+    font-size: 11px;
+    color: #9a9a9a;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+

@@ -19,9 +19,7 @@ type SettingsListener = () => void;
 export type ShareMethod =
   | "public-thread"
   | "public"
-  | "public-reply"
-  | "private"
-  | "private-dm";
+  | "public-reply";
 const listeners: Set<SettingsListener> = new Set();
 
 function migrateGameplayZapsSetting(): void {
@@ -105,8 +103,7 @@ export function getShareMethodDefault(): ShareMethod {
     if (
       stored === "public-thread" ||
       stored === "public" ||
-      stored === "public-reply" ||
-      stored === "private"
+      stored === "public-reply"
     )
       return stored;
     return DEFAULT_SHARE_METHOD;

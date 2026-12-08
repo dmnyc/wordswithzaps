@@ -17,10 +17,9 @@ import AboutModal from "./components/AboutModal";
 import RelayListModal from "./components/RelayListModal";
 import ZapAnimation from "./components/ZapAnimation";
 import WelcomeModal from "./components/WelcomeModal";
-import DMPanel from "./components/DMPanel";
 import { sendPayment } from "./wallet/walletManager";
 import { rebroadcastGame } from "./nostr/games";
-import { startSubscriptions, stopSubscriptions } from "./nostr/dm";
+import { startSubscriptions, stopSubscriptions } from "./nostr/zapReceipts";
 import { clearGamestrCache } from "./nostr/gamestr";
 import "./index.css";
 import { usePresence } from "./hooks/usePresence";
@@ -117,10 +116,6 @@ function App() {
   const [showRelayListModal, setShowRelayListModal] = useState(false);
   const [showZapAnimation, setShowZapAnimation] = useState(false);
   const [showWelcomeModal, setShowWelcomeModal] = useState(false);
-  const [showDMPanel, setShowDMPanel] = useState(false);
-  const [dmPanelInitialPubkey, setDmPanelInitialPubkey] = useState<
-    string | null
-  >(null);
   const creatorZapReturnRef = useRef<null | (() => void)>(null);
   const walletType = walletState.providerType;
 
@@ -168,16 +163,6 @@ function App() {
 
   const handleCloseRelayList = useCallback(() => {
     setShowRelayListModal(false);
-  }, []);
-
-  const handleOpenMessages = useCallback((pubkey?: string) => {
-    setDmPanelInitialPubkey(pubkey || null);
-    setShowDMPanel(true);
-  }, []);
-
-  const handleCloseDMPanel = useCallback(() => {
-    setShowDMPanel(false);
-    setDmPanelInitialPubkey(null);
   }, []);
 
   const showToast = useCallback(
@@ -516,7 +501,7 @@ function App() {
     };
   }, [pendingEnrichment]);
 
-  // Start/stop notification & DM subscriptions based on connection state
+  // Start/stop zap notification subscriptions based on connection state
   useEffect(() => {
     if (isConnected && user?.pubkey) {
       startSubscriptions(user.pubkey);
@@ -603,7 +588,6 @@ function App() {
             relayCount={relayCount}
             temporaryRelayCount={temporaryRelayCount}
             onOpenRelayList={handleOpenRelayList}
-            onOpenMessages={handleOpenMessages}
           />
           <Lobby
             onGameStart={handleGameStart}
@@ -637,7 +621,6 @@ function App() {
             relayCount={relayCount}
             temporaryRelayCount={temporaryRelayCount}
             onOpenRelayList={handleOpenRelayList}
-            onOpenMessages={handleOpenMessages}
           />
           <GameView
             gameId={gameSession.gameId}
@@ -648,7 +631,6 @@ function App() {
             onOpenRelayList={handleOpenRelayList}
             onBackToLobby={handleBackToLobby}
             onZapSent={() => setShowZapAnimation(true)}
-            onMessage={handleOpenMessages}
           />
         </>
       )}
@@ -707,13 +689,6 @@ function App() {
         open={showWelcomeModal}
         onClose={() => setShowWelcomeModal(false)}
         onOpenWalletSettings={handleOpenWalletSettings}
-      />
-
-      <DMPanel
-        open={showDMPanel}
-        onClose={handleCloseDMPanel}
-        initialPubkey={dmPanelInitialPubkey}
-        onToast={showToast}
       />
 
       {showZapAnimation && (

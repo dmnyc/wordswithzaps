@@ -1,20 +1,21 @@
 /**
  * Notification Store
  *
- * Manages zap and DM notifications with localStorage persistence.
+ * Manages zap notifications with localStorage persistence.
  * Follows the same singleton + listener pattern as walletStore.ts.
  */
 
 const STORAGE_KEY = "wwz_notifications_v1";
-const MAX_PER_TYPE = 150;
+const MAX_NOTIFICATIONS = 150;
+// Storage left behind by the in-app DM feature, which has been removed.
+const LEGACY_DM_KEY_PREFIX = "wwz_dm_";
 
 export interface Notification {
   id: string;
-  type: "zap" | "dm";
+  type: "zap";
   fromPubkey: string;
   content?: string;
   amount?: number;
-  conversationPubkey?: string;
   createdAt: number;
   read: boolean;
 }
@@ -37,17 +38,24 @@ function notifyListeners() {
 }
 
 function capNotifications(notifications: Notification[]): Notification[] {
-  const sorted = [...notifications].sort((a, b) => b.createdAt - a.createdAt);
-  const zaps: Notification[] = [];
-  const dms: Notification[] = [];
-  for (const n of sorted) {
-    if (n.type === "zap") {
-      if (zaps.length < MAX_PER_TYPE) zaps.push(n);
-    } else if (dms.length < MAX_PER_TYPE) {
-      dms.push(n);
+  return notifications
+    .filter((n) => n.type === "zap")
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .slice(0, MAX_NOTIFICATIONS);
+}
+
+/** Drop stored DM conversations and messages from before DMs were removed. */
+function clearLegacyDMStorage(): void {
+  try {
+    const stale: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(LEGACY_DM_KEY_PREFIX)) stale.push(key);
     }
+    stale.forEach((key) => localStorage.removeItem(key));
+  } catch {
+    /* ignore */
   }
-  return [...zaps, ...dms].sort((a, b) => b.createdAt - a.createdAt);
 }
 
 // --- Storage ---
@@ -75,6 +83,7 @@ function save(notifications: Notification[]): void {
 
 // Initialize
 if (typeof window !== "undefined") {
+  clearLegacyDMStorage();
   _notifications = load();
 }
 

@@ -395,15 +395,11 @@ export function Lobby({
               })
           : null;
 
-      const isPrivateMode =
-        options.shareMode === "private" || options.shareMode === "private-dm";
       const hadExistingThread = Boolean(nudgeGameThread);
       const sharePromise =
         options.shareMode !== "none" && opponentPubkey
           ? publishShareMessage({
-              text: isPrivateMode
-                ? options.privateMessage
-                : options.publicMessage,
+              text: options.publicMessage,
               shareMode: options.shareMode as Exclude<ShareMode, "none">,
               recipientPubkey: opponentPubkey,
               replyTo: options.replyTo,
@@ -411,9 +407,8 @@ export function Lobby({
               gameThread: nudgeGameThread,
             })
               .then((result) => {
-                const label = isPrivateMode
-                  ? "Sent privately!"
-                  : options.shareMode === "public-thread"
+                const label =
+                  options.shareMode === "public-thread"
                     ? hadExistingThread ||
                       (result.thread && result.thread.postCount > 1)
                       ? "Replied in game thread!"

@@ -1,9 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { nip19 } from "nostr-tools";
 import {
-  getShareToNostrDefault,
   setShareToNostrDefault,
-  getShareMethodDefault,
   setShareMethodDefault,
   type ShareMethod,
   getSaveShareSettingDefault,
@@ -13,40 +11,8 @@ import type { DecayInfo } from "../utils/gameDecay";
 import { canDeclareAbandoned } from "../utils/gameDecay";
 import type { GameThreadState, ShareMode } from "../nostr/share";
 import Modal from "./Modal";
+import { SharePreviewBody, ShareToggle, savedTurnShareMode } from "./ShareControls";
 import "./NudgeModal.css";
-
-const HEX_64_RE = /^[0-9a-f]{64}$/i;
-
-function validateNoteId(input: string): string | null {
-  if (!input) return null;
-  try {
-    if (input.startsWith("note1")) {
-      const decoded = nip19.decode(input);
-      if (decoded.type !== "note") return "Not a valid note identifier.";
-      return null;
-    }
-    if (input.startsWith("nevent1")) {
-      const decoded = nip19.decode(input);
-      if (decoded.type !== "nevent") return "Not a valid nevent identifier.";
-      return null;
-    }
-    if (HEX_64_RE.test(input)) return null;
-    return "Enter a note1..., nevent1..., or 64-char hex event ID.";
-  } catch {
-    return "Invalid identifier.";
-  }
-}
-
-type ShareOption = { value: ShareMode; label: string };
-
-const SHARE_OPTIONS: ShareOption[] = [
-  { value: "public-thread", label: "Game thread (reply)" },
-  { value: "public", label: "New public post" },
-  { value: "public-reply", label: "Reply to specific note" },
-  { value: "none", label: "Don't share" },
-  { value: "private", label: "Direct message (less reliable)" },
-  // { value: "private-dm", label: "Giftwrap DM (More secure, less compatible)" }, // TODO: re-enable once NIP-17 client compatibility is resolved
-];
 
 const PRESET_AMOUNTS = [21];
 
@@ -96,14 +62,7 @@ export function NudgeModal({
 }: NudgeModalProps) {
   const [selectedAmount, setSelectedAmount] = useState<number | "custom">(21);
   const [customAmount, setCustomAmount] = useState("");
-  const [shareMode, setShareMode] = useState<ShareMode>(() => {
-    if (!getShareToNostrDefault()) return "none";
-    const saved = getShareMethodDefault();
-    return saved === "private-dm" ? "public-thread" : saved;
-  });
-  const [replyTo, setReplyTo] = useState("");
-  const [shareMenuOpen, setShareMenuOpen] = useState(false);
-  const shareMenuRef = useRef<HTMLDivElement | null>(null);
+  const [shareMode, setShareMode] = useState<ShareMode>(savedTurnShareMode);
   const [saveShareSetting, setSaveShareSetting] = useState(() =>
     getSaveShareSettingDefault(),
   );
@@ -111,17 +70,8 @@ export function NudgeModal({
 
   useEffect(() => {
     if (open) {
-      setShareMenuOpen(false);
-      setReplyTo("");
       setSaveShareSetting(getSaveShareSettingDefault());
-      if (!getShareToNostrDefault()) {
-        setShareMode("none");
-      } else {
-        const savedMethod = getShareMethodDefault();
-        setShareMode(
-          savedMethod === "private-dm" ? "public-thread" : savedMethod,
-        );
-      }
+      setShareMode(savedTurnShareMode());
     }
   }, [open]);
 
@@ -164,21 +114,6 @@ export function NudgeModal({
 
   const hasZap = walletConnected && resolvedAmount > 0;
   const hasShare = shareMode !== "none";
-  const shareLabel =
-    SHARE_OPTIONS.find((o) => o.value === shareMode)?.label || "Don't share";
-  const isPublicMode =
-    shareMode === "public-thread" ||
-    shareMode === "public" ||
-    shareMode === "public-reply";
-  const isPrivateMode = shareMode === "private" || shareMode === "private-dm";
-  const previewText = isPrivateMode ? privateMessage : publicPreview;
-
-  const replyToError = useMemo(
-    () => (shareMode === "public-reply" ? validateNoteId(replyTo) : null),
-    [shareMode, replyTo],
-  );
-  const replyInvalid =
-    shareMode === "public-reply" && (!replyTo || replyToError !== null);
 
   const confirmLabel = useMemo(() => {
     if (hasZap && hasShare) return "Zap & Send";
@@ -198,36 +133,8 @@ export function NudgeModal({
     setShareMethodDefault(shareMode as ShareMethod);
   }, [shareMode, saveShareSetting]);
 
-  // Close share menu on outside click / escape
-  useEffect(() => {
-    if (!shareMenuOpen) return;
-    const handleOutside = (event: MouseEvent | TouchEvent) => {
-      if (
-        shareMenuRef.current &&
-        !shareMenuRef.current.contains(event.target as Node)
-      ) {
-        setShareMenuOpen(false);
-      }
-    };
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setShareMenuOpen(false);
-    };
-    document.addEventListener("mousedown", handleOutside);
-    document.addEventListener("touchstart", handleOutside);
-    document.addEventListener("keydown", handleEscape);
-    return () => {
-      document.removeEventListener("mousedown", handleOutside);
-      document.removeEventListener("touchstart", handleOutside);
-      document.removeEventListener("keydown", handleEscape);
-    };
-  }, [shareMenuOpen]);
-
-  useEffect(() => {
-    if (isSubmitting && shareMenuOpen) setShareMenuOpen(false);
-  }, [isSubmitting, shareMenuOpen]);
-
   const handleConfirm = () => {
-    if (isSubmitting || replyInvalid) return;
+    if (isSubmitting) return;
     if (confirmLabel === "Done") {
       onClose();
       return;
@@ -236,7 +143,6 @@ export function NudgeModal({
     onConfirm({
       zapAmount: customAmountInvalid ? 0 : hasZap ? resolvedAmount : 0,
       shareMode,
-      replyTo: shareMode === "public-reply" && replyTo ? replyTo : undefined,
       publicMessage,
       privateMessage,
     });
@@ -327,86 +233,22 @@ export function NudgeModal({
 
         <div className="nudge-share-stack">
           <h3>Share</h3>
-          <div className="nudge-share-dropdown" ref={shareMenuRef}>
-            <button
-              className="nudge-share-trigger"
-              type="button"
-              aria-haspopup="listbox"
-              aria-expanded={shareMenuOpen}
-              onClick={() => setShareMenuOpen((prev) => !prev)}
-              disabled={isSubmitting}
-            >
-              <span>{shareLabel}</span>
-              <span className="nudge-share-caret" aria-hidden="true">
-                ▾
-              </span>
-            </button>
-            {shareMenuOpen && !isSubmitting && (
-              <div className="nudge-share-menu" role="listbox">
-                {SHARE_OPTIONS.map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    role="option"
-                    aria-selected={shareMode === option.value}
-                    className={`nudge-share-option ${shareMode === option.value ? "active" : ""}`}
-                    onClick={() => {
-                      setShareMode(option.value);
-                      setShareMenuOpen(false);
-                    }}
-                    disabled={isSubmitting}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          <ShareToggle value={shareMode} onChange={setShareMode} disabled={isSubmitting} />
         </div>
 
         {shareMode !== "none" && (
           <div className="nudge-preview">
             <div className="nudge-preview-title">
-              {shareMode === "public-thread"
-                ? gameThread
-                  ? "Game thread reply preview"
-                  : "Game thread post preview"
-                : isPublicMode
-                  ? "Public note preview"
-                  : "DM preview"}
+              {gameThread ? "Game thread reply preview" : "Game thread post preview"}
             </div>
-            {shareMode === "public-thread" && (
-              <div className="nudge-thread-status">
-                {gameThread
-                  ? `Replying in this game's thread (${gameThread.postCount} ${gameThread.postCount === 1 ? "post" : "posts"} so far)`
-                  : loadingThread
-                    ? "Checking for existing game thread..."
-                    : "Starts a new game thread — future turns will reply here"}
-              </div>
-            )}
-            <pre className="nudge-preview-content">{previewText}</pre>
-            {shareMode === "public-reply" && (
-              <div className="nudge-reply-to">
-                <label
-                  className="nudge-reply-to-label"
-                  htmlFor="nudge-reply-to-input"
-                >
-                  Reply to note ID
-                </label>
-                <input
-                  id="nudge-reply-to-input"
-                  className={`nudge-reply-to-input${replyTo && replyToError ? " invalid" : ""}`}
-                  type="text"
-                  placeholder="note1..., nevent1..., or hex event ID"
-                  value={replyTo}
-                  onChange={(e) => setReplyTo(e.target.value.trim())}
-                  disabled={isSubmitting}
-                />
-                {replyTo && replyToError && (
-                  <span className="nudge-reply-to-error">{replyToError}</span>
-                )}
-              </div>
-            )}
+            <div className="nudge-thread-status">
+              {gameThread
+                ? `Replying in this game's thread (${gameThread.postCount} ${gameThread.postCount === 1 ? "post" : "posts"} so far)`
+                : loadingThread
+                  ? "Checking for existing game thread..."
+                  : "Starts a new game thread — future turns will reply here"}
+            </div>
+            <SharePreviewBody text={publicPreview} contentClassName="nudge-preview-content" />
           </div>
         )}
 
@@ -437,7 +279,7 @@ export function NudgeModal({
           <button
             className="nudge-btn primary"
             onClick={handleConfirm}
-            disabled={isSubmitting || replyInvalid}
+            disabled={isSubmitting}
           >
             {confirmLabel}
           </button>

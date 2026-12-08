@@ -35,10 +35,9 @@ interface NavBarProps {
   onShareGame?: () => void;
   connectionMethod?: "nip07" | "private-key" | "nip46" | null;
   relayCount?: number;
-  /** Temporary connections (opponents' inboxes, indexers, DM partners). */
+  /** Temporary connections (opponents' inboxes, indexers). */
   temporaryRelayCount?: number;
   onOpenRelayList?: () => void;
-  onOpenMessages?: (pubkey?: string) => void;
   /**
    * On desktop, let the bar collapse into a corner widget so more of the
    * game board is visible (used on the game screen).
@@ -89,7 +88,6 @@ export function NavBar({
   relayCount,
   temporaryRelayCount,
   onOpenRelayList,
-  onOpenMessages,
   collapsible = false,
 }: NavBarProps) {
   const [collapsedPref, setCollapsedPref] = useState(readNavCollapsed);
@@ -108,7 +106,7 @@ export function NavBar({
   const temporaryRelays = temporaryRelayCount ?? 0;
   const relayCountTitle =
     temporaryRelays > 0
-      ? `${relayCount ?? 0} of your relays, plus ${temporaryRelays} temporary connection${temporaryRelays === 1 ? "" : "s"} (opponents' and DM partners' relays, lookups)`
+      ? `${relayCount ?? 0} of your relays, plus ${temporaryRelays} temporary connection${temporaryRelays === 1 ? "" : "s"} (opponents' relays, lookups)`
       : `${relayCount ?? 0} of your relays`;
   const relayCountLabel = (
     <>
@@ -343,7 +341,7 @@ export function NavBar({
           </div>
         )}
 
-        <NotificationBell onOpenMessages={onOpenMessages} />
+        <NotificationBell />
 
         <button
           className="user-button"

@@ -1,23 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useNotifications } from "../hooks/useNotifications";
 import { fetchProfile } from "../nostr/profiles";
-import { getCurrentUser } from "../nostr/client";
-import { fetchDMHistory, syncDMNotifications } from "../nostr/dm";
 import type { NostrProfile } from "../types/nostr";
 import type { Notification } from "../stores/notificationStore";
-import { MessageIcon } from "./icons/NotificationIcons";
 import UserAvatar from "./UserAvatar";
 import "./NotificationPanel.css";
-import SlidingTabs from "./motion/SlidingTabs";
-import Shimmer from "./motion/Shimmer";
 
 const MAX_PREVIEW = 50;
-type TabFilter = "all" | "zaps" | "messages";
 
 interface NotificationPanelProps {
   className?: string;
   onClose: () => void;
-  onOpenMessages?: (pubkey?: string) => void;
 }
 
 function formatTime(timestamp: number): string {
@@ -31,53 +24,19 @@ function formatTime(timestamp: number): string {
 }
 
 function getMessage(notification: Notification): string {
-  if (notification.type === "zap") {
-    const sats = notification.amount;
-    return sats ? `zapped you ${sats.toLocaleString()} sats` : "zapped you";
-  }
-  return "sent you a message";
-}
-
-function getTypeIcon(type: Notification["type"]): string {
-  return type === "zap" ? "\u26A1" : "\uD83D\uDCAC";
+  const sats = notification.amount;
+  return sats ? `zapped you ${sats.toLocaleString()} sats` : "zapped you";
 }
 
 export default function NotificationPanel({
   className,
   onClose,
-  onOpenMessages,
 }: NotificationPanelProps) {
   const { notifications, markAllRead } = useNotifications();
   const [profiles, setProfiles] = useState<Map<string, NostrProfile>>(
     new Map(),
   );
   const inFlight = useRef<Set<string>>(new Set());
-  const [activeTab, setActiveTab] = useState<TabFilter>("all");
-  const [loadingDMs, setLoadingDMs] = useState(false);
-
-  const myPubkey = getCurrentUser()?.pubkey || "";
-
-  // Ensure any cached historical DMs from dmStore are reflected in the top menu
-  useEffect(() => {
-    if (!myPubkey) return;
-    syncDMNotifications(myPubkey);
-  }, [myPubkey]);
-
-  // When opening the DMs tab, backfill historical DMs from relays if not yet fetched
-  useEffect(() => {
-    if (activeTab !== "messages" || !myPubkey) return;
-    let canceled = false;
-    setLoadingDMs(true);
-    fetchDMHistory(myPubkey)
-      .catch(() => {})
-      .finally(() => {
-        if (!canceled) setLoadingDMs(false);
-      });
-    return () => {
-      canceled = true;
-    };
-  }, [activeTab, myPubkey]);
-
   // Auto-mark read after 500ms
   useEffect(() => {
     const timer = setTimeout(markAllRead, 500);
@@ -115,16 +74,7 @@ export default function NotificationPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [notifPubkeysKey]);
 
-  const filtered =
-    activeTab === "all"
-      ? notifications
-      : activeTab === "zaps"
-        ? notifications.filter((n) => n.type === "zap")
-        : notifications.filter((n) => n.type === "dm");
-  const displayed = filtered.slice(0, MAX_PREVIEW);
-
-  const zapCount = notifications.filter((n) => n.type === "zap").length;
-  const dmCount = notifications.filter((n) => n.type === "dm").length;
+  const displayed = notifications.slice(0, MAX_PREVIEW);
 
   return (
     <div
@@ -133,28 +83,11 @@ export default function NotificationPanel({
     >
       <div className="notification-panel-header">
         <span className="notification-panel-title">Notifications</span>
-        <SlidingTabs<TabFilter>
-          className="notification-tabs"
-          tabClassName="notification-tab"
-          active={activeTab}
-          onChange={setActiveTab}
-          tabs={[
-            { id: "all", label: "All" },
-            { id: "zaps", label: `Zaps${zapCount > 0 ? ` (${zapCount})` : ""}` },
-            { id: "messages", label: `DMs${dmCount > 0 ? ` (${dmCount})` : ""}` },
-          ]}
-        />
       </div>
 
       {displayed.length === 0 ? (
         <div className="notification-panel-empty">
-          {activeTab === "zaps"
-            ? "No zaps yet"
-            : activeTab === "messages"
-              ? loadingDMs
-                ? <Shimmer text="Loading messages..." />
-                : "No messages yet"
-              : "No notifications yet"}
+          No zaps yet
         </div>
       ) : (
         <div className="notification-panel-list">
@@ -170,12 +103,7 @@ export default function NotificationPanel({
               <button
                 key={n.id}
                 className={`notification-item ${n.read ? "" : "unread"}`}
-                onClick={() => {
-                  if (n.type === "dm" && n.conversationPubkey) {
-                    onOpenMessages?.(n.conversationPubkey);
-                  }
-                  onClose();
-                }}
+                onClick={onClose}
               >
                 <div className="notification-item-avatar">
                   <UserAvatar
@@ -183,7 +111,7 @@ export default function NotificationPanel({
                     className="notification-avatar-img"
                   />
                   <span className="notification-type-badge">
-                    {getTypeIcon(n.type)}
+                    {"\u26A1"}
                   </span>
                 </div>
                 <div className="notification-item-body">
@@ -198,7 +126,7 @@ export default function NotificationPanel({
                   <div className="notification-item-message">
                     {getMessage(n)}
                   </div>
-                  {n.type === "zap" && n.amount && (
+                  {n.amount && (
                     <div className="notification-item-zap-amount">
                       {n.amount.toLocaleString()} sats
                     </div>
@@ -218,17 +146,6 @@ export default function NotificationPanel({
         </div>
       )}
 
-      {onOpenMessages && (
-        <div className="notification-panel-footer">
-          <button
-            className="notification-panel-open-messages"
-            onClick={() => onOpenMessages()}
-          >
-            <MessageIcon className="notification-footer-icon" />
-            Open Messages
-          </button>
-        </div>
-      )}
     </div>
   );
 }

@@ -1,42 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  getShareToNostrDefault,
   setShareToNostrDefault,
-  getShareMethodDefault,
   setShareMethodDefault,
   getSaveShareSettingDefault,
   setSaveShareSettingDefault,
   getZapNudgeDefaultAmount,
   setZapNudgeDefaultAmount,
 } from "../settings/appSettings";
-import { nip19 } from "nostr-tools";
 import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
 import type { GameThreadState, ShareMode } from "../nostr/share";
+import { SharePreviewBody, ShareToggle, savedTurnShareMode } from "./ShareControls";
 import "./ZapNudgeModal.css";
-
-const HEX_64_RE = /^[0-9a-f]{64}$/i;
-
-function validateNoteId(input: string): string | null {
-  if (!input) return null;
-  try {
-    if (input.startsWith("note1")) {
-      const decoded = nip19.decode(input);
-      if (decoded.type !== "note") return "Not a valid note identifier.";
-      return null;
-    }
-    if (input.startsWith("nevent1")) {
-      const decoded = nip19.decode(input);
-      if (decoded.type !== "nevent") return "Not a valid nevent identifier.";
-      return null;
-    }
-    if (HEX_64_RE.test(input)) return null;
-    return "Enter a note1..., nevent1..., or 64-char hex event ID.";
-  } catch {
-    return "Invalid identifier.";
-  }
-}
-
-type ShareOption = { value: ShareMode; label: string };
 
 interface ZapNudgeModalProps {
   open: boolean;
@@ -47,8 +21,8 @@ interface ZapNudgeModalProps {
   opponentLabel: string;
   walletConnected: boolean;
   zapsDisabled: boolean;
-  sharePreviewTextPublic: string;
-  sharePreviewTextPrivate: string;
+  /** Text of the public game thread post. */
+  sharePreviewText: string;
   gameThread?: GameThreadState | null;
   loadingThread?: boolean;
   onConfirm: (options: {
@@ -61,15 +35,6 @@ interface ZapNudgeModalProps {
 }
 
 const PRESET_AMOUNTS = [21, 50, 100, 500];
-const SHARE_OPTIONS: ShareOption[] = [
-  { value: "public-thread", label: "Game thread (reply)" },
-  { value: "public", label: "New public post" },
-  { value: "public-reply", label: "Reply to specific note" },
-  { value: "none", label: "Don't share" },
-  { value: "private", label: "Direct message (less reliable)" },
-  // { value: "private-dm", label: "Giftwrap DM (More secure, less compatible)" }, // TODO: re-enable once NIP-17 client compatibility is resolved
-];
-
 export function ZapNudgeModal({
   open,
   word,
@@ -79,8 +44,7 @@ export function ZapNudgeModal({
   opponentLabel,
   walletConnected,
   zapsDisabled,
-  sharePreviewTextPublic,
-  sharePreviewTextPrivate,
+  sharePreviewText,
   gameThread,
   loadingThread,
   onConfirm,
@@ -95,14 +59,7 @@ export function ZapNudgeModal({
     const saved = getZapNudgeDefaultAmount();
     return saved > 0 && !PRESET_AMOUNTS.includes(saved) ? String(saved) : "";
   });
-  const [shareMode, setShareMode] = useState<ShareMode>(() => {
-    if (!getShareToNostrDefault()) return "none";
-    const saved = getShareMethodDefault();
-    return saved === "private-dm" ? "public-thread" : saved;
-  });
-  const [replyTo, setReplyTo] = useState("");
-  const [shareMenuOpen, setShareMenuOpen] = useState(false);
-  const shareMenuRef = useRef<HTMLDivElement | null>(null);
+  const [shareMode, setShareMode] = useState<ShareMode>(savedTurnShareMode);
   const [saveShareSetting, setSaveShareSetting] = useState(() =>
     getSaveShareSettingDefault(),
   );
@@ -111,9 +68,7 @@ export function ZapNudgeModal({
 
   useEffect(() => {
     if (open) {
-      setShareMenuOpen(false);
       setIsSubmitting(false);
-      setReplyTo("");
       const saved = getZapNudgeDefaultAmount();
       setSelectedAmount(
         saved > 0 && !PRESET_AMOUNTS.includes(saved) ? "custom" : saved,
@@ -122,14 +77,7 @@ export function ZapNudgeModal({
         saved > 0 && !PRESET_AMOUNTS.includes(saved) ? String(saved) : "",
       );
       setSaveShareSetting(getSaveShareSettingDefault());
-      if (!getShareToNostrDefault()) {
-        setShareMode("none");
-      } else {
-        const savedMethod = getShareMethodDefault();
-        setShareMode(
-          savedMethod === "private-dm" ? "public-thread" : savedMethod,
-        );
-      }
+      setShareMode(savedTurnShareMode());
     }
   }, [open]);
 
@@ -148,29 +96,12 @@ export function ZapNudgeModal({
     selectedAmount === "custom" && customAmountValue <= 0;
   const hasZap = resolvedZapAmount > 0;
   const hasShare = shareMode !== "none";
-  const shareLabel =
-    SHARE_OPTIONS.find((option) => option.value === shareMode)?.label ||
-    "Don't share";
   const confirmLabel = useMemo(() => {
     if (hasZap && hasShare) return "Share & Zap";
     if (hasZap && !hasShare) return "Zap";
     if (!hasZap && hasShare) return "Share";
     return "Done";
   }, [hasShare, hasZap]);
-  const sharePreviewText =
-    shareMode === "private" || shareMode === "private-dm"
-      ? sharePreviewTextPrivate
-      : sharePreviewTextPublic;
-  const isPublicMode =
-    shareMode === "public-thread" ||
-    shareMode === "public" ||
-    shareMode === "public-reply";
-  const replyToError = useMemo(
-    () => (shareMode === "public-reply" ? validateNoteId(replyTo) : null),
-    [shareMode, replyTo],
-  );
-  const replyInvalid =
-    shareMode === "public-reply" && (!replyTo || replyToError !== null);
 
   useEffect(() => {
     if (!saveShareSetting) return;
@@ -196,38 +127,6 @@ export function ZapNudgeModal({
       isMountedRef.current = false;
     };
   }, []);
-
-  useEffect(() => {
-    if (!shareMenuOpen) return;
-
-    const handleOutside = (event: MouseEvent | TouchEvent) => {
-      if (!shareMenuRef.current) return;
-      if (!shareMenuRef.current.contains(event.target as Node)) {
-        setShareMenuOpen(false);
-      }
-    };
-
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setShareMenuOpen(false);
-      }
-    };
-
-    document.addEventListener("mousedown", handleOutside);
-    document.addEventListener("touchstart", handleOutside);
-    document.addEventListener("keydown", handleEscape);
-    return () => {
-      document.removeEventListener("mousedown", handleOutside);
-      document.removeEventListener("touchstart", handleOutside);
-      document.removeEventListener("keydown", handleEscape);
-    };
-  }, [shareMenuOpen]);
-
-  useEffect(() => {
-    if (isSubmitting && shareMenuOpen) {
-      setShareMenuOpen(false);
-    }
-  }, [isSubmitting, shareMenuOpen]);
 
   if (!open) return null;
 
@@ -335,82 +234,21 @@ export function ZapNudgeModal({
 
         <div className="zap-share-stack">
           <h3>Share</h3>
-          <div className="zap-share-dropdown" ref={shareMenuRef}>
-            <button
-              className="zap-share-trigger"
-              type="button"
-              aria-haspopup="listbox"
-              aria-expanded={shareMenuOpen}
-              onClick={() => setShareMenuOpen((prev) => !prev)}
-              disabled={isSubmitting}
-            >
-              <span>{shareLabel}</span>
-              <span className="zap-share-caret" aria-hidden="true">
-                ▾
-              </span>
-            </button>
-            {shareMenuOpen && !isSubmitting && (
-              <div className="zap-share-menu" role="listbox">
-                {SHARE_OPTIONS.map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    role="option"
-                    aria-selected={shareMode === option.value}
-                    className={`zap-share-option ${shareMode === option.value ? "active" : ""}`}
-                    onClick={() => {
-                      setShareMode(option.value);
-                      setShareMenuOpen(false);
-                    }}
-                    disabled={isSubmitting}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          <ShareToggle value={shareMode} onChange={setShareMode} disabled={isSubmitting} />
         </div>
         {shareMode !== "none" && (
           <div className="zap-preview">
             <div className="zap-preview-title">
-              {shareMode === "public-thread"
-                ? gameThread
-                  ? "Game thread reply preview"
-                  : "Game thread post preview"
-                : isPublicMode
-                  ? "Public note preview"
-                  : "DM preview"}
+              {gameThread ? "Game thread reply preview" : "Game thread post preview"}
             </div>
-            {shareMode === "public-thread" && (
-              <div className="zap-thread-status">
-                {gameThread
-                  ? `Replying in this game's thread (${gameThread.postCount} ${gameThread.postCount === 1 ? "post" : "posts"} so far)`
-                  : loadingThread
-                    ? "Checking for existing game thread..."
-                    : "Starts a new game thread — future turns will reply here"}
-              </div>
-            )}
-            <pre className="zap-preview-content">{sharePreviewText}</pre>
-            {shareMode === "public-reply" && (
-              <div className="zap-reply-to">
-                <label className="zap-reply-to-label" htmlFor="reply-to-input">
-                  Reply to note ID
-                </label>
-                <input
-                  id="reply-to-input"
-                  className={`zap-reply-to-input${replyTo && replyToError ? " invalid" : ""}`}
-                  type="text"
-                  placeholder="note1..., nevent1..., or hex event ID"
-                  value={replyTo}
-                  onChange={(e) => setReplyTo(e.target.value.trim())}
-                  disabled={isSubmitting}
-                />
-                {replyTo && replyToError && (
-                  <span className="zap-reply-to-error">{replyToError}</span>
-                )}
-              </div>
-            )}
+            <div className="zap-thread-status">
+              {gameThread
+                ? `Replying in this game's thread (${gameThread.postCount} ${gameThread.postCount === 1 ? "post" : "posts"} so far)`
+                : loadingThread
+                  ? "Checking for existing game thread..."
+                  : "Starts a new game thread — future turns will reply here"}
+            </div>
+            <SharePreviewBody text={sharePreviewText} contentClassName="zap-preview-content" />
           </div>
         )}
 
@@ -440,18 +278,14 @@ export function ZapNudgeModal({
           </label>
           <button
             className="zap-btn primary"
-            disabled={isSubmitting || replyInvalid}
+            disabled={isSubmitting}
             onClick={() => {
-              if (isSubmitting || replyInvalid) return;
+              if (isSubmitting) return;
               setIsSubmitting(true);
               Promise.resolve(
                 onConfirm({
                   zapAmount: customAmountInvalid ? 0 : resolvedZapAmount,
                   shareMode,
-                  replyTo:
-                    shareMode === "public-reply" && replyTo
-                      ? replyTo
-                      : undefined,
                 }),
               )
                 .catch(() => {

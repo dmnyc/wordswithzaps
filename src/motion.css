@@ -291,13 +291,6 @@
     /* Tabs sliding */
     --tabs-dur: 250ms;
     --tabs-ease: cubic-bezier(0.22, 1, 0.36, 1);
-    /* Page slide */
-    --page-slide-dur: 250ms;
-    --page-fade-dur: 250ms;
-    --page-slide-distance: 8px;
-    --page-blur: 3px;
-    --page-slide-ease: cubic-bezier(0.22, 1, 0.36, 1);
-    --page-fade-ease: cubic-bezier(0.22, 1, 0.36, 1);
     /* Shimmer text (dark theme) */
     --shimmer-dur: 2000ms;
     --shimmer-highlight: rgba(255, 255, 255, 0.95);
@@ -361,31 +354,6 @@
         width var(--tabs-dur) var(--tabs-ease);
     will-change: transform, width;
     pointer-events: none;
-}
-
-/* Page slide, enter-only: the incoming view fades and slides in from the
-   side it's coming from (forward = from the right, back = from the left). */
-@keyframes t-page-enter {
-    from {
-        opacity: 0;
-        transform: translateX(var(--t-page-from-x, 0px));
-        filter: blur(var(--page-blur));
-    }
-    to {
-        opacity: 1;
-        transform: translateX(0);
-        filter: blur(0);
-    }
-}
-.t-page-enter {
-    animation:
-        t-page-enter var(--page-slide-dur) var(--page-slide-ease) backwards;
-}
-.t-page-enter[data-dir="forward"] {
-    --t-page-from-x: var(--page-slide-distance);
-}
-.t-page-enter[data-dir="back"] {
-    --t-page-from-x: calc(var(--page-slide-distance) * -1);
 }
 
 /* Shimmer text: ::before repeats the text and sweeps a highlight across it. */
@@ -458,7 +426,6 @@
         animation: none !important;
         transition: none !important;
     }
-    .t-page-enter,
     .t-shimmer::before,
     .t-overlay-in,
     .t-overlay-panel-in {
