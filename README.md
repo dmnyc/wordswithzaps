@@ -1,191 +1,149 @@
 # Words With Zaps
 
-A peer-to-peer word game built on the Nostr protocol with Bitcoin Lightning zaps.
+A two-player crossword game on Nostr, with Bitcoin Lightning zaps.
 
-## Overview
+**Play at [wordswithzaps.top](https://wordswithzaps.top)**
 
-Words With Zaps is a serverless, censorship-resistant word game where game state lives entirely on Nostr relays. No central server, no accounts, no sign-ups. Just you, your opponent, and the open protocol.
+Words With Zaps has no game server and no accounts. Games live on Nostr relays as encrypted events, you sign in with your Nostr key, and you can zap your opponent after each move.
 
-- **Game state** is stored as encrypted addressable events on Nostr relays (Kind 30078 / NIP-78)
-- **Identity** uses Nostr keys with multiple login options (NIP-07, NIP-46, or local keypair)
-- **Privacy** is ensured via NIP-44 encrypted game state between players
-- **Notifications** can be sent as Lightning zaps (NIP-57) or posted to each game's public thread
-- **Relay discovery** uses NIP-65 relay lists merged with default relays
+## How to play
+
+1. Sign in with a Nostr signer, or create new keys in the app.
+2. Start a new game and pick an opponent by name or npub.
+3. Take turns placing tiles. Tap a tile and then a square, or drag it there.
+4. After each move you can zap your opponent, post to the game's public thread, or both.
+
+Each game is checked on your device and published to relays, and both players stay in sync from there.
+
+### Rules
+
+Words With Zaps has its own board and scoring. It isn't a Scrabble clone.
+
+- **Board:** 15×15 with Double Letter (DL), Quadruple Letter (QL), and Double Word (DW) squares. There are no triple squares.
+- **Zap squares:** the four corners and the center are worth **+21** for each word that uses a newly placed tile on one. The first word must cover the center.
+- **Zapathon:** use all 7 tiles in one move for **+42**.
+- **Bonus words:** Bitcoin and Nostr words (BITCOIN, HODL, LIGHTNING, NOSTR, ZAP, and more) score **double**.
+- **Each turn:** play a word, swap tiles, pass, or resign.
+
+The full rules are in the app: tap the rules button next to the score during a game.
 
 ## Features
 
-- Full crossword-style mechanics on a 15x15 board with letter values, multipliers, and bonus squares
-- Custom scoring: 42-point Zapathon bonus for using all 7 tiles, 21-point Zap Square bonus at corners and center, 2x bonus for Bitcoin and Nostr themed words
-- End-to-end encrypted game state (NIP-44 with NIP-04 fallback)
-- Lightning zaps as move notifications via Breez SDK (Spark) or Bitcoin Connect
-- Post-move sharing to a per-game public thread (kind 1 replies)
-- Achievement system: Zapathon (all 7 tiles), Zap Square bonus, Double Word Score, High Score
-- Pass, swap tiles, or forfeit
-- Last-move tile highlighting with animated glow
-- Relay confirmation with retry logic for reliable event publishing
-- Toast notifications for relay sync events (move synced, turn passed, game deleted)
-- Gamestr leaderboard integration (Kind 30762): opt-in publishing of game scores to the decentralized [gamestr](https://gamestr.io) leaderboard
-- Mobile-responsive UI
+- **Encrypted games:** game state is encrypted between the two players with NIP-44, and your rack is encrypted to yourself.
+- **Zaps:** zap your opponent after a move or nudge them when it's their turn, with an optional message. Incoming zaps show up in the Zaps panel.
+- **Game threads:** each game can have a public thread, and moves can be shared as replies.
+- **Lobby:** see your active and finished games. Games idle for weeks fade, and after 14 days you can declare a game abandoned.
+- **Achievements:** Zapathon, Zap Square, Double Word, and High Score.
+- **Player profiles:** open any player's profile from the game and zap them from there.
+- **Leaderboard:** you can opt in to publish final scores to the [Gamestr](https://gamestr.io) leaderboard.
+- **Mobile:** pinch or double-tap to zoom the board, and drag tiles with your finger.
+- **Settings sync:** preferences are stored on Nostr, so they follow you between devices.
 
-## Login Methods
+## Sign-in
 
-- **Browser Extension (NIP-07)**: Alby, nos2x, or any NIP-07 signer
-- **Remote Signer (NIP-46)**: Paste a bunker URI (Amber, nsecBunker, etc.)
-- **Local Keypair**: Generate a new keypair directly in the app with nsec backup
+- **Browser extension (NIP-07):** Alby, nos2x, or any NIP-07 signer.
+- **Remote signer (NIP-46):** scan a `nostrconnect://` QR code or paste a bunker URL from Amber, Primal, or another remote signer.
+- **Private key:** paste an `nsec`, or an `ncryptsec` (NIP-49) with its password.
+- **New keys:** create a keypair in the app. You'll be shown your keys to back up before you play.
 
-## Wallet Support
+## Wallets
 
-Lightning wallets are optional and used to zap your opponent after each move:
+A wallet is optional. You need one to send zaps.
 
-- **Breez SDK (Spark)**: Self-custodial Lightning wallet via WebAssembly. Full-featured: balance, send, receive, transaction history, lightning address, and encrypted Nostr backup/restore. Wallet mnemonic is stored locally using NIP-44 encrypt-to-self — only the user's nsec can decrypt it.
-- **Bitcoin Connect**: Connect an external wallet. Shows balance in the header and wallet settings. Used for zap payments only.
+- **Spark wallet:** a self-custodial Lightning wallet that runs in the browser through the [Breez SDK](https://breez.technology). It can send, receive, show history, and hold a USDB stable balance. You can claim an `@breez.tips` Lightning address. Its recovery phrase is backed up to Nostr, encrypted to your own key with NIP-44.
+- **NWC wallet:** connect any Nostr Wallet Connect (NIP-47) wallet with a connection string. The connection string can be backed up to Nostr the same way.
+- **Bitcoin Connect:** connect an external wallet through [Bitcoin Connect](https://bitcoin-connect.com).
 
-## Quick Start
+## Development
+
+Requires Node.js 18 or newer.
 
 ```bash
 npm install
-npm run dev
+npm run dev        # start the dev server
+npm run build      # typecheck and build
+npm run test:run   # run the tests once (npm test watches)
+npm run lint
 ```
 
-### Build
+### Dev playgrounds
 
-```bash
-npm run build
-```
+The dev server has pages that render real components with fake data. They're left out of production builds.
 
-### Test
+- `/?demo=motion`: animations, toasts, and the zap animation.
+- `/?demo=notifications`: the Zaps panel with sample zaps. Add `&open=1` to open it on load.
+- `/?demo=drag`: the board and rack with sample tiles, for trying mouse and touch drags.
 
-```bash
-npm run test
-```
+### Dictionary
 
-## Requirements
+The app uses `public/dictionaries/wwzwords1.txt`, a word list with game-specific additions like NOSTR, PUBKEY, and ZAP.
 
-- Node.js 18+
-- A Nostr signer (browser extension, remote signer, or generate a local key)
-- Optional: Lightning wallet for zap notifications
+To use a different list, set `VITE_DICTIONARY_URL` or add one of these files to `public/dictionaries/`: `sowpods.txt`, `csw21.txt`, `nwl2023.txt`, `twl06.txt`. If none can be loaded, the app falls back to a small built-in list meant for testing.
 
-## Dictionary
-
-The app ships with `wwzwords1.txt`, a custom word list that includes standard dictionary words plus game-specific additions (e.g. NOSTR, PUBKEY, YOLO).
-
-For alternative dictionaries, place a word list in `public/dictionaries/`. The app tries these in order:
-`wwzwords1.txt`, `sowpods.txt`, `csw21.txt`, `nwl2023.txt`, `twl06.txt`.
-
-You can also set `VITE_DICTIONARY_URL` to load a custom file.
-A minimal fallback dictionary is included for testing when none are found.
-
-## Configuration
-
-Create `.env.local` for optional settings:
-
-```
-VITE_BREEZ_SPARK_API_KEY=your_api_key_here
-```
-
-## Architecture
+## Project layout
 
 ```
 src/
-├── engine/        # Core game logic (pure, no dependencies)
-│   ├── constants  # Board layout, tile values, multipliers
-│   ├── Dictionary # Trie-based word validation
-│   ├── Board      # Placement validation, scoring
-│   └── GameEngine # Game state machine
-├── nostr/         # Nostr transport layer
-│   ├── client     # NDK connection, signing, relay management
-│   ├── encryption # NIP-44 / NIP-04 encryption
-│   ├── NostrSync  # Game state publish/subscribe via Kind 30078
-│   ├── gamestr    # Gamestr leaderboard publish via Kind 30762
-│   └── profiles   # Profile fetching and caching
-├── wallet/        # Lightning wallet integration
-│   ├── walletManager  # Zap flow (LNURL, NIP-57)
-│   ├── spark/         # Breez SDK (Spark) self-custodial wallet
-│   └── bitcoinConnect # External wallet via Bitcoin Connect
-├── components/    # React UI
-└── hooks/         # useNostr, useWallet, useGame
+├── engine/      Game rules: board, scoring, dictionary, game state (no UI or Nostr)
+├── nostr/       Relays, signing, encryption, game sync, profiles, threads, zap receipts
+├── wallet/      Spark, NWC, and Bitcoin Connect wallets, and the zap flow (NIP-57)
+├── components/  React UI
+├── hooks/       useNostr, useGame, useWallet, useNotifications, …
+├── settings/    Local and Nostr-synced preferences
+├── stores/      Small shared stores (notifications)
+├── utils/       Achievements, stats, game decay, URL safety
+└── scripts/     Dev playgrounds and repair tools
+tests/           Vitest tests
 ```
 
-## Tech Stack
+Built with React 18, TypeScript, Vite, [NDK](https://github.com/nostr-dev-kit/ndk), and nostr-tools. Styling is plain CSS.
 
-- **Frontend**: React 18 + TypeScript + Vite
-- **Nostr**: @nostr-dev-kit/ndk + nostr-tools
-- **Testing**: Vitest
-- **Styling**: CSS (no framework)
+## Nostr
 
-## How It Works
+### Event kinds
 
-1. **Create Game**: Player A generates a game and publishes encrypted state to relays
-2. **Share Link**: Player A shares the game link with Player B
-3. **Play**: Each move is validated locally, then published as encrypted state
-4. **Share & Zap**: After a move, optionally share a note and zap your opponent
-5. **Sync**: Both clients subscribe to the game's d-tag for updates
-
-## Nostr Protocol Usage
-
-### Events
-
-| Kind | NIP | Purpose |
-|------|-----|---------|
-| 0 | NIP-01 | User profiles |
-| 1 | NIP-01 | Game thread posts and replies |
-| 9734 | NIP-57 | Zap requests (move notifications) |
+| Kind | NIP | Used for |
+|------|-----|----------|
+| 0 | NIP-01 | Profiles |
+| 1 | NIP-01, NIP-10 | Game threads and move shares |
+| 5 | NIP-09 | Deleting games and backups |
+| 9734 / 9735 | NIP-57 | Zap requests and receipts |
 | 10002 | NIP-65 | Relay lists |
-| 30078 | NIP-78 | Game state, player racks, settings |
-| 30762 | Gamestr | Gamestr leaderboard scores |
+| 13194, 23194, 23195 | NIP-47 | Nostr Wallet Connect |
+| 27235 | NIP-98 | Authenticated image uploads (profile pictures) |
+| 30078 | NIP-78 | Game state, racks, settings, and wallet backups |
+| 30762 | Gamestr | Leaderboard scores |
 
-### NIPs
+Game state uses NIP-44 encryption, so your signer needs to support NIP-44.
 
-- **NIP-01**: Events, profiles, subscriptions
-- **NIP-04**: Fallback encryption for game state
-- **NIP-07**: Browser extension signing
-- **NIP-10**: Reply threading (e tags with root marker)
-- **NIP-44**: Encrypted payloads (primary encryption for game state)
-- **NIP-46**: Nostr Connect / remote signing
-- **NIP-57**: Lightning zaps
-- **NIP-65**: Relay list metadata
-- **NIP-78**: Arbitrary custom app data
-- **Gamestr (Kind 30762)**: Decentralized gaming leaderboard scores
+### Relays
 
-### Default Relays
+The app reads and writes through your NIP-65 relay list along with these defaults:
 
-- wss://relay.damus.io
-- wss://relay.primal.net
-- wss://nos.lol
-- wss://relay.snort.social
-- wss://purplepag.es
-- wss://relay.nostr.net
+- `wss://relay.damus.io`
+- `wss://relay.primal.net`
+- `wss://nos.lol`
+- `wss://relay.snort.social`
+- `wss://relay.nostr.net`
 
-## Known Limitations
+Profiles and relay lists are also looked up on indexer relays (purplepag.es, indexer.coracle.social, profiles.nostr1.com, user.kindpag.es). New accounts are offered a starter relay list spread across several open relays.
 
-- Tile bag is stored in game state (allows peeking via raw event JSON)
-- No spectator mode
-- No game history or replay
-- Two players only
+## Known limitations
+
+- Two players per game.
+- The tile bag is part of the shared game state, so a player who reads the decrypted event can see what's left in it.
+- No spectator mode or move-by-move replay.
 
 ## Contributing
 
-Contributions are welcome. To get started:
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b my-feature`)
-3. Make your changes and verify the build passes (`npm run build`)
-4. Run tests (`npm run test`)
-5. Commit your changes and open a pull request
-
-If you find a bug or have a feature request, open an issue on GitHub.
+Bug reports and feature requests are welcome in [Issues](https://github.com/dmnyc/wordswithzaps/issues). For pull requests, branch from `main` and make sure `npm run build` and `npm run test:run` pass. [DEVNOTES.md](DEVNOTES.md) covers the game design and implementation details.
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
-
-## Acknowledgments
-
-- Built for the [Nostr protocol](https://nostr.com)
-- From the creator of [Plebs vs. Zombies](https://github.com/dmnyc/plebs-vs-zombies) and [Mutable](https://github.com/dmnyc/mutable)
+MIT. See [LICENSE](LICENSE).
 
 ## Author
 
-Created by The Daniel
+Created by The Daniel, also behind [Plebs vs. Zombies](https://github.com/dmnyc/plebs-vs-zombies) and [Mutable](https://github.com/dmnyc/mutable).
 
 Vibed with Claude and Codex
