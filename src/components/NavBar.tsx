@@ -13,8 +13,11 @@ import { updateSetting } from "../settings/nostrSettings";
 import {
   getZapAnimationEnabled,
   setZapAnimationEnabled,
+  getDefaultNostrClient,
+  setDefaultNostrClient,
 } from "../settings/appSettings";
 import NotificationBell from "./NotificationBell";
+import { NOSTR_CLIENTS } from "../utils/nostrClients";
 import UserAvatar from "./UserAvatar";
 import { presenceClass, usePresence } from "../hooks/usePresence";
 import "./NavBar.css";
@@ -124,11 +127,14 @@ export function NavBar({
   );
   const [menuOpen, setMenuOpen] = useState(false);
   const [zapAnimationOn, setZapAnimationOn] = useState(getZapAnimationEnabled);
+  const [nostrClient, setNostrClient] = useState(getDefaultNostrClient);
 
   // Settings can change from another device (synced via relays); re-read
   // whenever the menu opens.
   useEffect(() => {
-    if (menuOpen) setZapAnimationOn(getZapAnimationEnabled());
+    if (!menuOpen) return;
+    setZapAnimationOn(getZapAnimationEnabled());
+    setNostrClient(getDefaultNostrClient());
   }, [menuOpen]);
   const [walletMenuOpen, setWalletMenuOpen] = useState(false);
   const [hideBalance, setHideBalance] = useState(() => {
@@ -455,6 +461,22 @@ export function NavBar({
                   }}
                 />
                 <span>Zap animation</span>
+              </label>
+              <label className="menu-select">
+                <span>Open posts in</span>
+                <select
+                  value={nostrClient}
+                  onChange={(e) => {
+                    setNostrClient(e.target.value);
+                    setDefaultNostrClient(e.target.value);
+                  }}
+                >
+                  {NOSTR_CLIENTS.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
               </label>
             </div>
 

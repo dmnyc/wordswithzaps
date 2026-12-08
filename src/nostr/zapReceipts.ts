@@ -7,8 +7,9 @@
  */
 
 import type { NDKEvent, NDKFilter } from "@nostr-dev-kit/ndk";
-import { subscribeToEvents } from "./client";
+import { fetchEvents, getDiscoveryRelayUrls, subscribeToEvents } from "./client";
 import { addNotification } from "../stores/notificationStore";
+import { clearModeration, loadModeration } from "../stores/moderationStore";
 import { findGameIdForThreadRoot } from "./share";
 import { gameAddressOf, gameIdFromAddress, isRelayHint, rootOf } from "./threadReply";
 
@@ -17,6 +18,9 @@ type Unsub = { unsubscribe: () => void };
 let zapUnsub: Unsub | null = null;
 let threadUnsub: Unsub | null = null;
 const processedIds = new Set<string>();
+// Bumped on every start and stop, so a lookup that finishes after sign-out
+// (or an account switch) adds nothing.
+let session = 0;
 
 /** Start notification subscriptions for the signed-in user. */
 export function startSubscriptions(userPubkey: string): void {
@@ -24,14 +28,18 @@ export function startSubscriptions(userPubkey: string): void {
   processedIds.clear();
   zapUnsub = subscribeZapReceipts(userPubkey);
   threadUnsub = subscribeGameThreadPosts(userPubkey);
+  // Mute and follow lists filter the bell; fine to fail (the cached copy stays).
+  loadModeration(userPubkey).catch(() => {});
 }
 
 /** Stop notification subscriptions. Called on disconnect. */
 export function stopSubscriptions(): void {
+  session++;
   zapUnsub?.unsubscribe();
   zapUnsub = null;
   threadUnsub?.unsubscribe();
   threadUnsub = null;
+  clearModeration();
 }
 
 // --- Game thread posts ---
@@ -39,27 +47,62 @@ export function stopSubscriptions(): void {
 const THREAD_LOOKBACK_DAYS = 14;
 
 /**
- * Is this kind 1 note part of a game's conversation? It is when it names a
- * game (an `a` tag for a game address), answers a thread root this device
- * knows belongs to a game, or carries the #wordswithzaps topic the app adds
- * to every game post. Other mentions are not the bell's business.
+ * Is this kind 1 note part of a game's conversation? Only game threads reach
+ * the bell; every other mention is noise here. It is when it names a game (an
+ * `a` tag for a game address, which every post the app writes carries), or
+ * answers a thread root this device knows belongs to a game. Otherwise
+ * `rootId` is the thread root to look up: a reply written in another Nostr
+ * client carries only the root's id, and the root names the game.
  */
 export function classifyGameThreadPost(tags: string[][], id: string, pubkey: string) {
   const gameAddress = gameAddressOf(tags);
   let gameId = gameIdFromAddress(gameAddress);
-  if (!gameId) {
-    gameId = findGameIdForThreadRoot(rootOf({ id, pubkey, tags }).id);
-  }
-  const isGamePost =
-    Boolean(gameAddress || gameId) ||
-    tags.some((t) => t[0] === "t" && t[1]?.toLowerCase() === "wordswithzaps");
-  return { isGamePost, gameId, gameAddress };
+  const root = rootOf({ id, pubkey, tags });
+  if (!gameId) gameId = findGameIdForThreadRoot(root.id);
+  return {
+    isGamePost: Boolean(gameId),
+    gameId,
+    gameAddress: gameId ? gameAddress : undefined,
+    rootId: root.id !== id ? root.id : undefined,
+    rootRelay: root.relay || undefined,
+    rootPubkey: root.pubkey,
+  };
 }
 
-/** Only the tags a reply needs, so stored notifications stay small. */
-function replyTagsOf(tags: string[][]): string[][] {
+type GameRef = { gameId: string; gameAddress: string } | null;
+const rootLookups = new Map<string, Promise<GameRef>>();
+
+/** The game a thread root belongs to, fetched once per root. */
+function gameOfRoot(rootId: string, relay?: string, pubkey?: string): Promise<GameRef> {
+  const cached = rootLookups.get(rootId);
+  if (cached) return cached;
+  const lookup = (async (): Promise<GameRef> => {
+    const discovery = await getDiscoveryRelayUrls(pubkey ? [pubkey] : []).catch(() => []);
+    const relayUrls = relay ? [relay, ...discovery.filter((r) => r !== relay)] : discovery;
+    const [root] = await fetchEvents(
+      { ids: [rootId], limit: 1 },
+      { relayUrls: relayUrls.length ? relayUrls : undefined, timeoutMs: 5000 },
+    );
+    const gameAddress = root ? gameAddressOf(root.tags) : undefined;
+    const gameId = gameIdFromAddress(gameAddress);
+    return gameId && gameAddress ? { gameId, gameAddress } : null;
+  })().catch(() => {
+    rootLookups.delete(rootId); // a failed lookup may succeed later
+    return null;
+  });
+  rootLookups.set(rootId, lookup);
+  return lookup;
+}
+
+const KEPT_TAGS = new Set(["e", "p", "a", "q", "t"]);
+
+/**
+ * Only the tags replies and mute matching need (thread, people, game, quotes,
+ * hashtags), so stored notifications stay small.
+ */
+export function replyTagsOf(tags: string[][]): string[][] {
   return tags
-    .filter((t) => (t[0] === "e" || t[0] === "p" || t[0] === "a") && t[1])
+    .filter((t) => KEPT_TAGS.has(t[0]) && t[1])
     .slice(0, 30)
     .map((t) => t.slice(0, 5));
 }
@@ -73,27 +116,31 @@ function subscribeGameThreadPosts(userPubkey: string): Unsub {
     processedIds.add(event.id);
     if (event.pubkey === userPubkey) return; // our own posts are not news
 
-    const { isGamePost, gameId, gameAddress } = classifyGameThreadPost(
-      event.tags,
-      event.id,
-      event.pubkey,
-    );
-    if (!isGamePost) return;
-
+    const post = classifyGameThreadPost(event.tags, event.id, event.pubkey);
     const relay = event.relay?.url;
-    addNotification({
-      id: `thread_${event.id}`,
-      type: "thread",
-      fromPubkey: event.pubkey,
-      content: event.content,
-      createdAt: event.created_at || Math.floor(Date.now() / 1000),
-      read: false,
-      gameId,
-      gameAddress,
-      eventId: event.id,
-      tags: replyTagsOf(event.tags),
-      relay: isRelayHint(relay) ? relay : undefined,
-    });
+    const add = (gameId: string, gameAddress: string | undefined) =>
+      addNotification({
+        id: `thread_${event.id}`,
+        type: "thread",
+        fromPubkey: event.pubkey,
+        content: event.content,
+        createdAt: event.created_at || Math.floor(Date.now() / 1000),
+        read: false,
+        gameId,
+        gameAddress,
+        eventId: event.id,
+        tags: replyTagsOf(event.tags),
+        relay: isRelayHint(relay) ? relay : undefined,
+      });
+
+    if (post.gameId) {
+      add(post.gameId, post.gameAddress);
+    } else if (post.rootId) {
+      const mine = session;
+      gameOfRoot(post.rootId, post.rootRelay, post.rootPubkey).then((game) => {
+        if (game && mine === session) add(game.gameId, game.gameAddress);
+      });
+    }
   });
 }
 
@@ -152,6 +199,10 @@ function subscribeZapReceipts(userPubkey: string): Unsub {
         read: false,
         gameAddress,
         gameId: gameIdFromAddress(gameAddress),
+        // The zapped note's thread and hashtags, for mute matching.
+        tags: Array.isArray(zapRequest.tags)
+          ? replyTagsOf(zapRequest.tags).filter((t) => t[0] !== "p")
+          : undefined,
       });
     } catch {
       // Ignore malformed zap receipts

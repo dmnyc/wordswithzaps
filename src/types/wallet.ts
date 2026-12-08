@@ -58,6 +58,8 @@ export interface SparkPayment {
   /** Optional raw NIP-57 kind 9734 zap request JSON (from lnurlReceiveMetadata) */
   zapRequestJson?: string;
   /** Optional conversion note (e.g. "Converted via USDB") */
+  /** A conversion step inside the wallet (sats to a token or back), not a payment. */
+  isSwap?: boolean;
   conversionNote?: string;
 }
 
@@ -126,5 +128,10 @@ export interface Transaction {
   asset?: "btc" | "token";
   tokenTicker?: string;
   tokenAmountFormatted?: string;
+  /** Exact amount in the token's smallest unit, with its decimals. */
+  tokenAmountRaw?: string;
+  tokenDecimals?: number;
+  /** A conversion step inside the wallet (sats to a token or back), not a payment. */
+  isSwap?: boolean;
   conversionNote?: string;
 }

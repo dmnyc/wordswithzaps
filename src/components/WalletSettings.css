@@ -569,6 +569,41 @@
     background: rgba(255, 255, 255, 0.1);
 }
 
+/* The recommended option: a soft gold glow, set a little apart from the rest. */
+.wallet-option.featured {
+    margin-bottom: 8px;
+    background: rgba(255, 204, 0, 0.06);
+    border-color: rgba(255, 204, 0, 0.45);
+    box-shadow:
+        0 0 14px rgba(255, 204, 0, 0.22),
+        0 0 2px rgba(255, 204, 0, 0.5);
+    animation: walletOptionGlow 2.8s ease-in-out infinite;
+}
+
+.wallet-option.featured:hover:not(:disabled) {
+    background: rgba(255, 204, 0, 0.1);
+}
+
+@keyframes walletOptionGlow {
+    0%,
+    100% {
+        box-shadow:
+            0 0 14px rgba(255, 204, 0, 0.22),
+            0 0 2px rgba(255, 204, 0, 0.5);
+    }
+    50% {
+        box-shadow:
+            0 0 22px rgba(255, 204, 0, 0.36),
+            0 0 3px rgba(255, 204, 0, 0.65);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .wallet-option.featured {
+        animation: none;
+    }
+}
+
 .wallet-option:disabled {
     opacity: 0.5;
     cursor: not-allowed;
@@ -607,9 +642,23 @@
 }
 
 .wallet-option-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
     color: #fff;
     font-weight: 500;
     font-size: 14px;
+}
+
+.wallet-option-badge {
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(255, 204, 0, 0.14);
+    color: #ffcc00;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
 }
 
 .wallet-option-subtitle {
@@ -695,6 +744,51 @@
     color: #7a7a7a;
 }
 
+/* Searching relays for a wallet backup. */
+.backup-search {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 16px;
+    border: 1px solid rgba(255, 204, 0, 0.3);
+    border-radius: 10px;
+    background: rgba(255, 204, 0, 0.06);
+}
+
+.backup-search-spinner {
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    border: 2px solid rgba(255, 204, 0, 0.25);
+    border-top-color: #ffcc00;
+    border-radius: 50%;
+    animation: balanceSpin 0.8s linear infinite;
+}
+
+.backup-search-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.backup-search-title {
+    color: #fff;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.backup-search-detail {
+    color: #9a9a9a;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .backup-search-spinner {
+        animation-duration: 2.4s;
+    }
+}
+
 /* Section divider */
 .wallet-section-divider {
     display: flex;
@@ -759,6 +853,24 @@
     border-radius: 50%;
 }
 
+/* A swap between sats and a token inside the wallet: neither in nor out. */
+.tx-swap {
+    background: rgba(96, 165, 250, 0.2);
+    color: #60a5fa;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+}
+
+.amount-swap {
+    color: #60a5fa;
+    font-weight: 500;
+    font-size: 13px;
+}
+
 .tx-outgoing {
     background: rgba(255, 149, 0, 0.2);
     color: #ff9500;
@@ -809,8 +921,13 @@
 }
 
 .transaction-date {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
     color: #5a5a5a;
     font-size: 11px;
+    white-space: nowrap;
 }
 
 .transaction-amount {
@@ -1056,7 +1173,8 @@
     }
 
     .amount-incoming,
-    .amount-outgoing {
+    .amount-outgoing,
+    .amount-swap {
         font-size: 12px;
     }
 
@@ -1551,8 +1669,25 @@
 }
 
 .transaction-conversion-badge {
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(104, 211, 145, 0.12);
     color: #68d391;
-    font-weight: 500;
+    font-size: 10px;
+    font-weight: 600;
+}
+
+.transaction-conversion-badge.swap {
+    background: rgba(96, 165, 250, 0.14);
+    color: #60a5fa;
+}
+
+/* The token under its amount, like a unit ("USDB"). */
+.transaction-unit {
+    color: #5a5a5a;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
 }
 
 /* NWC (Nostr Wallet Connect) styles */

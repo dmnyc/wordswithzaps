@@ -299,3 +299,29 @@
 .notification-panel-close:active {
     background: rgba(255, 255, 255, 0.12);
 }
+
+/* Strangers' posts nspam takes for spam: collapsed at the bottom, never hidden. */
+.notification-spam {
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.notification-spam-toggle {
+    display: block;
+    width: 100%;
+    padding: 12px 16px;
+    border: none;
+    background: none;
+    color: #7a7a7a;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+}
+
+.notification-spam-toggle:hover {
+    color: #bbb;
+}
+
+.notification-spam .notification-group {
+    opacity: 0.7;
+}

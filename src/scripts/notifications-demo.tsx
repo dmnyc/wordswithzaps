@@ -17,6 +17,7 @@ import {
   clearNotifications,
   type Notification,
 } from "../stores/notificationStore";
+import { setModeration } from "../stores/moderationStore";
 
 const PLAYERS = [
   { name: "AncapCrab", amount: 1, content: "Sure is 😂" },
@@ -75,7 +76,18 @@ function sampleNotifications(): Notification[] {
       read: i > 0,
     };
   });
-  return [...zaps, ...posts];
+  const bait: Notification[] = [0, 1, 2].map((i) => ({
+    id: `demo-${nextId++}`,
+    type: "thread",
+    fromPubkey: pubkeyFor("airdropper"),
+    content: BAIT,
+    gameId: "demo-game-Plebeian",
+    eventId: (nextId++).toString(16).padStart(64, "d"),
+    tags: [["e", "f".repeat(64), "", "root"]],
+    createdAt: now - (i + 1) * 1800,
+    read: false,
+  }));
+  return [...zaps, ...posts, ...bait];
 }
 
 // The store persists to localStorage, which the real app shares on localhost.
@@ -90,6 +102,16 @@ window.addEventListener("pagehide", () => {
 for (const p of PLAYERS) {
   cacheProfile({ pubkey: pubkeyFor(p.name), name: p.name, displayName: p.name });
 }
+cacheProfile({ pubkey: pubkeyFor("airdropper"), name: "airdropper", displayName: "Free Tokens" });
+
+// Moderation: "zapper" is muted, the players are followed, and a stranger
+// posting airdrop bait lands in the collapsed "likely spam" group.
+setModeration(
+  "f".repeat(64),
+  [["p", pubkeyFor("zapper")]],
+  PLAYERS.map((p) => pubkeyFor(p.name)).filter((pk) => pk !== pubkeyFor("zapper")),
+);
+const BAIT = "✅ Airdrop is live! 👉 https://claim.example/free Claim your free tokens.";
 
 export default function NotificationsDemo() {
   const [seeded] = useState(() => {
@@ -137,7 +159,9 @@ export default function NotificationsDemo() {
       <div style={{ padding: 24, color: "#ccc", display: "grid", gap: 12, maxWidth: 520 }}>
         <h1 style={{ margin: 0, fontSize: 20 }}>Notifications demo</h1>
         <p style={{ margin: 0 }}>
-          Real NavBar and panel with fake zaps and game posts. Use the bell, or the buttons
+          Real NavBar and panel with fake zaps and game posts. The player
+          “zapper” is muted, and a stranger’s airdrop bait goes to “likely
+          spam”. Use the bell, or the buttons
           below. At 480px wide or less the panel opens as a full-screen sheet.
         </p>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

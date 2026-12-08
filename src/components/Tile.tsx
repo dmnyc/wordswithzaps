@@ -2,7 +2,9 @@ import { memo, useEffect, useRef } from "react";
 import { LETTER_VALUES } from "../engine/constants";
 import {
   attachTouchDrag,
+  boardTileSize,
   nativeDragEnabled,
+  sizeTileCopy,
   type TouchDragOptions,
 } from "../utils/touchDrag";
 import "./Tile.css";
@@ -47,8 +49,25 @@ export function Tile({
   const isUnplayedBlank = letter === "BLANK";
   const displayLetter = isUnplayedBlank ? "" : letter;
   const value = isBlank ? 0 : LETTER_VALUES[letter] || 0;
+  // Mouse drags: the browser's drag image can't change size mid-drag, so on
+  // a board scaled larger than the rack, a rack tile is shown at board-tile
+  // size, where it's headed, instead of landing and suddenly growing.
   const handleDragStart = (event: React.DragEvent<HTMLDivElement>) => {
-    event.dataTransfer.setDragImage(event.currentTarget, 18, 18);
+    const tile = event.currentTarget;
+    const own = tile.getBoundingClientRect().width;
+    const board = boardTileSize();
+    if (board && board > own + 2) {
+      const copy = tile.cloneNode(true) as HTMLElement;
+      copy.classList.remove("dragging", "highlighted", "bonus-word");
+      copy.classList.add("tile-drag-image");
+      sizeTileCopy(copy, board);
+      document.body.appendChild(copy);
+      event.dataTransfer.setDragImage(copy, board / 2, board / 2);
+      // The browser snapshots it synchronously; remove it after.
+      setTimeout(() => copy.remove(), 0);
+    } else {
+      event.dataTransfer.setDragImage(tile, own / 2, own / 2);
+    }
     onDragStart?.(event);
   };
 

@@ -72,6 +72,8 @@ interface WalletOptionCardProps {
   iconClass: string;
   title: string;
   subtitle: string;
+  /** A short tag beside the title, e.g. "Best for new users". */
+  badge?: string;
   onClick: () => void;
   disabled?: boolean;
 }
@@ -81,22 +83,74 @@ function WalletOptionCard({
   iconClass,
   title,
   subtitle,
+  badge,
   onClick,
   disabled,
 }: WalletOptionCardProps) {
   return (
     <button
-      className="wallet-option"
+      className={`wallet-option${badge ? " featured" : ""}`}
       onClick={onClick}
       disabled={disabled}
       type="button"
     >
       <div className={`wallet-option-icon ${iconClass}`}>{icon}</div>
       <div className="wallet-option-text">
-        <span className="wallet-option-title">{title}</span>
+        <span className="wallet-option-title">
+          {title}
+          {badge && <span className="wallet-option-badge">{badge}</span>}
+        </span>
         <span className="wallet-option-subtitle">{subtitle}</span>
       </div>
     </button>
+  );
+}
+
+/** "Dec 8, 4:08 PM", with the year only when it isn't this year. */
+function formatTxTime(timestamp: number): string {
+  const when = new Date(timestamp * 1000);
+  return when.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    ...(when.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}),
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+/**
+ * A token amount for the list: USDB in dollars and cents ("$1.96"), other
+ * tokens as formatted. The exact amount goes in the tooltip.
+ */
+function formatTokenTx(tx: {
+  tokenTicker?: string;
+  tokenAmountRaw?: string;
+  tokenDecimals?: number;
+  tokenAmountFormatted?: string;
+}): string {
+  if (tx.tokenTicker === "USDB" && tx.tokenAmountRaw && tx.tokenDecimals !== undefined) {
+    const value = Math.abs(Number(tx.tokenAmountRaw)) / 10 ** tx.tokenDecimals;
+    if (value > 0 && value < 0.005) return "<$0.01";
+    return value.toLocaleString(undefined, {
+      style: "currency",
+      currency: "USD",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+  }
+  return tx.tokenAmountFormatted ?? "";
+}
+
+/** Shown while the relays are searched for a wallet backup. */
+function BackupSearchStatus({ detail }: { detail: string }) {
+  return (
+    <div className="backup-search" role="status">
+      <span className="backup-search-spinner" aria-hidden="true" />
+      <span className="backup-search-text">
+        <span className="backup-search-title">Looking for a saved wallet…</span>
+        <span className="backup-search-detail">{detail}</span>
+      </span>
+    </div>
   );
 }
 
@@ -968,6 +1022,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   const [loadingAction, setLoadingAction] = useState<string | null>(null);
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
   const [checkingBackup, setCheckingBackup] = useState(false);
+  const [sparkBackupsChecked, setSparkBackupsChecked] = useState(false);
   const [sparkBackups, setSparkBackups] = useState<SparkBackupEntry[]>([]);
   const [checkingNwcBackups, setCheckingNwcBackups] = useState(false);
   const [nwcBackups, setNwcBackups] = useState<NwcBackupItem[]>([]);
@@ -1108,22 +1163,28 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   }, [transactions]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Check for Nostr backups when entering spark-options view
-  useEffect(() => {
-    if (view === "spark-options") {
-      const currentUser = getCurrentUser();
-      if (currentUser?.pubkey) {
-        setCheckingBackup(true);
-        setSparkBackups([]);
-        listSparkBackups(currentUser.pubkey)
-          .then((backups) => setSparkBackups(backups))
-          .catch(() => setSparkBackups([]))
-          .finally(() => setCheckingBackup(false));
-      } else {
-        setSparkBackups([]);
-        setCheckingBackup(false);
-      }
+  const scanSparkBackups = useCallback(() => {
+    const currentUser = getCurrentUser();
+    setSparkBackupsChecked(false);
+    if (!currentUser?.pubkey) {
+      setSparkBackups([]);
+      setCheckingBackup(false);
+      return;
     }
-  }, [view]);
+    setCheckingBackup(true);
+    setSparkBackups([]);
+    listSparkBackups(currentUser.pubkey)
+      .then((backups) => setSparkBackups(backups))
+      .catch(() => setSparkBackups([]))
+      .finally(() => {
+        setCheckingBackup(false);
+        setSparkBackupsChecked(true);
+      });
+  }, []);
+
+  useEffect(() => {
+    if (view === "spark-options") scanSparkBackups();
+  }, [view, scanSparkBackups]);
 
   const scanNwcBackups = useCallback(async () => {
     const currentUser = getCurrentUser();
@@ -1926,6 +1987,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                         ? "Saved in browser (Spark)"
                         : "Breez SDK + Spark"
                     }
+                    badge={hasSparkWallet ? undefined : "Best for new users"}
                     onClick={
                       hasSparkWallet
                         ? handleReconnectSpark
@@ -1948,7 +2010,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                     icon={<BitcoinConnectLogo />}
                     iconClass="bitcoin-connect"
                     title="Bitcoin Connect"
-                    subtitle="External wallet"
+                    subtitle="Link an external wallet"
                     onClick={connectBitcoinConnect}
                   />
                 </div>
@@ -2015,10 +2077,22 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                 </>
               )}
               {checkingBackup && (
-                <button className="spark-option-btn" disabled>
-                  Restore from Nostr Backup
-                  <span className="backup-checking-badge">Checking...</span>
-                </button>
+                <BackupSearchStatus detail="Checking your relays for a wallet you backed up before. This can take a few seconds." />
+              )}
+              {!checkingBackup && sparkBackupsChecked && sparkBackups.length === 0 && (
+                <div className="nwc-no-backups-row">
+                  <span className="wallet-hint" style={{ margin: 0 }}>
+                    No saved wallet found on your relays.
+                  </span>
+                  <button
+                    type="button"
+                    className="nwc-recheck-link"
+                    onClick={scanSparkBackups}
+                    disabled={loading}
+                  >
+                    Check again
+                  </button>
+                </div>
               )}
               <button
                 className={`spark-option-btn${sparkBackups.length === 0 && !checkingBackup ? " primary" : ""}`}
@@ -2108,10 +2182,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               )}
 
               {checkingNwcBackups && (
-                <button className="spark-option-btn" disabled>
-                  Restore from Nostr Backup
-                  <span className="backup-checking-badge">Checking...</span>
-                </button>
+                <BackupSearchStatus detail="Checking your relays for a saved NWC connection. This can take a few seconds." />
               )}
 
               {!checkingNwcBackups && nwcBackups.length > 0 && (
@@ -2484,6 +2555,22 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                     const zapProfile = tx.zapPubkey
                       ? zapProfiles.get(tx.zapPubkey)
                       : undefined;
+                    // An auto-converted token leg is a swap inside your own
+                    // wallet (sats to USDB or back), not money in or out.
+                    const isSwap = Boolean(tx.isSwap);
+                    // What arrived names the swap: tokens in means sats
+                    // became tokens; sats in means tokens became sats.
+                    const unit = tx.asset === "token" ? tx.tokenTicker || "token" : "sats";
+                    const swapTitle = isSwap
+                      ? tx.type === "incoming"
+                        ? `Swapped to ${unit}`
+                        : `Swapped from ${unit}`
+                      : undefined;
+                    // Token rows have no memo as a rule; name what happened.
+                    const tokenTitle =
+                      tx.asset === "token"
+                        ? `${tx.tokenTicker || "Token"} ${tx.type === "incoming" ? "received" : "sent"}`
+                        : undefined;
                     const displayDesc =
                       tx.zapComment ||
                       (tx.zapPubkey
@@ -2491,6 +2578,8 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                           ? "Zap received"
                           : "Zap sent"
                         : tx.description) ||
+                      swapTitle ||
+                      tokenTitle ||
                       (tx.type === "incoming" ? "Received" : "Sent");
                     const hasExpandable = tx.zapComment || tx.description;
 
@@ -2512,6 +2601,8 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                               src={zapProfile.picture}
                               className="tx-avatar"
                             />
+                          ) : isSwap ? (
+                            <span className="tx-swap" aria-label="Swap">⇄</span>
                           ) : tx.type === "incoming" ? (
                             <span className="tx-incoming">↓</span>
                           ) : (
@@ -2528,11 +2619,10 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                             {displayDesc}
                           </span>
                           <span className="transaction-date">
-                            {new Date(tx.timestamp * 1000).toLocaleString()}
+                            {formatTxTime(tx.timestamp)}
                             {tx.conversionNote && (
-                              <span className="transaction-conversion-badge">
-                                {" "}
-                                · {tx.conversionNote}
+                              <span className={`transaction-conversion-badge${isSwap ? " swap" : ""}`}>
+                                {tx.conversionNote}
                               </span>
                             )}
                           </span>
@@ -2540,16 +2630,26 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                         <div className="transaction-amount">
                           <span
                             className={
-                              tx.type === "incoming"
-                                ? "amount-incoming"
-                                : "amount-outgoing"
+                              isSwap
+                                ? "amount-swap"
+                                : tx.type === "incoming"
+                                  ? "amount-incoming"
+                                  : "amount-outgoing"
                             }
                           >
-                            {tx.type === "incoming" ? "+" : "-"}
+                            {isSwap ? "" : tx.type === "incoming" ? "+" : "-"}
                             {tx.asset === "token" && tx.tokenAmountFormatted
-                              ? `${tx.tokenTicker === "USDB" ? "$" : ""}${tx.tokenAmountFormatted} ${tx.tokenTicker || "TOKEN"}`
+                              ? formatTokenTx(tx)
                               : `${tx.amountSats.toLocaleString()} sats`}
                           </span>
+                          {tx.asset === "token" && tx.tokenAmountFormatted && (
+                            <span
+                              className="transaction-unit"
+                              title={`${tx.tokenAmountFormatted} ${tx.tokenTicker || ""}`.trim()}
+                            >
+                              {tx.tokenTicker || "Token"}
+                            </span>
+                          )}
                           {tx.feesSats !== undefined && tx.feesSats > 0 && (
                             <span className="transaction-fee">
                               Fee: {tx.feesSats} sats

@@ -351,6 +351,26 @@
     accent-color: #ffcc00;
 }
 
+.menu-select {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    color: #eee;
+    font-size: 13px;
+    padding: 6px;
+}
+
+.menu-select select {
+    padding: 4px 6px;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 6px;
+    background: #222;
+    color: #eee;
+    font-size: 13px;
+    cursor: pointer;
+}
+
 .menu-item {
     background: transparent;
     border: none;

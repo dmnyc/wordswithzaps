@@ -216,13 +216,22 @@ export function mapSdkPayment(p: Payment): SparkPayment {
         : "pending";
 
   const details = p.details;
-  const hasConversion =
-    Boolean(p.conversionDetails?.conversions?.length) ||
-    Boolean(
-      details &&
-        "conversionInfo" in details &&
-        details.conversionInfo !== undefined,
-    );
+  // Two different things carry conversion data. A payment whose own details
+  // have `conversionInfo` IS a conversion step: sats or tokens moving to or
+  // from the conversion pool inside your wallet, a swap. A payment with only
+  // `conversionDetails` is a real payment to or from someone else that was
+  // converted on the way (e.g. a Lightning receive auto-converted to USDB).
+  const isSwap = Boolean(
+    details && "conversionInfo" in details && details.conversionInfo !== undefined,
+  );
+  const wasConverted = !isSwap && Boolean(p.conversionDetails?.conversions?.length);
+  const autoConversion =
+    isSwap &&
+    details &&
+    "conversionInfo" in details &&
+    details.conversionInfo?.type === "amm" &&
+    details.conversionInfo.purpose?.type === "autoConversion";
+  const swapNote = autoConversion ? "Auto-converted" : "Swap";
 
   // Token payment (e.g., USDB)
   if (details?.type === "token") {
@@ -236,9 +245,8 @@ export function mapSdkPayment(p: Payment): SparkPayment {
       typeof p.amount === "bigint" ? p.amount : BigInt(p.amount ?? 0);
     const formatted = formatTokenAmount(rawAmount, decimals, 2);
 
-    const description =
-      details.invoiceDetails?.description ||
-      (hasConversion ? `Stable Balance (${ticker})` : `${ticker} transfer`);
+    // Only a real memo; the list titles token rows itself (WalletSettings).
+    const description = details.invoiceDetails?.description || undefined;
 
     return {
       id: p.id || details.txHash || String(Date.now()),
@@ -253,7 +261,14 @@ export function mapSdkPayment(p: Payment): SparkPayment {
       tokenDecimals: decimals,
       tokenAmountRaw: rawAmount.toString(),
       tokenAmountFormatted: formatted,
-      conversionNote: hasConversion ? `Auto-converted (${ticker})` : undefined,
+      isSwap,
+      conversionNote: isSwap
+        ? swapNote
+        : wasConverted
+          ? isIncoming
+            ? `Converted from ${ticker}`
+            : `Paid with ${ticker}`
+          : undefined,
     };
   }
 
@@ -298,7 +313,14 @@ export function mapSdkPayment(p: Payment): SparkPayment {
     status,
     asset: "btc",
     zapRequestJson,
-    conversionNote: hasConversion ? "Converted via USDB" : undefined,
+    isSwap,
+    conversionNote: isSwap
+      ? swapNote
+      : wasConverted
+        ? isIncoming
+          ? `Converted to ${USDB_LABEL}`
+          : `Paid with ${USDB_LABEL}`
+        : undefined,
   };
 }
 

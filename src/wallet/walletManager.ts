@@ -1083,6 +1083,9 @@ export async function getTransactionHistory(
             asset: p.asset,
             tokenTicker: p.tokenTicker,
             tokenAmountFormatted: p.tokenAmountFormatted,
+            tokenAmountRaw: p.tokenAmountRaw,
+            tokenDecimals: p.tokenDecimals,
+            isSwap: p.isSwap,
             conversionNote: p.conversionNote,
           };
 

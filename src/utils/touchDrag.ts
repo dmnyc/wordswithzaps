@@ -93,6 +93,30 @@ export function rackDropSide(from: number, to: number) {
 }
 
 /**
+ * On-screen width of a tile on the board, pinch zoom included, or null when
+ * there's no board. Board tiles are their square minus 4px (Tile.css).
+ */
+export function boardTileSize(): number | null {
+  const cell = document.querySelector<HTMLElement>("[data-cell]");
+  if (!cell?.offsetWidth) return null;
+  const zoom = cell.getBoundingClientRect().width / cell.offsetWidth;
+  return Math.max(0, (cell.offsetWidth - 4) * zoom);
+}
+
+/**
+ * Resize a copy of a tile (a drag preview, outside the board) to `size` px,
+ * with letter and value in the board's proportions.
+ */
+export function sizeTileCopy(copy: HTMLElement, size: number): void {
+  copy.style.width = `${size}px`;
+  copy.style.height = `${size}px`;
+  const letter = copy.querySelector<HTMLElement>(".tile-letter");
+  const value = copy.querySelector<HTMLElement>(".tile-value");
+  if (letter) letter.style.fontSize = `${size * 0.54}px`;
+  if (value) value.style.fontSize = `${size * 0.24}px`;
+}
+
+/**
  * Attaches touch drag to a tile element. Returns a cleanup function.
  * `getOptions` is read on every touch, so callers can pass fresh props.
  */
@@ -111,6 +135,21 @@ export function attachTouchDrag(
   let marker: HTMLElement | null = null;
   let active: TouchDragOptions | null = null;
   let suppressClickUntil = 0;
+  // The lifted copy is the source tile's size, growing to the board tile's
+  // size over a scaled-up board so it doesn't jump when it lands. It never
+  // shrinks: on phones board tiles are tiny and the copy must stay visible
+  // above the finger.
+  let sourceSize = 0;
+  let boardSize: number | null = null;
+  let ghostSize = 0;
+
+  const sizeGhost = (overBoard: boolean) => {
+    if (!ghost) return;
+    const size = overBoard && boardSize ? Math.max(boardSize, sourceSize) : sourceSize;
+    if (!size || Math.abs(size - ghostSize) < 0.5) return;
+    ghostSize = size;
+    sizeTileCopy(ghost, size);
+  };
 
   const findTouch = (list: TouchList) => {
     for (let i = 0; i < list.length; i++) {
@@ -129,6 +168,7 @@ export function attachTouchDrag(
     highlighted?.el.classList.remove(...highlighted.classes);
     next?.el.classList.add(...next.classes);
     highlighted = next;
+    sizeGhost(Boolean(next?.el.hasAttribute("data-cell")));
 
     if (next?.el.hasAttribute("data-cell")) {
       const r = next.el.getBoundingClientRect();
@@ -166,12 +206,16 @@ export function attachTouchDrag(
       return;
     }
     dragging = true;
+    sourceSize = el.getBoundingClientRect().width;
+    boardSize = boardTileSize();
+    ghostSize = 0;
     ghost = el.cloneNode(true) as HTMLElement;
     ghost.classList.remove("dragging", "highlighted", "bonus-word");
     ghost.classList.add("tile-touch-ghost");
     ghost.removeAttribute("draggable");
     ghost.setAttribute("aria-hidden", "true");
     document.body.appendChild(ghost);
+    sizeGhost(Boolean(el.closest("[data-cell]")));
     moveGhost(x, y);
     el.classList.add("dragging");
     navigator.vibrate?.(10);

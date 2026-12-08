@@ -1,4 +1,5 @@
 import { updateSetting } from "./nostrSettings";
+import { DEFAULT_NOSTR_CLIENT_ID, NOSTR_CLIENTS } from "../utils/nostrClients";
 
 const DISMISSED_GAMES_KEY = "wwz_dismissed_games";
 const GAMEOVER_SEEN_KEY = "wwz_gameover_seen";
@@ -16,6 +17,7 @@ const PUBLISH_LEADERBOARD_KEY = "wordswithzaps_publish_leaderboard";
 const DEFAULT_PUBLISH_LEADERBOARD = true;
 const ZAP_ANIMATION_KEY = "wordswithzaps_zap_animation";
 const DEFAULT_ZAP_ANIMATION = true;
+const NOSTR_CLIENT_KEY = "wordswithzaps_nostr_client";
 
 type SettingsListener = () => void;
 export type ShareMethod =
@@ -164,6 +166,31 @@ export function setZapAnimationEnabled(enabled: boolean): void {
     if (current !== enabled) {
       notifyListeners();
       updateSetting("zapAnimation", enabled);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+/** The Nostr client posts open in (an id from NOSTR_CLIENTS). */
+export function getDefaultNostrClient(): string {
+  if (typeof window === "undefined") return DEFAULT_NOSTR_CLIENT_ID;
+  try {
+    const stored = localStorage.getItem(NOSTR_CLIENT_KEY);
+    return NOSTR_CLIENTS.some((c) => c.id === stored) ? stored! : DEFAULT_NOSTR_CLIENT_ID;
+  } catch {
+    return DEFAULT_NOSTR_CLIENT_ID;
+  }
+}
+
+export function setDefaultNostrClient(id: string): void {
+  if (!NOSTR_CLIENTS.some((c) => c.id === id)) return;
+  try {
+    const current = getDefaultNostrClient();
+    localStorage.setItem(NOSTR_CLIENT_KEY, id);
+    if (current !== id) {
+      notifyListeners();
+      updateSetting("nostrClient", id);
     }
   } catch {
     // Ignore storage errors

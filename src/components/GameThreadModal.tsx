@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { nip19 } from "nostr-tools";
 import Modal from "./Modal";
 import UserAvatar from "./UserAvatar";
@@ -14,6 +14,8 @@ import {
   type GameThreadState,
 } from "../nostr/share";
 import { splitNoteContent } from "../utils/noteContent";
+import { nostrClientById, noteLinkIn } from "../utils/nostrClients";
+import { getDefaultNostrClient, subscribeAppSettings } from "../settings/appSettings";
 import type { NostrProfile } from "../types/nostr";
 import "./GameThreadModal.css";
 
@@ -59,6 +61,7 @@ export function GameThreadModal({
   onThreadUpdated,
   onToast,
 }: GameThreadModalProps) {
+  const nostrClientId = useSyncExternalStore(subscribeAppSettings, getDefaultNostrClient);
   const [posts, setPosts] = useState<ThreadPostView[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -182,17 +185,14 @@ export function GameThreadModal({
   );
 
   const rootId = gameThread?.rootEventId;
-  let rootLink: string | null = null;
-  if (rootId) {
-    try {
-      rootLink = `https://njump.me/${nip19.neventEncode({
+  const client = nostrClientById(nostrClientId);
+  const rootLink = rootId
+    ? noteLinkIn(client, {
         id: rootId,
         relays: gameThread?.relayHint ? [gameThread.relayHint] : undefined,
-      })}`;
-    } catch {
-      rootLink = null;
-    }
-  }
+        author: gameThread?.rootAuthor,
+      })
+    : null;
 
   return (
     <Modal
@@ -235,7 +235,7 @@ export function GameThreadModal({
         <div className="thread-toolbar-actions">
           {rootLink && (
             <a href={rootLink} target="_blank" rel="noopener noreferrer">
-              Open in a Nostr client
+              Open in {client.name}
             </a>
           )}
           <button

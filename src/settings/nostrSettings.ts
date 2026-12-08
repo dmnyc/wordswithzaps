@@ -23,6 +23,8 @@ export interface UserSettings {
   balanceHidden: boolean;
   publishToLeaderboard: boolean;
   zapAnimation: boolean;
+  /** Where posts open: an id from NOSTR_CLIENTS. */
+  nostrClient: string;
   dismissedGames: string[];
 }
 
@@ -35,6 +37,7 @@ const DEFAULT_SETTINGS: UserSettings = {
   balanceHidden: false,
   publishToLeaderboard: false,
   zapAnimation: true,
+  nostrClient: "jumble",
   dismissedGames: [],
 };
 
@@ -240,6 +243,7 @@ function getLocalSettings(): UserSettings {
         localStorage.getItem("wordswithzaps_publish_leaderboard") === "true",
       zapAnimation:
         localStorage.getItem("wordswithzaps_zap_animation") !== "false",
+      nostrClient: localStorage.getItem("wordswithzaps_nostr_client") || "jumble",
       dismissedGames: (() => {
         try {
           const stored = localStorage.getItem("wwz_dismissed_games");
@@ -293,6 +297,7 @@ function updateLocalStorage(settings: UserSettings): void {
       "wordswithzaps_zap_animation",
       String(settings.zapAnimation ?? true),
     );
+    localStorage.setItem("wordswithzaps_nostr_client", settings.nostrClient || "jumble");
     localStorage.setItem(
       "wwz_dismissed_games",
       JSON.stringify(settings.dismissedGames || []),

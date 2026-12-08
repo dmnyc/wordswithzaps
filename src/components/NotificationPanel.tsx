@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useNotifications } from "../hooks/useNotifications";
 import { fetchProfile } from "../nostr/profiles";
 import { getCurrentUser } from "../nostr/client";
 import { publishThreadReply } from "../nostr/share";
 import type { NostrProfile } from "../types/nostr";
 import type { Notification } from "../stores/notificationStore";
-import { groupNotifications } from "../utils/notificationGroups";
+import { groupNotifications, type NotificationGroup } from "../utils/notificationGroups";
+import { isMutedNotification } from "../utils/mute";
+import { getModeration, subscribeToModeration } from "../stores/moderationStore";
 import { splitNoteContent } from "../utils/noteContent";
 import UserAvatar from "./UserAvatar";
 import ThreadComposer from "./ThreadComposer";
@@ -40,7 +42,9 @@ export default function NotificationPanel({
   onClose,
   onOpenGame,
 }: NotificationPanelProps) {
-  const { notifications, markAllRead } = useNotifications();
+  const { notifications: unfiltered, spam: spamUnfiltered, markAllRead } = useNotifications();
+  const { mute } = useSyncExternalStore(subscribeToModeration, getModeration);
+  const [showSpam, setShowSpam] = useState(false);
   const [profiles, setProfiles] = useState<Map<string, NostrProfile>>(new Map());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
@@ -53,12 +57,36 @@ export default function NotificationPanel({
     return () => clearTimeout(timer);
   }, [markAllRead]);
 
+  // Word mutes also match the sender's display name, once their profile has
+  // loaded (Sidecar prunes these late matches the same way).
+  const nameOf = (pubkey: string) => {
+    const p = profiles.get(pubkey);
+    return p?.displayName || p?.name || undefined;
+  };
+  const notifications = useMemo(
+    () =>
+      mute.words.length
+        ? unfiltered.filter((n) => !isMutedNotification(mute, n, nameOf(n.fromPubkey)))
+        : unfiltered,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [unfiltered, mute, profiles],
+  );
+  const spam = useMemo(
+    () =>
+      mute.words.length
+        ? spamUnfiltered.filter((n) => !isMutedNotification(mute, n, nameOf(n.fromPubkey)))
+        : spamUnfiltered,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [spamUnfiltered, mute, profiles],
+  );
+
   const groups = useMemo(() => groupNotifications(notifications), [notifications]);
+  const spamGroups = useMemo(() => groupNotifications(spam), [spam]);
 
   // Senders, plus anyone mentioned in a post.
   const wantedKey = useMemo(() => {
     const wanted = new Set<string>();
-    for (const n of notifications) {
+    for (const n of [...unfiltered, ...spamUnfiltered]) {
       wanted.add(n.fromPubkey);
       if (n.type === "thread" && n.content) {
         for (const seg of splitNoteContent(n.content)) {
@@ -67,7 +95,7 @@ export default function NotificationPanel({
       }
     }
     return [...wanted].join(",");
-  }, [notifications]);
+  }, [unfiltered, spamUnfiltered]);
 
   useEffect(() => {
     const missing = wantedKey
@@ -125,10 +153,13 @@ export default function NotificationPanel({
       gameAddress: n.gameAddress,
     }).then(({ relays }) => ({ relays }));
 
-  const renderContent = (content: string) =>
+  // Links in likely spam stay plain text: bait is what that group is for.
+  const renderContent = (content: string, linkify: boolean) =>
     splitNoteContent(content).map((seg, i) =>
       seg.type === "text" ? (
         <span key={i}>{seg.text}</span>
+      ) : seg.type === "link" && !linkify ? (
+        <span key={i}>{seg.url}</span>
       ) : seg.type === "link" ? (
         <a key={i} href={seg.url} target="_blank" rel="noopener noreferrer">
           {seg.url.replace(/^https?:\/\//, "")}
@@ -140,7 +171,7 @@ export default function NotificationPanel({
       ),
     );
 
-  const renderItem = (n: Notification, groupGameId: string | undefined) => {
+  const renderItem = (n: Notification, groupGameId: string | undefined, isSpam: boolean) => {
     const canReply = n.type === "thread" && !!n.eventId;
     const isReplying = replyingTo === n.id;
     return (
@@ -160,7 +191,7 @@ export default function NotificationPanel({
           <span className="notification-item-time">{formatTime(n.createdAt)}</span>
         </div>
         {n.content?.trim() && (
-          <div className="notification-item-comment">{renderContent(n.content.trim())}</div>
+          <div className="notification-item-comment">{renderContent(n.content.trim(), !isSpam)}</div>
         )}
         {(canReply || (n.gameId && n.gameId !== groupGameId && onOpenGame)) && (
           <div className="notification-item-actions">
@@ -200,6 +231,66 @@ export default function NotificationPanel({
     );
   };
 
+  const renderGroup = (g: NotificationGroup, isSpam = false) => {
+    const name = nameFor(g.pubkey);
+    const gameId = g.gameIds[0];
+    const isExpanded = expanded.has(g.pubkey);
+    let budget = isExpanded ? Infinity : COLLAPSED_ITEMS;
+    const summary = [
+      g.zapCount > 0 &&
+        `⚡ ${g.zapTotal.toLocaleString()} sats`,
+      g.postCount > 0 && `${g.postCount} ${g.postCount === 1 ? "post" : "posts"}`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return (
+      <section key={g.pubkey} className="notification-group" aria-label={name}>
+        <header className="notification-group-header">
+          <UserAvatar
+            src={profiles.get(g.pubkey)?.picture}
+            className="notification-avatar-img"
+          />
+          <div className="notification-group-who">
+            <span className="notification-item-name">{name}</span>
+            <span className="notification-group-summary">{summary}</span>
+          </div>
+          {g.unread > 0 && <span className="notification-unread-dot" />}
+          {gameId && onOpenGame && (
+            <button
+              type="button"
+              className="notification-open-game"
+              onClick={() => openGame(gameId, g.pubkey)}
+            >
+              Open game
+            </button>
+          )}
+        </header>
+        {g.days.map((day) => {
+          if (budget <= 0) return null;
+          const shown = day.items.slice(0, budget);
+          budget -= shown.length;
+          return (
+            <div key={day.label} className="notification-day">
+              <div className="notification-day-label">{day.label}</div>
+              <ul className="notification-day-items">
+                {shown.map((n) => renderItem(n, gameId, isSpam))}
+              </ul>
+            </div>
+          );
+        })}
+        {g.items.length > COLLAPSED_ITEMS && (
+          <button
+            type="button"
+            className="notification-show-all"
+            onClick={() => toggleExpanded(g.pubkey)}
+          >
+            {isExpanded ? "Show less" : `Show all ${g.items.length}`}
+          </button>
+        )}
+      </section>
+    );
+  };
+
   return (
     <div
       className={`notification-panel${variant === "sheet" ? " sheet" : ""}${className ? ` ${className}` : ""}`}
@@ -211,71 +302,27 @@ export default function NotificationPanel({
         <span className="notification-panel-title">Notifications</span>
       </div>
 
-      {groups.length === 0 ? (
+      {groups.length === 0 && spamGroups.length === 0 ? (
         <div className="notification-panel-empty">
           Zaps and replies from your games show up here.
         </div>
       ) : (
         <div className="notification-panel-list">
-          {groups.map((g) => {
-            const name = nameFor(g.pubkey);
-            const gameId = g.gameIds[0];
-            const isExpanded = expanded.has(g.pubkey);
-            let budget = isExpanded ? Infinity : COLLAPSED_ITEMS;
-            const summary = [
-              g.zapCount > 0 &&
-                `⚡ ${g.zapTotal.toLocaleString()} sats`,
-              g.postCount > 0 && `${g.postCount} ${g.postCount === 1 ? "post" : "posts"}`,
-            ]
-              .filter(Boolean)
-              .join(" · ");
-            return (
-              <section key={g.pubkey} className="notification-group" aria-label={name}>
-                <header className="notification-group-header">
-                  <UserAvatar
-                    src={profiles.get(g.pubkey)?.picture}
-                    className="notification-avatar-img"
-                  />
-                  <div className="notification-group-who">
-                    <span className="notification-item-name">{name}</span>
-                    <span className="notification-group-summary">{summary}</span>
-                  </div>
-                  {g.unread > 0 && <span className="notification-unread-dot" />}
-                  {gameId && onOpenGame && (
-                    <button
-                      type="button"
-                      className="notification-open-game"
-                      onClick={() => openGame(gameId, g.pubkey)}
-                    >
-                      Open game
-                    </button>
-                  )}
-                </header>
-                {g.days.map((day) => {
-                  if (budget <= 0) return null;
-                  const shown = day.items.slice(0, budget);
-                  budget -= shown.length;
-                  return (
-                    <div key={day.label} className="notification-day">
-                      <div className="notification-day-label">{day.label}</div>
-                      <ul className="notification-day-items">
-                        {shown.map((n) => renderItem(n, gameId))}
-                      </ul>
-                    </div>
-                  );
-                })}
-                {g.items.length > COLLAPSED_ITEMS && (
-                  <button
-                    type="button"
-                    className="notification-show-all"
-                    onClick={() => toggleExpanded(g.pubkey)}
-                  >
-                    {isExpanded ? "Show less" : `Show all ${g.items.length}`}
-                  </button>
-                )}
-              </section>
-            );
-          })}
+          {groups.map((g) => renderGroup(g))}
+          {spamGroups.length > 0 && (
+            <div className="notification-spam">
+              <button
+                type="button"
+                className="notification-spam-toggle"
+                aria-expanded={showSpam}
+                onClick={() => setShowSpam((v) => !v)}
+              >
+                {spam.length} likely spam
+                <span aria-hidden="true">{showSpam ? " ▾" : " ▸"}</span>
+              </button>
+              {showSpam && spamGroups.map((g) => renderGroup(g, true))}
+            </div>
+          )}
         </div>
       )}
 
