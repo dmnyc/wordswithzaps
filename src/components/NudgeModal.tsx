@@ -38,7 +38,8 @@ interface NudgeModalProps {
     shareMode: ShareMode;
     replyTo?: string;
     publicMessage: string;
-    privateMessage: string;
+    /** Comment sent with the zap: the editable message plus the game link. */
+    zapComment: string;
   }) => void | Promise<void>;
   onDeclareAbandoned?: () => void;
   onClose: () => void;
@@ -67,11 +68,14 @@ export function NudgeModal({
     getSaveShareSettingDefault(),
   );
   const [isSubmitting] = useState(false);
+  // null until edited, so the default text follows the idle time.
+  const [zapMessageDraft, setZapMessageDraft] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
       setSaveShareSetting(getSaveShareSettingDefault());
       setShareMode(savedTurnShareMode());
+      setZapMessageDraft(null);
     }
   }, [open]);
 
@@ -108,7 +112,12 @@ export function NudgeModal({
   }, [opponentPubkey]);
 
   const publicMessage = `Hey nostr:${opponentNpub}, it's been ${waitLabel}. Don't forget to play your turn on #WordsWithZaps!\n\n${gameLink}`;
-  const privateMessage = `Hey, it's been ${waitLabel}. Don't forget to play your turn on #WordsWithZaps!\n\n${gameLink}`;
+  const defaultZapMessage = `Hey, it's been ${waitLabel}. Don't forget to play your turn on #WordsWithZaps!`;
+  const zapMessage = zapMessageDraft ?? defaultZapMessage;
+  // The game link goes last so a wallet that shortens zap comments cuts it first.
+  const zapComment = zapMessage.trim()
+    ? `${zapMessage.trim()}\n\n${gameLink}`
+    : gameLink;
 
   const publicPreview = `Hey ${opponentName}, it's been ${waitLabel}. Don't forget to play your turn on #WordsWithZaps!\n\n${gameLink}`;
 
@@ -144,7 +153,7 @@ export function NudgeModal({
       zapAmount: customAmountInvalid ? 0 : hasZap ? resolvedAmount : 0,
       shareMode,
       publicMessage,
-      privateMessage,
+      zapComment,
     });
     onClose();
   };
@@ -213,6 +222,22 @@ export function NudgeModal({
                   disabled={isSubmitting}
                 />
               </div>
+            )}
+            {selectedAmount !== 0 && (
+              <label className="nudge-zap-message">
+                <span className="nudge-zap-message-label">Zap message</span>
+                <textarea
+                  className="nudge-zap-message-input"
+                  rows={2}
+                  maxLength={200}
+                  value={zapMessage}
+                  onChange={(e) => setZapMessageDraft(e.target.value)}
+                  disabled={isSubmitting}
+                />
+                <span className="nudge-zap-message-hint">
+                  The game link is added after your message.
+                </span>
+              </label>
             )}
           </>
         ) : onOpenWalletSettings ? (

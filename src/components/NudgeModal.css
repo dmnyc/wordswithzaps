@@ -33,6 +33,44 @@
     color: #b43232;
 }
 
+.nudge-zap-message {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.nudge-zap-message-label {
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #9a9a9a;
+}
+
+.nudge-zap-message-input {
+    width: 100%;
+    box-sizing: border-box;
+    resize: vertical;
+    background: rgba(255, 255, 255, 0.08);
+    color: #eaeaea;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font: inherit;
+    font-size: 14px;
+    line-height: 1.4;
+}
+
+.nudge-zap-message-input:focus {
+    outline: none;
+    border-color: rgba(255, 204, 0, 0.5);
+}
+
+.nudge-zap-message-hint {
+    font-size: 12px;
+    color: #7a7a7a;
+}
+
 .nudge-hint {
     font-size: 13px;
     color: #888;
