@@ -398,6 +398,11 @@ const profileCache = new Map<
   { profile: NostrProfile | null; fetchedAt: number }
 >();
 
+/** Seed the profile cache (e.g. with fake profiles in dev demos). */
+export function cacheProfile(profile: NostrProfile): void {
+  profileCache.set(profile.pubkey, { profile, fetchedAt: Date.now() });
+}
+
 export async function fetchProfile(
   pubkey: string,
 ): Promise<NostrProfile | null> {

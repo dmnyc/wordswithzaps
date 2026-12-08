@@ -4,18 +4,25 @@ import App from './App'
 import './index.css'
 import './motion.css'
 
-// Dev-only motion playground: http://localhost:<port>/?demo=motion
-const MotionDemo =
-  import.meta.env.DEV &&
-  new URLSearchParams(window.location.search).get('demo') === 'motion'
-    ? lazy(() => import('./scripts/motion-demo'))
+// Dev-only playgrounds with real components and fake data:
+//   http://localhost:<port>/?demo=motion
+//   http://localhost:<port>/?demo=notifications  (&open=1 opens the panel)
+const DEMOS = {
+  motion: () => import('./scripts/motion-demo'),
+  notifications: () => import('./scripts/notifications-demo'),
+} as const
+
+const demoName = new URLSearchParams(window.location.search).get('demo')
+const Demo =
+  import.meta.env.DEV && demoName && demoName in DEMOS
+    ? lazy(DEMOS[demoName as keyof typeof DEMOS])
     : null
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {MotionDemo ? (
+    {Demo ? (
       <Suspense fallback={null}>
-        <MotionDemo />
+        <Demo />
       </Suspense>
     ) : (
       <App />

@@ -10,6 +10,8 @@ const MAX_PREVIEW = 50;
 
 interface NotificationPanelProps {
   className?: string;
+  /** "sheet" fills the screen on phones and adds a Close bar at the bottom. */
+  variant?: "dropdown" | "sheet";
   onClose: () => void;
 }
 
@@ -30,6 +32,7 @@ function getMessage(notification: Notification): string {
 
 export default function NotificationPanel({
   className,
+  variant = "dropdown",
   onClose,
 }: NotificationPanelProps) {
   const { notifications, markAllRead } = useNotifications();
@@ -78,11 +81,13 @@ export default function NotificationPanel({
 
   return (
     <div
-      className={`notification-panel${className ? ` ${className}` : ""}`}
-      data-origin="top-right"
+      className={`notification-panel${variant === "sheet" ? " sheet" : ""}${className ? ` ${className}` : ""}`}
+      data-origin={variant === "sheet" ? "top-center" : "top-right"}
+      role={variant === "sheet" ? "dialog" : undefined}
+      aria-label={variant === "sheet" ? "Zaps" : undefined}
     >
       <div className="notification-panel-header">
-        <span className="notification-panel-title">Notifications</span>
+        <span className="notification-panel-title">Zaps</span>
       </div>
 
       {displayed.length === 0 ? (
@@ -146,6 +151,17 @@ export default function NotificationPanel({
         </div>
       )}
 
+      {variant === "sheet" && (
+        <div className="notification-panel-close-bar">
+          <button
+            type="button"
+            className="notification-panel-close"
+            onClick={onClose}
+          >
+            Close
+          </button>
+        </div>
+      )}
     </div>
   );
 }
