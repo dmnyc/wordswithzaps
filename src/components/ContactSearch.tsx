@@ -21,7 +21,7 @@ export default function ContactSearch({ onSelect, onClose }: ContactSearchProps)
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
+    let canceled = false;
     if (debounceRef.current) clearTimeout(debounceRef.current);
     const trimmed = query.trim();
     if (!trimmed) {
@@ -34,20 +34,20 @@ export default function ContactSearch({ onSelect, onClose }: ContactSearchProps)
     debounceRef.current = setTimeout(async () => {
       try {
         const profiles = await searchProfiles(trimmed, 15);
-        if (cancelled) return;
+        if (canceled) return;
         setResults(profiles);
       } catch {
-        if (cancelled) return;
+        if (canceled) return;
         setResults([]);
       } finally {
-        if (!cancelled) {
+        if (!canceled) {
           setSearching(false);
         }
       }
     }, 300);
 
     return () => {
-      cancelled = true;
+      canceled = true;
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
   }, [query]);

@@ -15,7 +15,7 @@
  */
 
 import { NDKEvent } from "@nostr-dev-kit/ndk";
-import { getNDK } from "../../nostr/client";
+import { fetchOwnEvents, getNDK } from "../../nostr/client";
 import {
   encryptMessage,
   decryptMessage,
@@ -346,6 +346,12 @@ export async function backupNwcToNostr(
 
   const ndkEvent = new NDKEvent(ndk);
   ndkEvent.kind = NWC_BACKUP_EVENT_KIND;
+  // Must strictly supersede any tombstone we published (which may be dated
+  // slightly in the future), otherwise the tombstone wins the replaceable tie.
+  ndkEvent.created_at = Math.max(
+    Math.floor(Date.now() / 1000),
+    (lastTombstoneCreatedAt.get(pubkey) ?? 0) + 1,
+  );
   ndkEvent.content = encryptedContent;
   ndkEvent.tags = [
     ["d", WWZ_NWC_BACKUP_DTAG],
@@ -376,22 +382,15 @@ export async function backupNwcToNostr(
 export async function listNwcBackups(
   pubkey: string,
 ): Promise<NwcBackupItem[]> {
-  const ndk = getNDK();
-
-  const events = await withTimeout(
-    ndk.fetchEvents(
-      {
-        kinds: [NWC_BACKUP_EVENT_KIND],
-        authors: [pubkey],
-        "#d": COMPATIBLE_NWC_BACKUP_DTAGS,
-      },
-      { closeOnEose: true },
-    ),
-    RELAY_FETCH_TIMEOUT_MS,
-    "Relay fetch for NWC backups",
+  // Never rejects: a hung relay can't discard backups other relays returned.
+  const events = new Set(
+    await fetchOwnEvents(pubkey, {
+      kinds: [NWC_BACKUP_EVENT_KIND],
+      "#d": COMPATIBLE_NWC_BACKUP_DTAGS,
+    }),
   );
 
-  if (!events || events.size === 0) {
+  if (events.size === 0) {
     return [];
   }
 
@@ -401,6 +400,8 @@ export async function listNwcBackups(
   }
 
   const dedupedByKey = new Map<string, NwcBackupItem>();
+  // Keys whose current label came from a user-supplied wallet name (not a fallback).
+  const customNamedKeys = new Set<string>();
 
   for (const { event, dTag, createdAt } of liveEvents) {
     const source = SOURCE_BY_DTAG.get(dTag);
@@ -453,12 +454,19 @@ export async function listNwcBackups(
         if (dTag === WWZ_NWC_BACKUP_DTAG) {
           existing.isOwnBackup = true;
         }
-        if (entry.name && existing.walletName === (existing.relayHost || "NWC Wallet")) {
-          existing.walletName = entry.name;
+        // Fill in a custom name (e.g. Amethyst's) only when the newer entry
+        // fell back to a generated label (lud16 / relay host / "NWC Wallet").
+        const customName = entry.name?.trim();
+        if (customName && !customNamedKeys.has(key)) {
+          existing.walletName = customName;
+          customNamedKeys.add(key);
         }
         continue;
       }
 
+      if (entry.name?.trim()) {
+        customNamedKeys.add(key);
+      }
       dedupedByKey.set(key, {
         id: `${event.id || `${dTag}:${createdAt}`}:${idx}`,
         dTag,
@@ -488,19 +496,10 @@ export async function checkOwnNwcBackupStatus(
   pubkey: string,
 ): Promise<{ exists: boolean; createdAt?: number }> {
   try {
-    const ndk = getNDK();
-    const events = await withTimeout(
-      ndk.fetchEvents(
-        {
-          kinds: [NWC_BACKUP_EVENT_KIND],
-          authors: [pubkey],
-          "#d": [WWZ_NWC_BACKUP_DTAG],
-        },
-        { closeOnEose: true },
-      ),
-      RELAY_FETCH_TIMEOUT_MS,
-      "Relay fetch for Words With Zaps NWC backup",
-    );
+    const events = await fetchOwnEvents(pubkey, {
+      kinds: [NWC_BACKUP_EVENT_KIND],
+      "#d": [WWZ_NWC_BACKUP_DTAG],
+    });
 
     const live = selectLiveNwcBackupEvents(events || []);
     if (live.length === 0) {
@@ -511,6 +510,9 @@ export async function checkOwnNwcBackupStatus(
     return { exists: false };
   }
 }
+
+/** Last tombstone `created_at` we published per pubkey (this session). */
+const lastTombstoneCreatedAt = new Map<string, number>();
 
 /**
  * Delete Words With Zaps' own NWC backup (`wordswithzaps-nwc-backup`) from relays.
@@ -555,12 +557,16 @@ export async function deleteNwcBackupFromNostr(pubkey: string): Promise<void> {
     RELAY_FETCH_TIMEOUT_MS,
     "Event publishing",
   );
+  lastTombstoneCreatedAt.set(pubkey, createdAt);
 
   // Courtesy NIP-09 deletion request for relays that honor kind 5
   try {
     const deletion = new NDKEvent(ndk);
     deletion.kind = 5;
-    deletion.created_at = createdAt;
+    // NIP-09 `a` deletions remove versions up to the request's created_at.
+    // Date it just before the tombstone so it removes the old backup but never
+    // the tombstone itself or any backup re-saved afterward.
+    deletion.created_at = createdAt - 1;
     deletion.content = "Delete Words With Zaps NWC backup";
     deletion.tags = [
       ["a", `${NWC_BACKUP_EVENT_KIND}:${pubkey}:${WWZ_NWC_BACKUP_DTAG}`],

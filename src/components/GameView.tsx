@@ -199,11 +199,11 @@ export function GameView({
 
   useEffect(() => {
     if (!gameThreadContext) return;
-    let cancelled = false;
+    let canceled = false;
     setLoadingGameThread(true);
     fetchGameThread(gameThreadContext)
       .then((found) => {
-        if (!cancelled) {
+        if (!canceled) {
           setGameThread(found);
         }
       })
@@ -211,12 +211,12 @@ export function GameView({
         // Non-fatal: keep cached thread if any
       })
       .finally(() => {
-        if (!cancelled) {
+        if (!canceled) {
           setLoadingGameThread(false);
         }
       });
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [
     gameThreadContext,
@@ -256,40 +256,40 @@ export function GameView({
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
+    let canceled = false;
     if (!opponentPubkey) {
       setOpponentDisplayName(null);
       return;
     }
     fetchProfile(opponentPubkey)
       .then((profile) => {
-        if (cancelled) return;
+        if (canceled) return;
         setOpponentDisplayName(profile?.displayName || profile?.name || null);
         setOpponentPicture(profile?.picture || null);
       })
       .catch(() => {
-        if (!cancelled) {
+        if (!canceled) {
           setOpponentDisplayName(null);
           setOpponentPicture(null);
         }
       });
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [opponentPubkey]);
 
   useEffect(() => {
     if (!myPubkey) return;
-    let cancelled = false;
+    let canceled = false;
     fetchProfile(myPubkey)
       .then((profile) => {
-        if (!cancelled) setMyPicture(profile?.picture || null);
+        if (!canceled) setMyPicture(profile?.picture || null);
       })
       .catch(() => {
-        if (!cancelled) setMyPicture(null);
+        if (!canceled) setMyPicture(null);
       });
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [myPubkey]);
 

@@ -8,7 +8,7 @@
  */
 
 import { NDKEvent } from "@nostr-dev-kit/ndk";
-import { getNDK } from "../../nostr/client";
+import { fetchOwnEvents, getNDK } from "../../nostr/client";
 import {
   encryptMessage,
   decryptMessage,
@@ -230,20 +230,12 @@ export async function listSparkBackups(
     pubkey.slice(0, 8) + "...",
   );
 
-  const ndk = getNDK();
-
-  const filter = {
-    kinds: [BACKUP_EVENT_KIND],
-    authors: [pubkey],
-  };
-
-  const events = await withTimeout(
-    ndk.fetchEvents(filter, { closeOnEose: true }),
-    RELAY_FETCH_TIMEOUT,
-    "Relay fetch for Spark backups",
+  // Never rejects: a hung relay can't discard backups other relays returned.
+  const events = new Set(
+    await fetchOwnEvents(pubkey, { kinds: [BACKUP_EVENT_KIND] }),
   );
 
-  if (!events || events.size === 0) {
+  if (events.size === 0) {
     console.log("[Spark Backup] No backup events found");
     return [];
   }

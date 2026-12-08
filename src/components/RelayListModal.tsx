@@ -85,16 +85,16 @@ export function RelayListModal({
 
   useEffect(() => {
     if (!open || !pubkey) return;
-    let cancelled = false;
+    let canceled = false;
 
     setNip65Loading(true);
     setNip65Error(null);
     checkNip65RelayListStatus(pubkey)
       .then((result) => {
-        if (!cancelled) setNip65Result(result);
+        if (!canceled) setNip65Result(result);
       })
       .catch(() => {
-        if (!cancelled) {
+        if (!canceled) {
           setNip65Result({
             status: "unreachable",
             relays: { read: [], write: [], all: [] },
@@ -103,11 +103,11 @@ export function RelayListModal({
         }
       })
       .finally(() => {
-        if (!cancelled) setNip65Loading(false);
+        if (!canceled) setNip65Loading(false);
       });
 
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [open, pubkey]);
 

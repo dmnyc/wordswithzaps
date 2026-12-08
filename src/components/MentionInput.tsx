@@ -58,7 +58,7 @@ export default function MentionInput({
 
   // Search profiles when mention query changes
   useEffect(() => {
-    let cancelled = false;
+    let canceled = false;
     if (debounceRef.current) clearTimeout(debounceRef.current);
 
     if (mentionQuery === null || mentionQuery.length < 1) {
@@ -71,20 +71,20 @@ export default function MentionInput({
     debounceRef.current = setTimeout(async () => {
       try {
         const results = await searchProfiles(mentionQuery, 6);
-        if (cancelled) return;
+        if (canceled) return;
         setMentionResults(results);
       } catch {
-        if (cancelled) return;
+        if (canceled) return;
         setMentionResults([]);
       } finally {
-        if (!cancelled) {
+        if (!canceled) {
           setSearching(false);
         }
       }
     }, 250);
 
     return () => {
-      cancelled = true;
+      canceled = true;
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
   }, [mentionQuery]);

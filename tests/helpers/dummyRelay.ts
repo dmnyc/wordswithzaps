@@ -158,6 +158,8 @@ export class DummyNostrRelay {
   public receivedRequests: Array<{ subId: string; filters: RelayFilter[] }> =
     [];
   public url = "";
+  /** Artificial delay before answering a REQ (simulates a slow relay). */
+  public reqDelayMs = 0;
 
   private handleMessage(socket: NodeSocket, raw: string): void {
     let parsed: unknown;
@@ -222,10 +224,18 @@ export class DummyNostrRelay {
       const ordered = Array.from(matched.values()).sort(
         (a, b) => b.created_at - a.created_at,
       );
-      for (const ev of ordered) {
-        sendWsText(socket, JSON.stringify(["EVENT", subId, ev]));
+      const respond = () => {
+        if (socket.destroyed || !socket.writable) return;
+        for (const ev of ordered) {
+          sendWsText(socket, JSON.stringify(["EVENT", subId, ev]));
+        }
+        sendWsText(socket, JSON.stringify(["EOSE", subId]));
+      };
+      if (this.reqDelayMs > 0) {
+        setTimeout(respond, this.reqDelayMs);
+      } else {
+        respond();
       }
-      sendWsText(socket, JSON.stringify(["EOSE", subId]));
       return;
     }
 

@@ -7,6 +7,8 @@ export {
   NwcSessionClient,
   connectNwcWallet,
   disconnectNwcWallet,
+  NwcConnectAbortedError,
+  NwcTimeoutError,
   getNwcBalance,
   payNwcInvoice,
   makeNwcInvoice,
@@ -21,6 +23,7 @@ export {
   type NwcCapabilities,
   type NwcState,
   type NwcEncryptionScheme,
+  type ConnectNwcOptions,
 } from "./client";
 
 export {

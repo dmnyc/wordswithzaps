@@ -28,7 +28,7 @@ export function OpponentSearch({
   const normalizedPubkey = normalizePubkey(trimmedValue);
 
   useEffect(() => {
-    let cancelled = false;
+    let canceled = false;
 
     if (trimmedValue.length < 3) {
       setResults([]);
@@ -46,22 +46,22 @@ export function OpponentSearch({
       setShowDropdown(true);
       try {
         const profiles = await searchProfiles(trimmedValue, 20);
-        if (cancelled) return;
+        if (canceled) return;
         setResults(profiles);
         setSelectedIndex(0);
       } catch (error) {
-        if (cancelled) return;
+        if (canceled) return;
         console.error("Opponent search failed:", error);
         setResults([]);
       } finally {
-        if (!cancelled) {
+        if (!canceled) {
           setLoading(false);
         }
       }
     }, 300);
 
     return () => {
-      cancelled = true;
+      canceled = true;
       if (searchTimeoutRef.current) {
         clearTimeout(searchTimeoutRef.current);
       }

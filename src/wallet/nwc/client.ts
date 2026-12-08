@@ -28,11 +28,23 @@ const NWC_INFO_KIND = 13194;
 const NWC_REQUEST_KIND = 23194;
 const NWC_RESPONSE_KIND = 23195;
 
-const INFO_EVENT_TIMEOUT_MS = 4000;
+const INFO_EVENT_TIMEOUT_MS = 6000;
+/** Per-scheme probe when the wallet's info event (and thus its encryption) is unknown. */
+const ENCRYPTION_PROBE_TIMEOUT_MS = 8000;
 const GET_INFO_TIMEOUT_MS = 10000;
 const DEFAULT_RPC_TIMEOUT_MS = 30000;
 
 export type NwcEncryptionScheme = "nip44_v2" | "nip04";
+
+/** The wallet service never answered a request (vs. answering with an error). */
+export class NwcTimeoutError extends Error {
+  constructor(method: string) {
+    super(
+      `NWC request "${method}" timed out. Check that your wallet is online and the relay is reachable.`,
+    );
+    this.name = "NwcTimeoutError";
+  }
+}
 
 export interface ParsedNwcUri {
   rawUri: string;
@@ -269,6 +281,8 @@ export class NwcSessionClient {
   private readonly clientPubkey: string;
   private readonly pool: SimplePool;
   private encryption: NwcEncryptionScheme = "nip04";
+  /** True once the wallet's kind:13194 info event told us its encryption. */
+  private encryptionKnown = false;
   private methods: string[] = [];
   private alias: string | null = null;
   private lud16: string | null;
@@ -284,6 +298,14 @@ export class NwcSessionClient {
 
   getEncryption(): NwcEncryptionScheme {
     return this.encryption;
+  }
+
+  isEncryptionKnown(): boolean {
+    return this.encryptionKnown;
+  }
+
+  setEncryption(scheme: NwcEncryptionScheme): void {
+    this.encryption = scheme;
   }
 
   getMethods(): string[] {
@@ -320,6 +342,8 @@ export class NwcSessionClient {
       ]);
 
       if (!event) return;
+      // Per NIP-47, an info event without an encryption tag means NIP-04 only.
+      this.encryptionKnown = true;
 
       const encTag = event.tags.find((t) => t[0] === "encryption");
       if (encTag?.[1]) {
@@ -451,11 +475,7 @@ export class NwcSessionClient {
       };
 
       const timer = setTimeout(() => {
-        finishReject(
-          new Error(
-            `NWC request "${method}" timed out. Check that your wallet is online and the relay is reachable.`,
-          ),
-        );
+        finishReject(new NwcTimeoutError(method));
       }, timeoutMs);
 
       // Subscribe BEFORE publishing so we never miss an ephemeral 23195 reply
@@ -502,7 +522,7 @@ export class NwcSessionClient {
     });
   }
 
-  async getInfo(): Promise<{
+  async getInfo(timeoutMs: number = GET_INFO_TIMEOUT_MS): Promise<{
     alias?: string;
     methods?: string[];
     lud16?: string;
@@ -511,7 +531,7 @@ export class NwcSessionClient {
       alias?: string;
       methods?: string[];
       lud16?: string;
-    }>("get_info", {}, GET_INFO_TIMEOUT_MS);
+    }>("get_info", {}, timeoutMs);
 
     if (typeof result.alias === "string" && result.alias.trim()) {
       this.alias = result.alias.trim();
@@ -691,9 +711,37 @@ export function getNwcLightningAddress(): string | null {
 }
 
 /**
- * Connect to an NWC wallet URI, negotiate NIP-47 capabilities, and fetch balance.
+ * Bumped by every connect attempt and every disconnect. A connect only
+ * commits if no newer connect/disconnect happened while it was verifying.
  */
-export async function connectNwcWallet(uri: string): Promise<NwcState> {
+let connectGeneration = 0;
+
+export class NwcConnectAbortedError extends Error {
+  constructor(message = "NWC connection was superseded before it completed.") {
+    super(message);
+    this.name = "NwcConnectAbortedError";
+  }
+}
+
+export interface ConnectNwcOptions {
+  /**
+   * Called after the new session is verified, right before it replaces the
+   * active session. Return false to discard the new session and keep the
+   * current one untouched (throws `NwcConnectAbortedError`).
+   */
+  shouldCommit?: () => boolean;
+}
+
+/**
+ * Connect to an NWC wallet URI, negotiate NIP-47 capabilities, and fetch balance.
+ *
+ * The new session is fully verified before it replaces the active one, so a
+ * bad URI (or a superseded/aborted attempt) never tears down a working wallet.
+ */
+export async function connectNwcWallet(
+  uri: string,
+  options: ConnectNwcOptions = {},
+): Promise<NwcState> {
   const parsed = parseNwcUri(uri);
   if (!parsed) {
     throw new Error(
@@ -701,13 +749,7 @@ export async function connectNwcWallet(uri: string): Promise<NwcState> {
     );
   }
 
-  // Close any existing session before opening the new one
-  if (activeClient) {
-    activeClient.close();
-    activeClient = null;
-    activeUri = null;
-  }
-
+  const generation = ++connectGeneration;
   const client = new NwcSessionClient(parsed);
 
   try {
@@ -716,11 +758,36 @@ export async function connectNwcWallet(uri: string): Promise<NwcState> {
     let verified = false;
     let initialBalance: number | null = null;
 
-    // Try get_info first to populate alias, methods, and lud16
-    const advertisedMethods = client.getMethods();
-    if (
-      advertisedMethods.length === 0 ||
-      advertisedMethods.includes("get_info")
+    if (!client.isEncryptionKnown()) {
+      // The info event didn't arrive in time, so the wallet's encryption is
+      // unknown. Defaulting to NIP-04 would make a NIP-44-only wallet silently
+      // ignore us, so probe NIP-44 (modern) first, then NIP-04 (legacy).
+      let schemeConfirmed = false;
+      for (const scheme of ["nip44_v2", "nip04"] as const) {
+        client.setEncryption(scheme);
+        try {
+          await client.getInfo(ENCRYPTION_PROBE_TIMEOUT_MS);
+          verified = true;
+          schemeConfirmed = true;
+          break;
+        } catch (probeErr) {
+          if (probeErr instanceof NwcTimeoutError) continue;
+          // The wallet answered (e.g. get_info not implemented), so this
+          // scheme works; fall through to get_balance below.
+          console.warn("[NWC] get_info failed, trying get_balance:", probeErr);
+          schemeConfirmed = true;
+          break;
+        }
+      }
+      if (!schemeConfirmed) {
+        throw new Error(
+          "NWC wallet did not respond (tried NIP-44 and NIP-04). Check that the wallet is online and that this connection hasn't been revoked in your wallet app.",
+        );
+      }
+    } else if (
+      // Try get_info first to populate alias, methods, and lud16
+      client.getMethods().length === 0 ||
+      client.getMethods().includes("get_info")
     ) {
       try {
         await client.getInfo();
@@ -749,6 +816,17 @@ export async function connectNwcWallet(uri: string): Promise<NwcState> {
       );
     }
 
+    if (
+      generation !== connectGeneration ||
+      (options.shouldCommit && !options.shouldCommit())
+    ) {
+      throw new NwcConnectAbortedError();
+    }
+
+    // Verified: only now replace the previous session.
+    if (activeClient && activeClient !== client) {
+      activeClient.close();
+    }
     activeClient = client;
     activeUri = parsed.rawUri;
 
@@ -776,6 +854,8 @@ export async function connectNwcWallet(uri: string): Promise<NwcState> {
  * Disconnect the active NWC session and close its relay connections.
  */
 export function disconnectNwcWallet(): void {
+  // Invalidate any connect that is still verifying.
+  connectGeneration++;
   if (activeClient) {
     activeClient.close();
     activeClient = null;

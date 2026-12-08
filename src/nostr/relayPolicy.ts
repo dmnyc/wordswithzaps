@@ -45,13 +45,21 @@ export const STARTER_PICK = 3;
 export const STARTER_MAX = 4;
 
 /**
- * Normalize a relay URL (trim, lowercase, strip trailing slashes).
+ * Normalize a relay URL: trim, lowercase ONLY the scheme and host, and strip
+ * trailing slashes. Paths and query strings are case-sensitive (e.g. auth
+ * tokens or inbox paths) and are preserved exactly as the user entered them.
  */
 export function normalizeStarterRelayUrl(url: string): string {
-  return String(url || "")
-    .trim()
-    .toLowerCase()
-    .replace(/\/+$/, "");
+  const trimmed = String(url || "").trim();
+  const match = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#]*)(.*)$/i.exec(trimmed);
+  if (!match) {
+    return trimmed.replace(/\/+$/, "");
+  }
+  const [, scheme, authority, rest] = match;
+  return (scheme.toLowerCase() + authority.toLowerCase() + rest).replace(
+    /\/+$/,
+    "",
+  );
 }
 
 /**

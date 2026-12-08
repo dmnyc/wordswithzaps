@@ -221,23 +221,23 @@ function FundsView({
       return;
     }
 
-    let cancelled = false;
+    let canceled = false;
     const timer = setTimeout(() => {
       parseSparkPaymentInput(trimmedSend)
         .then((res) => {
-          if (!cancelled) {
+          if (!canceled) {
             setParsedSend(res);
           }
         })
         .catch(() => {
-          if (!cancelled) {
+          if (!canceled) {
             setParsedSend(null);
           }
         });
     }, 150);
 
     return () => {
-      cancelled = true;
+      canceled = true;
       clearTimeout(timer);
     };
   }, [isSparkWallet, trimmedSend, subView]);
@@ -1082,11 +1082,11 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
     }
     if (pubkeys.size === 0) return;
 
-    let cancelled = false;
+    let canceled = false;
     for (const pubkey of pubkeys) {
       fetchProfile(pubkey)
         .then((profile) => {
-          if (cancelled) return;
+          if (canceled) return;
           setZapProfiles((prev) => {
             const next = new Map(prev);
             next.set(pubkey, {
@@ -1101,7 +1101,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
         });
     }
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [transactions]); // eslint-disable-line react-hooks/exhaustive-deps
 

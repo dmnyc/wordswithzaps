@@ -315,6 +315,11 @@
     color: #ffe070;
 }
 
+.relay-count-temporary {
+    color: #9a9a9a;
+    font-weight: 400;
+}
+
 .menu-section-title {
     font-size: 11px;
     text-transform: uppercase;

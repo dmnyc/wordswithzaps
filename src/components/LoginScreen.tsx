@@ -406,7 +406,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
           onConnected();
         })
         .catch(() => {
-          // Error handled by hook or cancelled
+          // Error handled by hook or canceled
         });
     } catch {
       // Error handled by hook

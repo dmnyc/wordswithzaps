@@ -28,7 +28,11 @@ import {
   type Nip65RelayEntry,
   type UserRelayList,
 } from "../types/nostr";
-import { buildNip65Tags, validateNip65Entries } from "./relayPolicy";
+import {
+  buildNip65Tags,
+  normalizeStarterRelayUrl,
+  validateNip65Entries,
+} from "./relayPolicy";
 
 // Timeout configuration
 const NIP07_SIGNER_TIMEOUT = 30000; // 30 seconds for NIP-07 signer operations
@@ -90,7 +94,8 @@ function notifyUserRelaysLoaded(pubkey: string, relays: string[]): void {
 }
 
 export function normalizeRelayUrl(relay: string): string {
-  return relay.trim().toLowerCase().replace(/\/+$/, "");
+  // Lowercase scheme + host only; relay paths/query strings are case-sensitive.
+  return normalizeStarterRelayUrl(relay);
 }
 
 function isRelayConnected(relay: NDKRelay): boolean {
@@ -206,7 +211,12 @@ export async function initializeNDK(
 
   ndkInstance = new NDK({
     explicitRelayUrls: relays,
+    // The app loads the user's NIP-65 relays itself (capped, see
+    // loadUserRelays). NDK's default would also add every relay in the user's
+    // list AND the browser extension's own relay list, uncapped.
+    autoConnectUserRelays: false,
   });
+  markCoreRelays(relays);
 
   if (options.autoConnect !== false) {
     // Connect in background - don't block on relay connections
@@ -845,8 +855,101 @@ export async function getDiscoveryRelayUrls(
 /**
  * Add relays to NDK pool dynamically (in parallel so one slow relay doesn't block others)
  */
+// ── Core vs. temporary relays ─────────────────────────────────────────────
+//
+// "Core" relays are the ones the app deliberately keeps for the session: the
+// defaults, the user's capped NIP-65 list, and their DM inbox relays. Everything
+// else in NDK's pool is temporary (opponents' inboxes, metadata indexers,
+// outbox-model author relays) and comes and goes.
+
+const coreRelayUrls = new Set<string>();
+
+/** Remember relays as the user's own for this session. */
+export function markCoreRelays(urls: string[]): void {
+  for (const url of urls) {
+    const normalized = normalizeRelayUrl(url);
+    if (normalized) coreRelayUrls.add(normalized);
+  }
+}
+
+/** The user's own relays for this session (defaults, NIP-65, DM inbox). */
+export function getCoreRelayUrls(): string[] {
+  return Array.from(coreRelayUrls).sort();
+}
+
+function findPoolRelay(ndk: NDK, url: string): NDKRelay | undefined {
+  const target = normalizeRelayUrl(url);
+  for (const relay of ndk.pool.relays.values()) {
+    if (normalizeRelayUrl(relay.url) === target) return relay;
+  }
+  return undefined;
+}
+
+/**
+ * NDK drops a temporary relay 30s after it was added, even while a long-lived
+ * subscription still depends on it. Cancel that timer so the relay stays.
+ */
+function cancelTemporaryRemoval(ndk: NDK, relay: NDKRelay): void {
+  const timers = (
+    ndk.pool as unknown as {
+      temporaryRelayTimers?: Map<string, ReturnType<typeof setTimeout>>;
+    }
+  ).temporaryRelayTimers;
+  const timer = timers?.get(relay.url);
+  if (timer) {
+    clearTimeout(timer);
+    timers?.delete(relay.url);
+  }
+}
+
+const pinnedRelayCounts = new Map<string, number>();
+
+/**
+ * Keep relays connected for as long as a long-lived subscription needs them
+ * (e.g. DM partners' relays). Returns a release function; when the last pin on
+ * a non-core relay is released, it is removed from the pool.
+ */
+export function pinRelays(urls: string[]): () => void {
+  const ndk = getNDK();
+  const pinned = mergeRelayUrls(urls);
+  for (const url of pinned) {
+    let relay = findPoolRelay(ndk, url);
+    if (!relay) {
+      relay = ndk.pool.getRelay(url, true, false);
+    } else {
+      cancelTemporaryRemoval(ndk, relay);
+      if (!isRelayConnected(relay)) relay.connect().catch(() => {});
+    }
+    pinnedRelayCounts.set(url, (pinnedRelayCounts.get(url) ?? 0) + 1);
+  }
+
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    for (const url of pinned) {
+      const remaining = (pinnedRelayCounts.get(url) ?? 1) - 1;
+      if (remaining > 0) {
+        pinnedRelayCounts.set(url, remaining);
+        continue;
+      }
+      pinnedRelayCounts.delete(url);
+      if (coreRelayUrls.has(url)) continue;
+      const relay = ndkInstance ? findPoolRelay(ndkInstance, url) : undefined;
+      if (relay) ndkInstance?.pool.removeRelay(relay.url);
+    }
+  };
+}
+
 export async function addRelaysToPool(relays: string[]): Promise<void> {
   const ndk = getNDK();
+  markCoreRelays(relays);
+  // Relays already in the pool as temporaries must not expire now that the
+  // user's list includes them.
+  for (const url of mergeRelayUrls(relays)) {
+    const relay = findPoolRelay(ndk, url);
+    if (relay) cancelTemporaryRemoval(ndk, relay);
+  }
   const existingNormalized = new Set(
     Array.from(ndk.pool.relays.values()).map((r) => normalizeRelayUrl(r.url)),
   );
@@ -904,6 +1007,15 @@ export function clearRelayCache(): void {
 }
 
 /**
+ * Forget the previous account's relays on logout, keeping only the defaults
+ * NDK was started with.
+ */
+export function resetCoreRelays(): void {
+  coreRelayUrls.clear();
+  markCoreRelays(ndkInstance?.explicitRelayUrls ?? DEFAULT_RELAYS);
+}
+
+/**
  * Get count of connected relays
  */
 export function getConnectedRelayCount(): number {
@@ -912,6 +1024,28 @@ export function getConnectedRelayCount(): number {
     return ndkInstance.pool.connectedRelays().length;
   } catch {
     return 0;
+  }
+}
+
+/**
+ * Connected relays split into the user's own (core) and temporary ones
+ * (opponents' inboxes, indexers, DM partners' relays, outbox lookups).
+ */
+export function getConnectedRelayBreakdown(): {
+  core: number;
+  temporary: number;
+} {
+  if (!ndkInstance) return { core: 0, temporary: 0 };
+  try {
+    let core = 0;
+    let temporary = 0;
+    for (const relay of ndkInstance.pool.connectedRelays()) {
+      if (coreRelayUrls.has(normalizeRelayUrl(relay.url))) core++;
+      else temporary++;
+    }
+    return { core, temporary };
+  } catch {
+    return { core: 0, temporary: 0 };
   }
 }
 
@@ -954,6 +1088,7 @@ export function disconnect(): void {
   }
   // Clear relay cache on disconnect
   clearRelayCache();
+  resetCoreRelays();
 }
 
 /**
@@ -1016,7 +1151,24 @@ const RELAY_READY_WAIT_MS = 2000;
  */
 export async function fetchEvents(
   filter: NDKFilter,
-  options: { relayUrls?: string[]; timeoutMs?: number } = {},
+  options: {
+    relayUrls?: string[];
+    timeoutMs?: number;
+    /**
+     * Ignore NDK's grouped EOSE (fires once >=2 relays / >=50% answered) and
+     * keep collecting until EVERY connected relay answered (EOSE or CLOSED) or
+     * the timeout hits. Use for lookups where a slower relay may hold the only
+     * copy (e.g. wallet backups). Never rejects: on timeout it returns whatever
+     * was collected so one hung relay can't discard other relays' results.
+     */
+    waitForAllRelays?: boolean;
+    /**
+     * With `waitForAllRelays`: once the first relay has answered, wait at most
+     * this long for the rest, so one hung relay can't hold the result until
+     * the full timeout. Omit to wait for every relay (up to `timeoutMs`).
+     */
+    graceAfterFirstAnswerMs?: number;
+  } = {},
 ): Promise<NDKEvent[]> {
   const ndk = await ensureNDK();
   const timeoutMs = options.timeoutMs ?? FETCH_EVENTS_TIMEOUT_MS;
@@ -1038,17 +1190,33 @@ export async function fetchEvents(
     );
   }
 
+  // Relays expected to answer (only those connected when the query starts).
+  const expectedRelays = new Set(
+    (relaySet
+      ? Array.from(relaySet.relays)
+      : Array.from(ndk.pool.relays.values())
+    )
+      .filter(isRelayConnected)
+      .map((r) => normalizeRelayUrl(r.url)),
+  );
+
   return new Promise((resolve) => {
     const events = new Map<string, NDKEvent>();
+    const closedRelays = new Set<string>();
     const subscription = ndk.subscribe(filter, {
-      closeOnEose: true,
+      closeOnEose: !options.waitForAllRelays,
       ...(relaySet ? { relaySet } : {}),
     });
     let settled = false;
+    let pollId: ReturnType<typeof setInterval> | undefined;
+    let graceId: ReturnType<typeof setTimeout> | undefined;
 
     const finalize = () => {
       if (settled) return;
       settled = true;
+      clearTimeout(timeoutId);
+      if (pollId) clearInterval(pollId);
+      if (graceId) clearTimeout(graceId);
       subscription.stop();
       resolve(Array.from(events.values()));
     };
@@ -1069,11 +1237,94 @@ export async function fetchEvents(
       }
     });
 
-    subscription.on("eose", () => {
-      clearTimeout(timeoutId);
-      finalize();
-    });
+    if (options.waitForAllRelays) {
+      const allAnswered = () => {
+        // Nothing connected yet: keep collecting until the timeout.
+        if (expectedRelays.size === 0) return false;
+        const eosed = new Set(
+          Array.from(subscription.eosesSeen ?? []).map((r) =>
+            normalizeRelayUrl(r.url),
+          ),
+        );
+        if (
+          options.graceAfterFirstAnswerMs !== undefined &&
+          !graceId &&
+          (eosed.size > 0 || closedRelays.size > 0)
+        ) {
+          graceId = setTimeout(finalize, options.graceAfterFirstAnswerMs);
+        }
+        for (const url of expectedRelays) {
+          if (!eosed.has(url) && !closedRelays.has(url)) return false;
+        }
+        return true;
+      };
+      subscription.on("closed", (relay: NDKRelay) => {
+        closedRelays.add(normalizeRelayUrl(relay.url));
+        if (allAnswered()) finalize();
+      });
+      // NDK has no per-relay EOSE event; poll its per-relay set.
+      pollId = setInterval(() => {
+        if (allAnswered()) finalize();
+      }, 100);
+    } else {
+      subscription.on("eose", () => {
+        finalize();
+      });
+    }
   });
+}
+
+/**
+ * Fetch the user's own events (e.g. NIP-78 wallet backups) from every place
+ * they are likely stored: the current pool, the user's NIP-65 write (outbox)
+ * relays, and DEFAULT_RELAYS. Waits for every connected relay to answer, but
+ * never rejects: a hung or auth-gated relay only delays the result up to
+ * `timeoutMs` and can't discard what other relays returned.
+ */
+export async function fetchOwnEvents(
+  pubkey: string,
+  filter: NDKFilter,
+  options: { timeoutMs?: number; graceAfterFirstAnswerMs?: number } = {},
+): Promise<NDKEvent[]> {
+  const ownFilter: NDKFilter = { ...filter, authors: [pubkey] };
+  const fetchOptions = {
+    timeoutMs: options.timeoutMs ?? 10000,
+    graceAfterFirstAnswerMs: options.graceAfterFirstAnswerMs ?? 4000,
+    waitForAllRelays: true,
+  };
+
+  const baseUrls = mergeRelayUrls(getCoreRelayUrls(), DEFAULT_RELAYS);
+  const baseSet = new Set(baseUrls.map(normalizeRelayUrl));
+
+  // Query the pool + defaults right away; look up the user's outbox relays in
+  // parallel (usually cached after login) and query any extra ones.
+  const [baseEvents, outboxEvents] = await Promise.all([
+    fetchEvents(ownFilter, { ...fetchOptions, relayUrls: baseUrls }),
+    fetchUserRelays(pubkey)
+      .then((userRelays) => {
+        const extra = userRelays.write.filter(
+          (url) => !baseSet.has(normalizeRelayUrl(url)),
+        );
+        return extra.length > 0
+          ? fetchEvents(ownFilter, { ...fetchOptions, relayUrls: extra })
+          : [];
+      })
+      .catch(() => [] as NDKEvent[]),
+  ]);
+
+  // Merge, keeping the newest version of each replaceable event.
+  const merged = new Map<string, NDKEvent>();
+  for (const event of [...baseEvents, ...outboxEvents]) {
+    const key =
+      typeof event.deduplicationKey === "function"
+        ? event.deduplicationKey()
+        : event.id;
+    const existing = merged.get(key);
+    if (!existing || (event.created_at || 0) > (existing.created_at || 0)) {
+      merged.set(key, event);
+    }
+  }
+  return Array.from(merged.values());
 }
 
 /**
@@ -1153,8 +1404,10 @@ export async function publishEvent(
  *
  * Fail-closed (modeled on Sidecar):
  * - `"published"`   => Relays returned a valid kind:10002 with at least one `r` tag.
- * - `"none"`        => At least one relay connected and answered EOSE with no kind:10002.
- * - `"unreachable"` => No relays connected or the query timed out before EOSE.
+ * - `"none"`        => Every connected relay answered (EOSE/CLOSED, at least one EOSE)
+ *                      and none returned a kind:10002.
+ * - `"unreachable"` => No relays connected, or any connected relay failed to answer
+ *                      before the timeout.
  *                      Callers MUST NOT overwrite an account's relay list when unreachable.
  */
 export async function checkNip65RelayListStatus(
@@ -1180,8 +1433,10 @@ export async function checkNip65RelayListStatus(
 
   try {
     const ndk = ndkInstance ?? (await initializeNDK());
+    // The user's own relays plus defaults and indexers, not the whole pool:
+    // temporary relays (opponents' inboxes etc.) would only add ways to stall.
     const relayUrls = mergeRelayUrls(
-      getRelayUrls(),
+      getCoreRelayUrls(),
       DEFAULT_RELAYS,
       METADATA_RELAYS,
     );
@@ -1201,12 +1456,25 @@ export async function checkNip65RelayListStatus(
       };
     }
 
-    const { events, sawEose } = await new Promise<{
+    // Only relays that were connected when the query started count toward the
+    // "none" verdict. NDK's grouped `eose` fires once >=2 relays / >=50% answer,
+    // which is NOT enough to conclude an account has no relay list (a slower
+    // indexer such as purplepag.es may still hold it). We therefore track each
+    // relay's answer individually and only resolve early once every connected
+    // relay has answered.
+    const expectedRelays = new Set(
+      Array.from(relaySet.relays)
+        .filter(isRelayConnected)
+        .map((r) => normalizeRelayUrl(r.url)),
+    );
+
+    const { events, eoseRelays, answeredRelays } = await new Promise<{
       events: NDKEvent[];
-      sawEose: boolean;
+      eoseRelays: Set<string>;
+      answeredRelays: Set<string>;
     }>((resolve) => {
       const collected = new Map<string, NDKEvent>();
-      let eoseSeen = false;
+      const closedRelays = new Set<string>();
       let settled = false;
 
       const subscription = ndk.subscribe(
@@ -1216,22 +1484,46 @@ export async function checkNip65RelayListStatus(
           limit: 5,
         },
         {
-          closeOnEose: true,
+          // We stop the subscription ourselves once every relay answered.
+          closeOnEose: false,
           relaySet,
         },
       );
 
+      const eoseUrls = () =>
+        new Set(
+          Array.from(subscription.eosesSeen ?? []).map((r) =>
+            normalizeRelayUrl(r.url),
+          ),
+        );
+
+      const allAnswered = () => {
+        const eosed = eoseUrls();
+        for (const url of expectedRelays) {
+          if (!eosed.has(url) && !closedRelays.has(url)) return false;
+        }
+        return true;
+      };
+
       const finalize = () => {
         if (settled) return;
         settled = true;
+        clearTimeout(timeoutId);
+        clearInterval(pollId);
         subscription.stop();
+        const eosed = eoseUrls();
         resolve({
           events: Array.from(collected.values()),
-          sawEose: eoseSeen,
+          eoseRelays: eosed,
+          answeredRelays: new Set([...eosed, ...closedRelays]),
         });
       };
 
       const timeoutId = setTimeout(finalize, timeoutMs);
+      // NDK doesn't emit a per-relay EOSE event, so poll its per-relay set.
+      const pollId = setInterval(() => {
+        if (allAnswered()) finalize();
+      }, 100);
 
       subscription.on("event", (event: NDKEvent) => {
         const dedupKey =
@@ -1247,12 +1539,15 @@ export async function checkNip65RelayListStatus(
         }
       });
 
-      subscription.on("eose", () => {
-        eoseSeen = true;
-        clearTimeout(timeoutId);
-        finalize();
+      subscription.on("closed", (relay: NDKRelay) => {
+        closedRelays.add(normalizeRelayUrl(relay.url));
+        if (allAnswered()) finalize();
       });
     });
+
+    const everyRelayAnswered = Array.from(expectedRelays).every((url) =>
+      answeredRelays.has(url),
+    );
 
     if (events.length > 0) {
       const latest = events.sort(
@@ -1269,7 +1564,9 @@ export async function checkNip65RelayListStatus(
       }
     }
 
-    if (sawEose) {
+    // Fail closed: "none" requires that every relay connected at query time
+    // answered (EOSE or CLOSED) and at least one confirmed via EOSE.
+    if (everyRelayAnswered && eoseRelays.size > 0) {
       return {
         status: "none",
         relays: { read: [], write: [], all: [] },

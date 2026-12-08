@@ -33,6 +33,8 @@ interface NavBarProps {
   onShareGame?: () => void;
   connectionMethod?: "nip07" | "private-key" | "nip46" | null;
   relayCount?: number;
+  /** Temporary connections (opponents' inboxes, indexers, DM partners). */
+  temporaryRelayCount?: number;
   onOpenRelayList?: () => void;
   onOpenMessages?: (pubkey?: string) => void;
 }
@@ -67,9 +69,23 @@ export function NavBar({
   onShareGame,
   connectionMethod,
   relayCount,
+  temporaryRelayCount,
   onOpenRelayList,
   onOpenMessages,
 }: NavBarProps) {
+  const temporaryRelays = temporaryRelayCount ?? 0;
+  const relayCountTitle =
+    temporaryRelays > 0
+      ? `${relayCount ?? 0} of your relays, plus ${temporaryRelays} temporary connection${temporaryRelays === 1 ? "" : "s"} (opponents' and DM partners' relays, lookups)`
+      : `${relayCount ?? 0} of your relays`;
+  const relayCountLabel = (
+    <>
+      {relayCount ?? 0}
+      {temporaryRelays > 0 && (
+        <span className="relay-count-temporary"> +{temporaryRelays}</span>
+      )}
+    </>
+  );
   const [menuOpen, setMenuOpen] = useState(false);
   const [walletMenuOpen, setWalletMenuOpen] = useState(false);
   const [hideBalance, setHideBalance] = useState(() => {
@@ -115,7 +131,7 @@ export function NavBar({
       return;
     }
 
-    let cancelled = false;
+    let canceled = false;
 
     const loadProfile = async () => {
       try {
@@ -124,7 +140,7 @@ export function NavBar({
         // Ignore fetch errors; we'll still try to read cached profile.
       }
 
-      if (cancelled) return;
+      if (canceled) return;
       if (user.profile) {
         setProfileSnapshot({ ...user.profile });
       }
@@ -133,7 +149,7 @@ export function NavBar({
     loadProfile();
 
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [user?.pubkey]);
 
@@ -366,11 +382,12 @@ export function NavBar({
                       setMenuOpen(false);
                       onOpenRelayList();
                     }}
+                    title={relayCountTitle}
                   >
-                    {relayCount ?? 0}
+                    {relayCountLabel}
                   </button>
                 ) : (
-                  <span>{relayCount ?? 0}</span>
+                  <span title={relayCountTitle}>{relayCountLabel}</span>
                 )}
               </div>
             </div>

@@ -65,30 +65,30 @@ export default function DMPanel({
   // Fetch historical DMs from relays when opening the DM panel
   useEffect(() => {
     if (!open || !myPubkey) return;
-    let cancelled = false;
+    let canceled = false;
     setLoadingHistory(true);
     fetchDMHistory(myPubkey)
       .catch(() => {})
       .finally(() => {
-        if (!cancelled) setLoadingHistory(false);
+        if (!canceled) setLoadingHistory(false);
       });
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [open, myPubkey]);
 
   // Fetch full history for the active conversation partner when viewing a thread
   useEffect(() => {
     if (!open || view !== "thread" || !myPubkey || !activePubkey) return;
-    let cancelled = false;
+    let canceled = false;
     setLoadingThread(true);
     fetchConversationHistory(myPubkey, activePubkey)
       .catch(() => {})
       .finally(() => {
-        if (!cancelled) setLoadingThread(false);
+        if (!canceled) setLoadingThread(false);
       });
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [open, view, myPubkey, activePubkey]);
 

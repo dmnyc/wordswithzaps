@@ -60,21 +60,21 @@ export function ScoreBoard({
 
   useEffect(() => {
     const pubkeys = [player1.pubkey, player2.pubkey];
-    let cancelled = false;
+    let canceled = false;
     pubkeys.forEach(async (pubkey) => {
       try {
         const profile = await fetchProfile(pubkey);
-        if (!cancelled) {
+        if (!canceled) {
           setProfiles((prev) => ({ ...prev, [pubkey]: profile }));
         }
       } catch {
-        if (!cancelled) {
+        if (!canceled) {
           setProfiles((prev) => ({ ...prev, [pubkey]: null }));
         }
       }
     });
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [player1.pubkey, player2.pubkey]);
 

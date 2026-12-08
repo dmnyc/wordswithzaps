@@ -62,15 +62,15 @@ export default function NotificationPanel({
   // When opening the DMs tab, backfill historical DMs from relays if not yet fetched
   useEffect(() => {
     if (activeTab !== "messages" || !myPubkey) return;
-    let cancelled = false;
+    let canceled = false;
     setLoadingDMs(true);
     fetchDMHistory(myPubkey)
       .catch(() => {})
       .finally(() => {
-        if (!cancelled) setLoadingDMs(false);
+        if (!canceled) setLoadingDMs(false);
       });
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [activeTab, myPubkey]);
 

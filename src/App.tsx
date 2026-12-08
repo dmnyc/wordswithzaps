@@ -83,6 +83,7 @@ function App() {
     error,
     authMethod,
     relayCount,
+    temporaryRelayCount,
     relayUrls,
     connectedRelayUrls,
     nip46Progress,
@@ -318,17 +319,17 @@ function App() {
       setWalletRestoredForPubkey(null);
       return;
     }
-    let cancelled = false;
+    let canceled = false;
     const pubkey = user.pubkey;
     restoreWalletForUser(pubkey)
       .catch(() => {})
       .finally(() => {
-        if (!cancelled) {
+        if (!canceled) {
           setWalletRestoredForPubkey(pubkey);
         }
       });
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [isConnected, restoreWalletForUser, user?.pubkey]);
 
@@ -382,7 +383,7 @@ function App() {
     const user = getCurrentUser();
     if (!user?.pubkey) return;
 
-    let cancelled = false;
+    let canceled = false;
 
     const resolveOpponent = async () => {
       try {
@@ -408,7 +409,7 @@ function App() {
         }
 
         if (!meta || meta.players.length === 0) {
-          if (!cancelled) {
+          if (!canceled) {
             setPrefillGameId(null);
             setPrefillHintPubkey(null);
             setPrefillError(
@@ -420,7 +421,7 @@ function App() {
         }
 
         if (!meta.players.includes(user.pubkey)) {
-          if (cancelled) return;
+          if (canceled) return;
           const initialLabels = meta.players.map(truncateNpub);
           setPrefillGameId(null);
           setPrefillHintPubkey(null);
@@ -442,7 +443,7 @@ function App() {
         const opponent =
           meta.players.find((p) => p !== user.pubkey) || meta.players[0];
         if (!opponent) {
-          if (!cancelled) {
+          if (!canceled) {
             setPrefillGameId(null);
             setPrefillHintPubkey(null);
             setPrefillError("Could not determine opponent for this game.");
@@ -451,12 +452,12 @@ function App() {
           return;
         }
 
-        if (!cancelled) {
+        if (!canceled) {
           setGameSession({ gameId: prefillGameId, opponentPubkey: opponent });
           setScreen("game");
         }
       } catch (err) {
-        if (!cancelled) {
+        if (!canceled) {
           setPrefillGameId(null);
           setPrefillHintPubkey(null);
           setPrefillError(
@@ -470,7 +471,7 @@ function App() {
     resolveOpponent();
 
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [prefillGameId, prefillHintPubkey, isConnected, screen]);
 
@@ -478,12 +479,12 @@ function App() {
   useEffect(() => {
     if (!pendingEnrichment) return;
     const { players, myPubkey } = pendingEnrichment;
-    let cancelled = false;
+    let canceled = false;
     Promise.all([
       ...players.map((pk) => fetchProfile(pk).catch(() => null)),
       fetchProfile(myPubkey).catch(() => null),
     ]).then((profiles) => {
-      if (cancelled) return;
+      if (canceled) return;
       const labelFor = (
         pk: string,
         profile: { displayName?: string; name?: string } | null,
@@ -499,7 +500,7 @@ function App() {
       setPendingEnrichment(null);
     });
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [pendingEnrichment]);
 
@@ -588,6 +589,7 @@ function App() {
             onOpenAbout={handleOpenAbout}
             connectionMethod={authMethod}
             relayCount={relayCount}
+            temporaryRelayCount={temporaryRelayCount}
             onOpenRelayList={handleOpenRelayList}
             onOpenMessages={handleOpenMessages}
           />
@@ -620,6 +622,7 @@ function App() {
             onOpenAbout={handleOpenAbout}
             connectionMethod={authMethod}
             relayCount={relayCount}
+            temporaryRelayCount={temporaryRelayCount}
             onOpenRelayList={handleOpenRelayList}
             onOpenMessages={handleOpenMessages}
           />

@@ -258,7 +258,7 @@ export function Lobby({
     const toFetch = Array.from(pubkeys).filter((pk) => !(pk in profiles));
     if (toFetch.length === 0) return;
 
-    let cancelled = false;
+    let canceled = false;
 
     const loadProfiles = async () => {
       const results = await Promise.all(
@@ -271,7 +271,7 @@ export function Lobby({
         }),
       );
 
-      if (cancelled) return;
+      if (canceled) return;
 
       setProfiles((prev) => {
         const next = { ...prev };
@@ -285,7 +285,7 @@ export function Lobby({
     loadProfiles();
 
     return () => {
-      cancelled = true;
+      canceled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.pubkey, visibleGames]);
@@ -338,12 +338,12 @@ export function Lobby({
       setLoadingNudgeThread(false);
       return;
     }
-    let cancelled = false;
+    let canceled = false;
     setNudgeGameThread(getCachedGameThread(nudgeGameContext.gameId));
     setLoadingNudgeThread(true);
     fetchGameThread(nudgeGameContext)
       .then((found) => {
-        if (!cancelled) {
+        if (!canceled) {
           setNudgeGameThread(found);
         }
       })
@@ -351,12 +351,12 @@ export function Lobby({
         // Non-fatal: keep cached thread if any
       })
       .finally(() => {
-        if (!cancelled) {
+        if (!canceled) {
           setLoadingNudgeThread(false);
         }
       });
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [nudgeGameContext]);
 

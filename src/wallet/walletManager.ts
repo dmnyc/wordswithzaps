@@ -69,6 +69,7 @@ import {
 import {
   connectNwcWallet,
   disconnectNwcWallet,
+  NwcConnectAbortedError,
   getNwcBalance,
   payNwcInvoice,
   makeNwcInvoice,
@@ -138,6 +139,11 @@ let nwcStateUnsubscribe: (() => void) | null = null;
 let restoredForPubkey: string | null = null;
 let restorePromise: Promise<boolean> | null = null;
 let restorePromisePubkey: string | null = null;
+/**
+ * Bumped whenever the wallet session is suspended (logout / account switch).
+ * In-flight auto-restores capture it and abort if it changes underneath them.
+ */
+let walletSessionGeneration = 0;
 
 function ensureSparkWalletInStore(pubkey: string): Wallet {
   const state = getWalletStoreState();
@@ -464,6 +470,11 @@ export async function disconnectWallet(
 export async function suspendWalletSession(pubkey?: string): Promise<void> {
   const ownerPubkey = pubkey || getCurrentUser()?.pubkey || undefined;
   restoredForPubkey = null;
+  // Invalidate any in-flight auto-restore so it can't resurrect a wallet
+  // after logout, and make the next login start a fresh restore.
+  walletSessionGeneration++;
+  restorePromise = null;
+  restorePromisePubkey = null;
 
   try {
     await disconnectSparkWallet();
@@ -1178,7 +1189,18 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
   }
 
   restorePromisePubkey = pubkey;
-  restorePromise = (async () => {
+  const generation = walletSessionGeneration;
+  /** Session is still the one this restore was started for. */
+  const stillValid = () =>
+    generation === walletSessionGeneration &&
+    getCurrentUser()?.pubkey === pubkey;
+  /** Session is valid AND the user hasn't connected another wallet meanwhile. */
+  const canClaim = () =>
+    stillValid() && !getActiveWallet() && !isBitcoinConnectConnected();
+  /** True when the user logged out / switched account (vs. just a newer restore). */
+  const userLeft = () => getCurrentUser()?.pubkey !== pubkey;
+
+  const thisRestore = (async () => {
     let setLoading = false;
     const startLoading = () => {
       if (!setLoading) {
@@ -1236,6 +1258,12 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
         startLoading();
         try {
           const connected = await connectSparkWallet(pubkey, getBreezApiKey());
+          if (!stillValid()) {
+            if (connected && userLeft()) {
+              await disconnectSparkWallet().catch(() => {});
+            }
+            return false;
+          }
           if (connected) {
             ensureSparkWalletInStore(pubkey);
             setWalletPreference(pubkey, "spark");
@@ -1254,8 +1282,12 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
         startLoading();
         try {
           const savedUri = await loadNwcUri(pubkey);
+          if (!stillValid()) return false;
           if (savedUri) {
-            const nwcState = await connectNwcWallet(savedUri);
+            // Never replace an NWC session the user connected while we were restoring.
+            const nwcState = await connectNwcWallet(savedUri, {
+              shouldCommit: () => stillValid() && !isNwcConnected(),
+            });
             ensureNwcWalletInStore(pubkey, nwcState, savedUri);
             setWalletPreference(pubkey, "nwc");
             syncNwcStateToStore();
@@ -1263,6 +1295,8 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
             return true;
           }
         } catch (e) {
+          // Superseded by a user connect, logout, or another wallet: stop here.
+          if (e instanceof NwcConnectAbortedError) return false;
           console.warn("[WalletManager] Local NWC auto-restore failed:", e);
         }
       }
@@ -1275,6 +1309,12 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
         startLoading();
         try {
           const connected = await restoreBitcoinConnectForUser(pubkey);
+          if (!stillValid()) {
+            if (userLeft()) {
+              await suspendBitcoinConnectSession(pubkey).catch(() => {});
+            }
+            return false;
+          }
           setWalletPreference(pubkey, "bitcoin-connect");
           restoredForPubkey = pubkey;
           if (connected) {
@@ -1301,22 +1341,14 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
             backups.find((b) => b.isOwnBackup) || backups[0];
 
           if (candidate) {
-            if (
-              getCurrentUser()?.pubkey !== pubkey ||
-              getActiveWallet() ||
-              isBitcoinConnectConnected()
-            ) {
+            if (!canClaim()) {
               return false;
             }
-            const nwcState = await connectNwcWallet(candidate.uri);
-            if (
-              getCurrentUser()?.pubkey !== pubkey ||
-              getActiveWallet() ||
-              isBitcoinConnectConnected()
-            ) {
-              disconnectNwcWallet();
-              return false;
-            }
+            // shouldCommit is evaluated after verification and before the swap,
+            // so a wallet the user connected meanwhile is never torn down.
+            const nwcState = await connectNwcWallet(candidate.uri, {
+              shouldCommit: canClaim,
+            });
             await saveNwcUri(pubkey, candidate.uri);
             ensureNwcWalletInStore(
               pubkey,
@@ -1330,6 +1362,8 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
             return true;
           }
         } catch (e) {
+          // Superseded by a user connect, logout, or another wallet: stop here.
+          if (e instanceof NwcConnectAbortedError) return false;
           console.warn(
             "[WalletManager] Nostr NWC backup auto-restore skipped:",
             e,
@@ -1355,26 +1389,24 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
 
           if (candidate) {
             // Re-check that user is still logged in and hasn't connected a wallet in the meantime
-            if (
-              getCurrentUser()?.pubkey !== pubkey ||
-              getActiveWallet() ||
-              isBitcoinConnectConnected()
-            ) {
+            if (!canClaim()) {
               return false;
             }
 
             startLoading();
             const mnemonic = await restoreSparkBackup(pubkey, candidate);
 
-            if (
-              getCurrentUser()?.pubkey !== pubkey ||
-              getActiveWallet() ||
-              isBitcoinConnectConnected()
-            ) {
+            if (!canClaim()) {
               return false;
             }
 
             await importSparkWallet(pubkey, mnemonic, getBreezApiKey());
+            if (!stillValid()) {
+              if (userLeft()) {
+                await disconnectSparkWallet().catch(() => {});
+              }
+              return false;
+            }
             ensureSparkWalletInStore(pubkey);
             setWalletPreference(pubkey, "spark");
             try {
@@ -1402,23 +1434,13 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
           const backups = await listNwcBackups(pubkey);
           const ownBackup = backups.find((b) => b.isOwnBackup);
           if (ownBackup) {
-            if (
-              getCurrentUser()?.pubkey !== pubkey ||
-              getActiveWallet() ||
-              isBitcoinConnectConnected()
-            ) {
+            if (!canClaim()) {
               return false;
             }
             startLoading();
-            const nwcState = await connectNwcWallet(ownBackup.uri);
-            if (
-              getCurrentUser()?.pubkey !== pubkey ||
-              getActiveWallet() ||
-              isBitcoinConnectConnected()
-            ) {
-              disconnectNwcWallet();
-              return false;
-            }
+            const nwcState = await connectNwcWallet(ownBackup.uri, {
+              shouldCommit: canClaim,
+            });
             await saveNwcUri(pubkey, ownBackup.uri);
             ensureNwcWalletInStore(
               pubkey,
@@ -1432,6 +1454,8 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
             return true;
           }
         } catch (e) {
+          // Superseded by a user connect, logout, or another wallet: stop here.
+          if (e instanceof NwcConnectAbortedError) return false;
           console.warn(
             "[WalletManager] Cross-device NWC backup auto-restore skipped:",
             e,
@@ -1439,7 +1463,9 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
         }
       }
 
-      restoredForPubkey = pubkey;
+      if (stillValid()) {
+        restoredForPubkey = pubkey;
+      }
       return false;
     } finally {
       if (setLoading) {
@@ -1448,10 +1474,12 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
     }
   })();
 
+  restorePromise = thisRestore;
+
   try {
-    return await restorePromise;
+    return await thisRestore;
   } finally {
-    if (restorePromisePubkey === pubkey) {
+    if (restorePromise === thisRestore) {
       restorePromise = null;
       restorePromisePubkey = null;
     }

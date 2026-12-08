@@ -24,8 +24,10 @@ import {
   fetchUserRelayList,
   fetchUserReadRelays,
   getRelayUrls,
+  markCoreRelays,
   mergeRelayUrls,
   onUserRelaysLoaded,
+  pinRelays,
 } from "./client";
 import {
   encryptDirectMessage,
@@ -305,6 +307,14 @@ async function processNip17Event(
 
 // --- Historical DM Backfill ---
 
+/** Live NIP-04 subscription window (24 hours). */
+const NIP04_LIVE_WINDOW_SEC = 24 * 60 * 60;
+/**
+ * Live NIP-17 subscription window (7 days). Gift wraps use randomized
+ * timestamps up to 2 days in the past, so the window is wider.
+ */
+const NIP17_LIVE_WINDOW_SEC = 7 * 24 * 60 * 60;
+
 /**
  * Fetch historical NIP-04 and NIP-17 DMs across the user's NIP-65 relays,
  * kind 10050 DM relays, and default relays. Safe to call repeatedly; already
@@ -358,15 +368,27 @@ export async function fetchDMHistory(
       (a, b) => (b.created_at || 0) - (a.created_at || 0),
     );
 
+    // Only events older than the live subscription windows are "history".
+    // Anything inside those windows is something the live subscriptions would
+    // have surfaced as unread, so the backfill must not silently mark it read
+    // just because it won the race to process the event first.
+    const nowSec = Math.floor(Date.now() / 1000);
+    const nip04Cutoff = nowSec - NIP04_LIVE_WINDOW_SEC;
+    const nip17Cutoff = nowSec - NIP17_LIVE_WINDOW_SEC;
+
     await Promise.all([
       Promise.allSettled(
         sortedNip04.map((ev) =>
-          processNip04Event(ev, userPubkey, { silent: true }),
+          processNip04Event(ev, userPubkey, {
+            silent: (ev.created_at || 0) < nip04Cutoff,
+          }),
         ),
       ),
       (async () => {
         for (const ev of sortedNip17) {
-          await processNip17Event(ev, userPubkey, { silent: true });
+          await processNip17Event(ev, userPubkey, {
+            silent: (ev.created_at || 0) < nip17Cutoff,
+          });
         }
       })(),
     ]);
@@ -440,7 +462,7 @@ export async function fetchConversationHistory(
 // --- NIP-04 (Legacy DMs) ---
 
 function subscribeNip04(userPubkey: string): Unsub {
-  const since = Math.floor(Date.now() / 1000) - 24 * 60 * 60; // 24 hours for live stream
+  const since = Math.floor(Date.now() / 1000) - NIP04_LIVE_WINDOW_SEC;
   const filter: NDKFilter = {
     kinds: [4],
     "#p": [userPubkey],
@@ -479,6 +501,10 @@ function subscribeNip04(userPubkey: string): Unsub {
       ).filter((url) => !poolUrls.has(url));
       if (extraRelays.length === 0) return;
 
+      // Hold these for the life of the subscription (NDK would otherwise drop
+      // temporary relays after 30s and the live DM feed would go quiet).
+      const releaseRelays = pinRelays(extraRelays);
+      extraSubs.push({ unsubscribe: releaseRelays });
       const relaySet = NDKRelaySet.fromRelayUrls(extraRelays, ndk, true);
       const extraSub1 = ndk.subscribe(filter, {
         closeOnEose: false,
@@ -539,7 +565,7 @@ export async function sendNip04DM(
 function subscribeNip17(userPubkey: string): Unsub {
   // NIP-17 gift wraps use randomized timestamps (up to 2 days in the past)
   // so we need a wider window to catch recent messages
-  const since = Math.floor(Date.now() / 1000) - 7 * 24 * 60 * 60; // 7 days
+  const since = Math.floor(Date.now() / 1000) - NIP17_LIVE_WINDOW_SEC;
   const filter: NDKFilter = {
     kinds: [1059],
     "#p": [userPubkey],
@@ -564,6 +590,9 @@ function subscribeNip17(userPubkey: string): Unsub {
       if (unsubscribed || dmRelays.length === 0) return;
 
       const ndk = getNDK();
+
+      // The user's own DM inbox relays (kind 10050) are part of their relays.
+      markCoreRelays(dmRelays);
 
       // Add each DM relay to the pool and wait for connection
       for (const relayUrl of dmRelays) {
@@ -625,10 +654,18 @@ function subscribeNip17(userPubkey: string): Unsub {
               "extra relays:",
               newRelays,
             );
+            // Hold the partner's relays while this subscription runs; NDK
+            // would otherwise drop them 30s after adding them.
+            const releaseRelays = pinRelays(newRelays);
             const relaySet = NDKRelaySet.fromRelayUrls(newRelays, ndk, true);
             const sub = ndk.subscribe(filter, { closeOnEose: false, relaySet });
             sub.on("event", handleEvent);
-            partnerRelaySubs.push({ unsubscribe: () => sub.stop() });
+            partnerRelaySubs.push({
+              unsubscribe: () => {
+                sub.stop();
+                releaseRelays();
+              },
+            });
           }
         } catch {
           // Ignore failures for individual partners
