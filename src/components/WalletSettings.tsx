@@ -679,8 +679,8 @@ function FundsView({
                       </div>
                       <div className="receive-address-display">
                         <code className="receive-address-text">
-                          {sparkAddress.length > 34
-                            ? `${sparkAddress.slice(0, 18)}...${sparkAddress.slice(-12)}`
+                          {sparkAddress.length > 22
+                            ? `${sparkAddress.slice(0, 12)}…${sparkAddress.slice(-8)}`
                             : sparkAddress}
                         </code>
                         <button
@@ -790,8 +790,8 @@ function FundsView({
               <div className="receive-invoice-container">
                 <div className="receive-invoice-row">
                   <code className="receive-invoice-text">
-                    {invoice.substring(0, 20)}...
-                    {invoice.substring(invoice.length - 12)}
+                    {invoice.substring(0, 12)}…
+                    {invoice.substring(invoice.length - 8)}
                   </code>
                   <button
                     className="wallet-btn-small"
@@ -833,6 +833,13 @@ function FundsView({
               disabled={loading}
               rows={3}
             />
+            {!needsAmount && !parsedSend?.formattedAmount && (
+              <p className="wallet-hint wallet-input-hint">
+                {isSparkWallet
+                  ? "Paste a Lightning invoice (lnbc...), Lightning address, or Spark address/invoice (BTC or USDB)."
+                  : "Paste a Lightning invoice (lnbc...) or enter a Lightning address (user@domain.com)"}
+              </p>
+            )}
             {parsedSend?.formattedAmount && (
               <p className="wallet-hint" style={{ marginTop: "6px" }}>
                 Detected{" "}
@@ -894,14 +901,6 @@ function FundsView({
                 min={isSparkAddress && sendAsset === "usdb" ? "0.01" : "1"}
               />
             </div>
-          )}
-
-          {!needsAmount && (
-            <p className="wallet-hint">
-              {isSparkWallet
-                ? "Paste a Lightning invoice (lnbc...), Lightning address, or Spark address/invoice (BTC or USDB)."
-                : "Paste a Lightning invoice (lnbc...) or enter a Lightning address (user@domain.com)"}
-            </p>
           )}
 
           <div className="wallet-actions">
