@@ -152,9 +152,20 @@
     margin-top: 6px;
 }
 
+/* Phones: the bell sits mid-bar, so anchoring the panel to it pushes it off
+   the left edge. Anchor to the nav's right side instead (.nav-right, which
+   ends at the nav's 20px padding) and span the screen with a 10px margin. */
 @media (max-width: 480px) {
+    .nav-right .notification-bell-wrap {
+        position: static;
+    }
+
     .notification-panel {
+        right: -10px;
         width: calc(100vw - 20px);
-        right: -60px;
+    }
+
+    .notification-panel-list {
+        max-height: min(400px, calc(100dvh - 140px));
     }
 }
