@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
 import { nip19 } from "nostr-tools";
 import { useNostr } from "./hooks/useNostr";
 import { useWallet } from "./hooks/useWallet";
@@ -10,8 +10,6 @@ import LoginScreen from "./components/LoginScreen";
 import Lobby from "./components/Lobby";
 import GameView from "./components/GameView";
 import NavBar from "./components/NavBar";
-import WalletSettings from "./components/WalletSettings";
-import ProfileSettings from "./components/ProfileSettings";
 import CreatorZapModal from "./components/CreatorZapModal";
 import AboutModal from "./components/AboutModal";
 import RelayListModal from "./components/RelayListModal";
@@ -22,6 +20,10 @@ import { rebroadcastGame } from "./nostr/games";
 import { startSubscriptions, stopSubscriptions } from "./nostr/zapReceipts";
 import { clearGamestrCache } from "./nostr/gamestr";
 import "./index.css";
+
+// Rarely opened, heavy panels load on first use instead of with the app.
+const WalletSettings = lazy(() => import("./components/WalletSettings"));
+const ProfileSettings = lazy(() => import("./components/ProfileSettings"));
 import { usePresence } from "./hooks/usePresence";
 import AppToast from "./components/motion/AppToast";
 
@@ -520,7 +522,8 @@ function App() {
     setScreen("game");
   };
 
-  const handleBackToLobby = () => {
+  // Stable so the memoized GameView doesn't re-render when App does.
+  const handleBackToLobby = useCallback(() => {
     setGameSession(null);
     setPrefillGameId(null); // Clear so we don't auto-rejoin
     setPrefillHintPubkey(null);
@@ -530,7 +533,9 @@ function App() {
     url.searchParams.delete("p");
     window.history.replaceState({}, "", url.toString());
     setScreen("lobby");
-  };
+  }, []);
+
+  const handleZapSent = useCallback(() => setShowZapAnimation(true), []);
 
   const handleDisconnect = async () => {
     // Suspend active wallet SDK / BC session without erasing per-pubkey saved
@@ -592,7 +597,7 @@ function App() {
           <Lobby
             onGameStart={handleGameStart}
             onToast={showToast}
-            onZapSent={() => setShowZapAnimation(true)}
+            onZapSent={handleZapSent}
             onOpenWallet={() => setShowWalletSettings(true)}
             prefillGameId={prefillGameId}
             prefillError={prefillError}
@@ -630,7 +635,7 @@ function App() {
             onOpenWalletSettings={handleOpenWalletSettings}
             onOpenRelayList={handleOpenRelayList}
             onBackToLobby={handleBackToLobby}
-            onZapSent={() => setShowZapAnimation(true)}
+            onZapSent={handleZapSent}
           />
         </>
       )}
@@ -645,19 +650,21 @@ function App() {
         />
       )}
 
-      {showWalletSettings && (
-        <WalletSettings
-          onClose={handleCloseWalletSettings}
-          onToast={showToast}
-        />
-      )}
+      <Suspense fallback={null}>
+        {showWalletSettings && (
+          <WalletSettings
+            onClose={handleCloseWalletSettings}
+            onToast={showToast}
+          />
+        )}
 
-      {showProfileSettings && (
-        <ProfileSettings
-          onClose={handleCloseProfileSettings}
-          onToast={showToast}
-        />
-      )}
+        {showProfileSettings && (
+          <ProfileSettings
+            onClose={handleCloseProfileSettings}
+            onToast={showToast}
+          />
+        )}
+      </Suspense>
 
       <CreatorZapModal
         open={showCreatorZapModal}

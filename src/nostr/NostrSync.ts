@@ -12,6 +12,8 @@ import {
   fetchEvents,
   publishEvent,
   createEvent,
+  ensureNDK,
+  signWithTimeout,
   subscribeToEvents,
   getDiscoveryRelayUrls,
   mergeRelayUrls,
@@ -129,12 +131,34 @@ export function validateStateTransition(
 /**
  * NostrSync - Handles game state synchronization via Nostr relays
  */
+/**
+ * Game-state events this tab published. NDK echoes our own publishes into our
+ * subscriptions; decrypting them again would cost a signer round trip (a phone
+ * prompt with a remote signer) for a state we already have. Events from the
+ * same account on another device still come through.
+ */
+const publishedHere = new Set<string>();
+
+function isTabHidden(): boolean {
+  return typeof document !== "undefined" && document.hidden;
+}
+const MAX_PUBLISHED_HERE = 200;
+
+function rememberPublished(id: string): void {
+  publishedHere.add(id);
+  if (publishedHere.size > MAX_PUBLISHED_HERE) {
+    const oldest = publishedHere.values().next().value;
+    if (oldest) publishedHere.delete(oldest);
+  }
+}
+
 export class NostrSync {
   private gameId: string;
   private opponentPubkey: string;
   private unsubscribe: (() => void) | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private heartbeatMs: number | null = null;
+  private visibilityHandler: (() => void) | null = null;
   private subscriptionGeneration = 0;
   private subscriptionCallbacks: {
     onUpdate: (event: DecryptedGameEvent) => void;
@@ -248,6 +272,9 @@ export class NostrSync {
       throw new Error("Must be logged in to publish game state");
     }
 
+    // Encrypt while the relay lists load; neither depends on the other.
+    const encrypting = encryptGameState(this.opponentPubkey, state);
+
     // Fetch both opponent's NIP-65 relays (especially READ/inbox relays!) and our own
     let additionalRelays: string[] = [];
     try {
@@ -274,8 +301,7 @@ export class NostrSync {
       console.warn("[game] Failed to fetch player relays:", err);
     }
 
-    // Encrypt the state for the opponent
-    const encryptedContent = await encryptGameState(this.opponentPubkey, state);
+    const encryptedContent = await encrypting;
 
     // Create the event with proper tags
     const event = createEvent(GAME_KIND, encryptedContent, [
@@ -284,6 +310,10 @@ export class NostrSync {
       ["p", state.meta.playerTwo],
     ]);
 
+    // Sign first so the id is known before NDK echoes the event locally.
+    event.ndk = await ensureNDK();
+    await signWithTimeout(event);
+    rememberPublished(event.id);
     const relays = await publishEvent(event, {
       additionalRelays,
     });
@@ -342,15 +372,16 @@ export class NostrSync {
       throw new Error("Must be logged in to save rack");
     }
 
-    const encryptedContent = await encryptToSelf(rack);
+    const [encryptedContent, ownRelays] = await Promise.all([
+      encryptToSelf(rack),
+      fetchUserRelays(user.pubkey)
+        .then((r) => r.all)
+        .catch(() => [] as string[]),
+    ]);
 
     const event = createEvent(GAME_KIND, encryptedContent, [
       ["d", this.getRackDTag()],
     ]);
-
-    const ownRelays = await fetchUserRelays(user.pubkey)
-      .then((r) => r.all)
-      .catch(() => []);
 
     const relays = await publishEvent(event, { additionalRelays: ownRelays });
     console.log(
@@ -405,6 +436,8 @@ export class NostrSync {
   ): void {
     this.subscriptionCallbacks = { onUpdate, onError };
     this.heartbeatMs = options?.heartbeatMs ?? null;
+    // Subscribing twice must not orphan the first subscription.
+    this.unsubscribeOnly();
     this.startSubscription();
     this.startHeartbeat();
   }
@@ -430,6 +463,7 @@ export class NostrSync {
     const handleEvent = async (event: NDKEvent) => {
       if (seenEventIds.has(event.id)) return;
       seenEventIds.add(event.id);
+      if (publishedHere.has(event.id)) return;
       try {
         const senderPubkey = event.pubkey;
         const decryptKey =
@@ -486,10 +520,19 @@ export class NostrSync {
       clearInterval(this.heartbeatTimer);
     }
     this.heartbeatTimer = setInterval(() => {
-      if (!this.subscriptionCallbacks) return;
+      // Nothing to refresh while the tab is hidden; resubscribe on return.
+      if (!this.subscriptionCallbacks || isTabHidden()) return;
       this.unsubscribeOnly();
       this.startSubscription();
     }, this.heartbeatMs);
+    if (!this.visibilityHandler && typeof document !== "undefined") {
+      this.visibilityHandler = () => {
+        if (isTabHidden() || !this.subscriptionCallbacks) return;
+        this.unsubscribeOnly();
+        this.startSubscription();
+      };
+      document.addEventListener("visibilitychange", this.visibilityHandler);
+    }
   }
 
   private unsubscribeOnly(): void {
@@ -509,6 +552,10 @@ export class NostrSync {
     if (this.heartbeatTimer) {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
+    }
+    if (this.visibilityHandler && typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this.visibilityHandler);
+      this.visibilityHandler = null;
     }
   }
 

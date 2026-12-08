@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { LETTER_VALUES } from "../engine/constants";
 import "./Tile.css";
 
@@ -45,4 +46,4 @@ export function Tile({
   );
 }
 
-export default Tile;
+export default memo(Tile);

@@ -1,30 +1,19 @@
-interface TrieNode {
-  children: Map<string, TrieNode>;
-  isWord: boolean;
-}
-
+/**
+ * Word list backed by a Set. The game only ever asks "is this a word?", which
+ * a Set answers as fast as a trie while using a fraction of the memory (a trie
+ * over ~170k words allocates a Map per letter: tens of MB, built on the main
+ * thread at startup).
+ */
 export class Dictionary {
-  private root: TrieNode;
+  private words = new Set<string>();
   private loaded: boolean = false;
-  private wordCount: number = 0;
-
-  constructor() {
-    this.root = this.createNode();
-  }
-
-  private createNode(): TrieNode {
-    return {
-      children: new Map(),
-      isWord: false,
-    };
-  }
 
   /**
    * Load dictionary from an array of words
    */
   loadWords(words: string[]): void {
     for (const word of words) {
-      this.addWord(word.toUpperCase().trim());
+      this.addWord(word);
     }
     this.loaded = true;
   }
@@ -33,8 +22,7 @@ export class Dictionary {
    * Load dictionary from a newline-separated string
    */
   loadFromText(text: string): void {
-    const words = text.split('\n').filter(w => w.trim().length > 0);
-    this.loadWords(words);
+    this.loadWords(text.split('\n'));
   }
 
   /**
@@ -50,28 +38,16 @@ export class Dictionary {
   }
 
   /**
-   * Add a single word to the trie
+   * Add a single word
    */
   addWord(word: string): void {
-    if (word.length === 0) return;
-
-    let node = this.root;
-    for (const char of word) {
-      if (!node.children.has(char)) {
-        node.children.set(char, this.createNode());
-      }
-      node = node.children.get(char)!;
-    }
-
-    if (!node.isWord) {
-      node.isWord = true;
-      this.wordCount++;
-    }
+    const normalized = word.toUpperCase().trim();
+    if (normalized.length === 0) return;
+    this.words.add(normalized);
   }
 
   /**
    * Check if a word exists in the dictionary
-   * O(n) where n is word length
    */
   isValidWord(word: string): boolean {
     if (!this.loaded) {
@@ -82,73 +58,30 @@ export class Dictionary {
     if (normalized.length < 2) {
       return false; // Minimum word length is 2
     }
-
-    let node = this.root;
-    for (const char of normalized) {
-      const child = node.children.get(char);
-      if (!child) {
-        return false;
-      }
-      node = child;
-    }
-
-    return node.isWord;
+    return this.words.has(normalized);
   }
 
   /**
-   * Check if a prefix exists (useful for game hints)
+   * Check if any word starts with a prefix (scans the list; not used in play)
    */
   hasPrefix(prefix: string): boolean {
     const normalized = prefix.toUpperCase().trim();
-    let node = this.root;
-
-    for (const char of normalized) {
-      const child = node.children.get(char);
-      if (!child) {
-        return false;
-      }
-      node = child;
+    for (const word of this.words) {
+      if (word.startsWith(normalized)) return true;
     }
-
-    return true;
+    return false;
   }
 
   /**
-   * Get all words with a given prefix (limited for performance)
+   * Get words with a given prefix, in alphabetical order (scans the list; not used in play)
    */
   getWordsWithPrefix(prefix: string, limit: number = 100): string[] {
     const normalized = prefix.toUpperCase().trim();
-    let node = this.root;
-
-    for (const char of normalized) {
-      const child = node.children.get(char);
-      if (!child) {
-        return [];
-      }
-      node = child;
+    const matches: string[] = [];
+    for (const word of this.words) {
+      if (word.startsWith(normalized)) matches.push(word);
     }
-
-    const results: string[] = [];
-    this.collectWords(node, normalized, results, limit);
-    return results;
-  }
-
-  private collectWords(
-    node: TrieNode,
-    prefix: string,
-    results: string[],
-    limit: number
-  ): void {
-    if (results.length >= limit) return;
-
-    if (node.isWord) {
-      results.push(prefix);
-    }
-
-    for (const [char, child] of node.children) {
-      this.collectWords(child, prefix + char, results, limit);
-      if (results.length >= limit) return;
-    }
+    return matches.sort().slice(0, limit);
   }
 
   isLoaded(): boolean {
@@ -156,7 +89,7 @@ export class Dictionary {
   }
 
   getWordCount(): number {
-    return this.wordCount;
+    return this.words.size;
   }
 }
 

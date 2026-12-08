@@ -622,7 +622,15 @@ export async function initializeSdk(
       mnemonic: cleanMnemonic,
     });
     builder = await builder.withDefaultStorage("wordswithzaps-spark");
-    _sdkInstance = await withTimeout(builder.build(), 15000, "SDK connect");
+    const building = builder.build();
+    try {
+      _sdkInstance = await withTimeout(building, 15000, "SDK connect");
+    } catch (err) {
+      // The build keeps going after the timeout; shut it down if it finishes
+      // so it doesn't run on unreferenced.
+      building.then((sdk) => sdk.disconnect()).catch(() => {});
+      throw err;
+    }
 
     _currentPubkey = pubkey;
 
@@ -661,7 +669,10 @@ export async function initializeSdk(
     const errorMessage = error instanceof Error ? error.message : String(error);
     console.error("[Spark] Failed to initialize SDK:", errorMessage, error);
     _walletInitialized = false;
+    // If setup failed after connecting, disconnect rather than orphan the SDK.
+    const orphan = _sdkInstance;
     _sdkInstance = null;
+    orphan?.disconnect().catch(() => {});
     _currentPubkey = null;
     notifyListeners();
     throw new Error(`Spark SDK initialization failed: ${errorMessage}`);

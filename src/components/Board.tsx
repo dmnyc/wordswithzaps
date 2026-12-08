@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import {
   BOARD_SIZE,
@@ -65,6 +65,78 @@ function getCellLabel(multiplier: MultiplierType): ReactNode {
   }
 }
 
+interface CellHandlers {
+  dragOver: (e: React.DragEvent, x: number, y: number) => void;
+  dragLeave: (e: React.DragEvent) => void;
+  drop: (e: React.DragEvent, x: number, y: number) => void;
+  click: (x: number, y: number) => void;
+  pendingDragStart: (e: React.DragEvent<HTMLDivElement>, x: number, y: number) => void;
+}
+
+interface BoardCellProps {
+  x: number;
+  y: number;
+  letter?: string;
+  isPlacedBlank: boolean;
+  pendingLetter?: string;
+  pendingIsBlank?: boolean;
+  isDraggedOver: boolean;
+  isTapTarget: boolean;
+  isHighlighted: boolean;
+  isBonusWord: boolean;
+  isFirstMove: boolean;
+  handlers: CellHandlers;
+}
+
+/**
+ * One board square. Memoized with plain props so a drag, hover, or new pending
+ * tile re-renders only the squares it touches, not all 225.
+ */
+const BoardCell = memo(function BoardCell({
+  x,
+  y,
+  letter,
+  isPlacedBlank,
+  pendingLetter,
+  pendingIsBlank,
+  isDraggedOver,
+  isTapTarget,
+  isHighlighted,
+  isBonusWord,
+  isFirstMove,
+  handlers,
+}: BoardCellProps) {
+  const multiplier = getMultiplier(x, y);
+  const isCenter = x === CENTER_POSITION.x && y === CENTER_POSITION.y;
+  return (
+    <div
+      className={`board-cell ${getCellClass(multiplier)} ${isCenter ? "cell-center" : ""} ${isCenter && isFirstMove ? "cell-center-glow" : ""} ${isDraggedOver ? "drag-over" : ""} ${isTapTarget ? "tap-target" : ""}`}
+      onDragOver={(e) => handlers.dragOver(e, x, y)}
+      onDragLeave={handlers.dragLeave}
+      onDrop={(e) => handlers.drop(e, x, y)}
+      onClick={() => handlers.click(x, y)}
+    >
+      {letter ? (
+        <Tile
+          letter={letter}
+          isBlank={isPlacedBlank}
+          isPlaced
+          isHighlighted={isHighlighted}
+          isBonusWord={isBonusWord}
+        />
+      ) : pendingLetter ? (
+        <Tile
+          letter={pendingLetter}
+          isBlank={pendingIsBlank}
+          onDragStart={(e) => handlers.pendingDragStart(e, x, y)}
+        />
+      ) : (
+        <span className="cell-label">{getCellLabel(multiplier)}</span>
+      )}
+    </div>
+  );
+});
+
 export function Board({
   board,
   pendingPlacements,
@@ -82,145 +154,149 @@ export function Board({
     ["--board-size"]: BOARD_SIZE,
   } as CSSProperties;
 
-  const handleDragOver = useCallback(
-    (e: React.DragEvent, x: number, y: number) => {
-      e.preventDefault();
-      setDragOver(`${x},${y}`);
-    },
-    [],
-  );
+  const pendingByCoord = useMemo(() => {
+    const map = new Map<string, TilePlacement>();
+    for (const p of pendingPlacements) map.set(`${p.x},${p.y}`, p);
+    return map;
+  }, [pendingPlacements]);
 
-  const handleDragLeave = useCallback(() => {
-    setDragOver(null);
-  }, []);
+  // Cells get one stable handlers object; it reads the latest props through a
+  // ref, so changing props never changes the handlers' identity.
+  const latest = useRef({
+    board,
+    pendingByCoord,
+    selectedTileIndex,
+    disabled,
+    onPlaceTile,
+    onRemoveTile,
+    onMoveTile,
+  });
+  latest.current = {
+    board,
+    pendingByCoord,
+    selectedTileIndex,
+    disabled,
+    onPlaceTile,
+    onRemoveTile,
+    onMoveTile,
+  };
 
-  const handleDrop = useCallback(
-    (e: React.DragEvent, x: number, y: number) => {
-      e.preventDefault();
-      setDragOver(null);
-      if (disabled) return;
+  const handlers = useMemo<CellHandlers>(
+    () => ({
+      dragOver: (e, x, y) => {
+        e.preventDefault();
+        const coord = `${x},${y}`;
+        setDragOver((prev) => (prev === coord ? prev : coord));
+      },
+      dragLeave: (e) => {
+        // Moving onto the tile inside the square isn't leaving the square.
+        const next = e.relatedTarget as Node | null;
+        if (next && e.currentTarget.contains(next)) return;
+        setDragOver(null);
+      },
+      drop: (e, x, y) => {
+        e.preventDefault();
+        setDragOver(null);
+        const { disabled, onMoveTile, onPlaceTile } = latest.current;
+        if (disabled) return;
 
-      const moveData = e.dataTransfer.getData("application/x-wwz-placement");
-      if (moveData) {
-        try {
-          const parsed = JSON.parse(moveData) as { x: number; y: number };
-          onMoveTile(parsed.x, parsed.y, x, y);
-        } catch {
-          // Fall through to place from rack
+        const moveData = e.dataTransfer.getData("application/x-wwz-placement");
+        if (moveData) {
+          try {
+            const parsed = JSON.parse(moveData) as { x: number; y: number };
+            onMoveTile(parsed.x, parsed.y, x, y);
+          } catch {
+            // Fall through to place from rack
+            onPlaceTile(x, y);
+          }
+          return;
+        }
+
+        onPlaceTile(x, y);
+      },
+      click: (x, y) => {
+        const {
+          disabled,
+          pendingByCoord,
+          board,
+          selectedTileIndex,
+          onRemoveTile,
+          onPlaceTile,
+        } = latest.current;
+        if (disabled) return;
+
+        const coord = `${x},${y}`;
+        // Tap a pending tile to take it back
+        if (pendingByCoord.has(coord)) {
+          onRemoveTile(x, y);
+          return;
+        }
+
+        // Square already has a permanent tile
+        if (board[coord]) return;
+
+        // If a tile is selected on the rack, place it here (tap-to-place)
+        if (selectedTileIndex !== null) {
           onPlaceTile(x, y);
         }
-        return;
-      }
-
-      onPlaceTile(x, y);
-    },
-    [disabled, onMoveTile, onPlaceTile],
+      },
+      pendingDragStart: (e, x, y) => {
+        if (latest.current.disabled) return;
+        e.dataTransfer.setData(
+          "application/x-wwz-placement",
+          JSON.stringify({ x, y }),
+        );
+        e.dataTransfer.effectAllowed = "move";
+      },
+    }),
+    [],
   );
-
-  const handleCellClick = useCallback(
-    (x: number, y: number) => {
-      if (disabled) return;
-
-      // Check if this cell has a pending placement - tap to remove
-      const pending = pendingPlacements.find((p) => p.x === x && p.y === y);
-      if (pending) {
-        onRemoveTile(x, y);
-        return;
-      }
-
-      // Check if cell already has a permanent tile
-      const coord = `${x},${y}`;
-      if (board[coord]) return;
-
-      // If a tile is selected on the rack, place it here (tap-to-place)
-      if (selectedTileIndex !== null) {
-        onPlaceTile(x, y);
-      }
-    },
-    [
-      disabled,
-      pendingPlacements,
-      board,
-      selectedTileIndex,
-      onRemoveTile,
-      onPlaceTile,
-    ],
-  );
-
-  const handlePendingDragStart = useCallback(
-    (e: React.DragEvent<HTMLDivElement>, placement: TilePlacement) => {
-      if (disabled) return;
-      e.dataTransfer.setData(
-        "application/x-wwz-placement",
-        JSON.stringify({ x: placement.x, y: placement.y }),
-      );
-      e.dataTransfer.effectAllowed = "move";
-    },
-    [disabled],
-  );
-
-  const renderCell = (x: number, y: number) => {
-    const coord = `${x},${y}`;
-    const multiplier = getMultiplier(x, y);
-    const tile = board[coord];
-    const pending = pendingPlacements.find((p) => p.x === x && p.y === y);
-    const isDraggedOver = dragOver === coord;
-    // Show tap target indicator when a tile is selected and cell is empty
-    const isTapTarget =
-      selectedTileIndex !== null && !tile && !pending && !disabled;
-
-    // Extract letter and isBlank from tile (handles both string and BoardTile)
-    let letter: string | undefined;
-    let isPlacedBlank = false;
-    if (tile) {
-      if (typeof tile === "string") {
-        // Legacy: old blanks were stored as "BLANK" string
-        if (tile === "BLANK") {
-          letter = "?"; // Show ? for legacy blanks where we don't know the letter
-          isPlacedBlank = true;
-        } else {
-          letter = tile;
-        }
-      } else {
-        letter = tile.letter;
-        isPlacedBlank = tile.isBlank || false;
-      }
-    }
-
-    return (
-      <div
-        key={coord}
-        className={`board-cell ${getCellClass(multiplier)} ${x === CENTER_POSITION.x && y === CENTER_POSITION.y ? "cell-center" : ""} ${x === CENTER_POSITION.x && y === CENTER_POSITION.y && isFirstMove ? "cell-center-glow" : ""} ${isDraggedOver ? "drag-over" : ""} ${isTapTarget ? "tap-target" : ""}`}
-        onDragOver={(e) => handleDragOver(e, x, y)}
-        onDragLeave={handleDragLeave}
-        onDrop={(e) => handleDrop(e, x, y)}
-        onClick={() => handleCellClick(x, y)}
-      >
-        {letter ? (
-          <Tile
-            letter={letter}
-            isBlank={isPlacedBlank}
-            isPlaced
-            isHighlighted={highlightCoords?.has(coord)}
-            isBonusWord={bonusWordCoords?.has(coord)}
-          />
-        ) : pending ? (
-          <Tile
-            letter={pending.letter}
-            isBlank={pending.isBlank}
-            onDragStart={(e) => handlePendingDragStart(e, pending)}
-          />
-        ) : (
-          <span className="cell-label">{getCellLabel(multiplier)}</span>
-        )}
-      </div>
-    );
-  };
 
   const cells = [];
   for (let y = 0; y < BOARD_SIZE; y++) {
     for (let x = 0; x < BOARD_SIZE; x++) {
-      cells.push(renderCell(x, y));
+      const coord = `${x},${y}`;
+      const tile = board[coord];
+      const pending = pendingByCoord.get(coord);
+
+      // Extract letter and isBlank from tile (handles both string and BoardTile)
+      let letter: string | undefined;
+      let isPlacedBlank = false;
+      if (tile) {
+        if (typeof tile === "string") {
+          // Legacy: old blanks were stored as "BLANK" string
+          if (tile === "BLANK") {
+            letter = "?"; // Show ? for legacy blanks where we don't know the letter
+            isPlacedBlank = true;
+          } else {
+            letter = tile;
+          }
+        } else {
+          letter = tile.letter;
+          isPlacedBlank = tile.isBlank || false;
+        }
+      }
+
+      cells.push(
+        <BoardCell
+          key={coord}
+          x={x}
+          y={y}
+          letter={letter}
+          isPlacedBlank={isPlacedBlank}
+          pendingLetter={pending?.letter}
+          pendingIsBlank={pending?.isBlank}
+          isDraggedOver={dragOver === coord}
+          // Show tap target indicator when a tile is selected and cell is empty
+          isTapTarget={
+            selectedTileIndex !== null && !tile && !pending && !disabled
+          }
+          isHighlighted={Boolean(highlightCoords?.has(coord))}
+          isBonusWord={Boolean(bonusWordCoords?.has(coord))}
+          isFirstMove={isFirstMove}
+          handlers={handlers}
+        />,
+      );
     }
   }
 
