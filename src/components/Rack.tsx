@@ -1,6 +1,10 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import Tile from "./Tile";
-import { onTouchDrop, type TileDragPayload } from "../utils/touchDrag";
+import {
+  onTouchDrop,
+  rackDropSide,
+  type TileDragPayload,
+} from "../utils/touchDrag";
 import "./Rack.css";
 
 interface RackProps {
@@ -213,11 +217,18 @@ export function Rack({
           const isSelected = selectedTile === index && !exchangeMode;
           const isExchangeSelected =
             exchangeMode && exchangeSelection.includes(index);
+          // Mouse drag: show where the tile will land.
+          const dropClass =
+            dragOverIndex === index &&
+            draggingIndex !== null &&
+            draggingIndex !== index
+              ? `drag-over ${rackDropSide(draggingIndex, index)}`
+              : "";
 
           return (
             <div
               key={shuffleAnimation ? `${index}-${shuffleKey}` : index}
-              className={`rack-slot ${isSelected ? "selected" : ""} ${isExchangeSelected ? "exchange-selected" : ""} ${dragOverIndex === index ? "drag-over" : ""} ${shuffleAnimation ? "shuffling" : ""} ${exchangeMode ? "exchange-mode" : ""}`}
+              className={`rack-slot ${isSelected ? "selected" : ""} ${isExchangeSelected ? "exchange-selected" : ""} ${dropClass} ${shuffleAnimation ? "shuffling" : ""} ${exchangeMode ? "exchange-mode" : ""}`}
               style={
                 shuffleAnimation
                   ? { animationDelay: `${index * 60}ms` }

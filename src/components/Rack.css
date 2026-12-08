@@ -148,6 +148,34 @@
     box-shadow: inset 0 0 0 2px rgba(255, 204, 0, 0.5);
 }
 
+/* Insertion bar in the gap where a dragged rack tile will land. */
+.rack-slot.drop-before::after,
+.rack-slot.drop-after::after {
+    content: "";
+    position: absolute;
+    top: -4px;
+    bottom: -4px;
+    width: 4px;
+    border-radius: 2px;
+    background: #ffcc00;
+    box-shadow: 0 0 8px rgba(255, 204, 0, 0.8);
+    pointer-events: none;
+    z-index: 2;
+}
+
+.rack-slot.drop-before::after {
+    left: -4px;
+}
+
+.rack-slot.drop-after::after {
+    right: -4px;
+}
+
+/* A board tile dragged back over the rack. */
+.rack.drag-over {
+    box-shadow: 0 0 0 2px rgba(255, 204, 0, 0.6);
+}
+
 /* Shuffle animation - 3D flip card */
 .rack-tiles {
     perspective: 600px;

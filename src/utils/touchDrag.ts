@@ -50,10 +50,46 @@ function findDropTarget(x: number, y: number): HTMLElement | null {
     : null;
 }
 
-/** Board squares that already hold a tile aren't drop targets. */
-function canHighlight(target: HTMLElement): boolean {
-  if (target.hasAttribute("data-cell")) return !target.querySelector(".tile");
-  return target.hasAttribute("data-rack-slot");
+interface Highlight {
+  el: HTMLElement;
+  classes: string[];
+}
+
+/**
+ * What to highlight for a drop on `target`, or null for nothing:
+ * - an empty board square;
+ * - for a rack tile over another rack slot, an insertion bar on the side of
+ *   that slot where the tile will land;
+ * - for a board tile over the rack, the whole rack (it goes back to its spot).
+ */
+function highlightFor(
+  target: HTMLElement,
+  payload: TileDragPayload,
+): Highlight | null {
+  if (target.hasAttribute("data-cell")) {
+    return target.querySelector(".tile")
+      ? null
+      : { el: target, classes: ["drag-over"] };
+  }
+  if (payload.source === "board") {
+    const rack = target.closest<HTMLElement>("[data-rack]");
+    return rack ? { el: rack, classes: ["drag-over"] } : null;
+  }
+  if (!target.hasAttribute("data-rack-slot")) return null;
+  const index = Number(target.dataset.rackSlot);
+  if (index === payload.index) return null;
+  return {
+    el: target,
+    classes: ["drag-over", rackDropSide(payload.index, index)],
+  };
+}
+
+/**
+ * Dropping rack tile `from` on slot `to` puts it at index `to`, so it lands
+ * after that slot's tile when moving right and before it when moving left.
+ */
+export function rackDropSide(from: number, to: number) {
+  return to > from ? "drop-after" : "drop-before";
 }
 
 /**
@@ -69,7 +105,7 @@ export function attachTouchDrag(
   let startY = 0;
   let dragging = false;
   let ghost: HTMLElement | null = null;
-  let highlighted: HTMLElement | null = null;
+  let highlighted: Highlight | null = null;
   let active: TouchDragOptions | null = null;
   let suppressClickUntil = 0;
 
@@ -81,16 +117,24 @@ export function attachTouchDrag(
   };
 
   const setHighlight = (target: HTMLElement | null) => {
-    const next = target && canHighlight(target) ? target : null;
-    if (next === highlighted) return;
-    highlighted?.classList.remove("drag-over");
-    next?.classList.add("drag-over");
+    const next = target && active ? highlightFor(target, active.payload) : null;
+    if (
+      next?.el === highlighted?.el &&
+      next?.classes.join() === highlighted?.classes.join()
+    )
+      return;
+    highlighted?.el.classList.remove(...highlighted.classes);
+    next?.el.classList.add(...next.classes);
     highlighted = next;
   };
 
-  // Prefer the spot under the lifted tile; fall back to under the finger.
-  const targetAt = (x: number, y: number) =>
-    findDropTarget(x, y - LIFT) ?? findDropTarget(x, y);
+  // Aim with the lifted tile, except over the rack: there the lifted tile sits
+  // over the board, so aim with the finger to keep rack moves on the rack.
+  const targetAt = (x: number, y: number) => {
+    const underFinger = findDropTarget(x, y);
+    if (underFinger?.closest("[data-rack]")) return underFinger;
+    return findDropTarget(x, y - LIFT) ?? underFinger;
+  };
 
   const moveGhost = (x: number, y: number) => {
     if (!ghost) return;
