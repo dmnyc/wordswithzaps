@@ -1,3 +1,4 @@
+import { secureImageUrl } from "../utils/secureUrl";
 import { nip19 } from "nostr-tools";
 import type { NostrProfile } from "../types/nostr";
 import {
@@ -51,8 +52,8 @@ const parseProfile = (pubkey: string, content: string): NostrProfile | null => {
       name: stringOrUndefined(metadata["name"]),
       displayName,
       about: stringOrUndefined(metadata["about"]),
-      picture: stringOrUndefined(metadata["picture"]),
-      banner: stringOrUndefined(metadata["banner"]),
+      picture: secureImageUrl(metadata["picture"]),
+      banner: secureImageUrl(metadata["banner"]),
       nip05: stringOrUndefined(metadata["nip05"]),
       website: stringOrUndefined(metadata["website"]),
       lud16: stringOrUndefined(metadata["lud16"]),
@@ -431,8 +432,8 @@ function ndkProfileToNostrProfile(
     displayName:
       stringOrUndefined(p.displayName) || stringOrUndefined(p["display_name"]),
     about: stringOrUndefined(p.bio),
-    picture: stringOrUndefined(p.image),
-    banner: stringOrUndefined(p.banner),
+    picture: secureImageUrl(p.image),
+    banner: secureImageUrl(p.banner),
     nip05: stringOrUndefined(p.nip05),
     website: stringOrUndefined(p.website),
     lud16: stringOrUndefined(p.lud16),

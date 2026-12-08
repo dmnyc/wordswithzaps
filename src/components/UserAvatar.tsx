@@ -1,20 +1,10 @@
 import { useState } from "react";
+import { secureImageUrl } from "../utils/secureUrl";
 
 export const DEFAULT_AVATAR_URL = "/assets/default-avatar.png";
 
 function normalizeAvatarSrc(src?: string | null): string | null {
-  if (!src) return null;
-  const trimmed = src.trim();
-  if (!trimmed) return null;
-  if (
-    trimmed.startsWith("https://") ||
-    trimmed.startsWith("http://") ||
-    trimmed.startsWith("data:image/") ||
-    trimmed.startsWith("/")
-  ) {
-    return trimmed;
-  }
-  return null;
+  return secureImageUrl(src) ?? null;
 }
 
 interface UserAvatarProps {
