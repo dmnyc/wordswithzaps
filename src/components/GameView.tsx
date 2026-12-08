@@ -156,7 +156,6 @@ export function GameView({
     scores: { my: number; opponent: number };
     stats: GameEndStats | null;
   } | null>(null);
-  const lastValidationErrorRef = useRef<string | null>(null);
   const lastAchievementTurnRef = useRef<number | null>(null);
   const wordScoreTimeoutRef = useRef<number | null>(null);
   const postMoveModalTimeoutRef = useRef<number | null>(null);
@@ -1315,20 +1314,6 @@ export function GameView({
     onToast?.(error, "error");
   }, [error, onToast]);
 
-  useEffect(() => {
-    const shouldShow =
-      isMyTurn &&
-      pendingPlacements.length > 0 &&
-      validation &&
-      !validation.valid;
-    const currentError = shouldShow ? validation?.error || "Invalid move" : "";
-    if (currentError && currentError !== lastValidationErrorRef.current) {
-      onToast?.(currentError, "error");
-      lastValidationErrorRef.current = currentError;
-    } else if (!currentError) {
-      lastValidationErrorRef.current = null;
-    }
-  }, [isMyTurn, pendingPlacements.length, validation, onToast]);
   void handleDeleteGame; // Reserved for delete button UI
 
   // Dev tools handlers
