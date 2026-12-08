@@ -21,6 +21,9 @@ import { clearGamestrCache } from "./nostr/gamestr";
 import { getZapAnimationEnabled } from "./settings/appSettings";
 import "./index.css";
 
+/** Longest the lobby says "Looking for your wallet" before offering setup. */
+const WALLET_CHECK_MAX_MS = 15_000;
+
 /** The zap animation plays unless the user turned it off or prefers reduced motion. */
 function zapAnimationAllowed(): boolean {
   const reducedMotion =
@@ -342,6 +345,28 @@ function App() {
     };
   }, [isConnected, restoreWalletForUser, user?.pubkey]);
 
+  // True from sign-in until the saved-wallet restore has finished, so the UI
+  // can say it's looking instead of asking a returning user to set one up.
+  // Capped at WALLET_CHECK_MAX_MS so a slow relay can't hide the prompt forever.
+  const [walletCheckExpiredFor, setWalletCheckExpiredFor] = useState<
+    string | null
+  >(null);
+  const walletChecking =
+    isConnected &&
+    !!user?.pubkey &&
+    walletCheckExpiredFor !== user.pubkey &&
+    (walletRestoredForPubkey !== user.pubkey || !!walletState.loading);
+
+  useEffect(() => {
+    if (!walletChecking || !user?.pubkey) return;
+    const pubkey = user.pubkey;
+    const timer = window.setTimeout(
+      () => setWalletCheckExpiredFor(pubkey),
+      WALLET_CHECK_MAX_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [walletChecking, user?.pubkey]);
+
   // Show welcome modal for first-time users with no wallet (after auto-restore completes)
   useEffect(() => {
     if (
@@ -602,7 +627,7 @@ function App() {
             walletBalance={walletState.balance}
             walletUsdbBalance={walletState.usdbBalanceFormatted}
             walletStableBalanceActive={walletState.stableBalanceActive}
-            walletLoading={walletState.loading}
+            walletLoading={walletChecking}
             walletType={walletType}
             onOpenWalletSettings={handleOpenWalletSettings}
             onOpenProfileSettings={handleOpenProfileSettings}
@@ -617,6 +642,7 @@ function App() {
             onToast={showToast}
             onZapSent={handleZapSent}
             onOpenWallet={() => setShowWalletSettings(true)}
+            walletChecking={walletChecking}
             prefillGameId={prefillGameId}
             prefillError={prefillError}
           />
@@ -635,7 +661,7 @@ function App() {
             walletBalance={walletState.balance}
             walletUsdbBalance={walletState.usdbBalanceFormatted}
             walletStableBalanceActive={walletState.stableBalanceActive}
-            walletLoading={walletState.loading}
+            walletLoading={walletChecking}
             walletType={walletType}
             onOpenWalletSettings={handleOpenWalletSettings}
             onOpenProfileSettings={handleOpenProfileSettings}

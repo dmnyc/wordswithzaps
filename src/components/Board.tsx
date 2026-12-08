@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import {
   BOARD_SIZE,
@@ -8,6 +8,7 @@ import {
 } from "../engine/constants";
 import type { TilePlacement } from "../types/game";
 import Tile from "./Tile";
+import { onTouchDrop, type TouchDragOptions } from "../utils/touchDrag";
 import "./Board.css";
 
 interface BoardTile {
@@ -71,6 +72,8 @@ interface CellHandlers {
   drop: (e: React.DragEvent, x: number, y: number) => void;
   click: (x: number, y: number) => void;
   pendingDragStart: (e: React.DragEvent<HTMLDivElement>, x: number, y: number) => void;
+  /** Touch drag options for the pending tile on square (x, y). */
+  pendingTouchDrag: (x: number, y: number) => TouchDragOptions;
 }
 
 interface BoardCellProps {
@@ -110,6 +113,7 @@ const BoardCell = memo(function BoardCell({
   const isCenter = x === CENTER_POSITION.x && y === CENTER_POSITION.y;
   return (
     <div
+      data-cell={`${x},${y}`}
       className={`board-cell ${getCellClass(multiplier)} ${isCenter ? "cell-center" : ""} ${isCenter && isFirstMove ? "cell-center-glow" : ""} ${isDraggedOver ? "drag-over" : ""} ${isTapTarget ? "tap-target" : ""}`}
       onDragOver={(e) => handlers.dragOver(e, x, y)}
       onDragLeave={handlers.dragLeave}
@@ -129,6 +133,7 @@ const BoardCell = memo(function BoardCell({
           letter={pendingLetter}
           isBlank={pendingIsBlank}
           onDragStart={(e) => handlers.pendingDragStart(e, x, y)}
+          touchDrag={handlers.pendingTouchDrag(x, y)}
         />
       ) : (
         <span className="cell-label">{getCellLabel(multiplier)}</span>
@@ -181,6 +186,33 @@ export function Board({
     onMoveTile,
   };
 
+  // Drop a tile on square (x, y): move a pending tile from `from`, or place
+  // the selected rack tile when `from` is null.
+  const dropTile = (
+    x: number,
+    y: number,
+    from: { x: number; y: number } | null,
+  ) => {
+    const { disabled, onMoveTile, onPlaceTile } = latest.current;
+    if (disabled) return;
+    if (from) onMoveTile(from.x, from.y, x, y);
+    else onPlaceTile(x, y);
+  };
+  const dropTileRef = useRef(dropTile);
+  dropTileRef.current = dropTile;
+
+  const boardRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = boardRef.current;
+    if (!el) return;
+    return onTouchDrop(el, (payload, target) => {
+      const cell = target.closest<HTMLElement>("[data-cell]")?.dataset.cell;
+      if (!cell) return;
+      const [x, y] = cell.split(",").map(Number);
+      dropTileRef.current(x, y, payload.source === "board" ? payload : null);
+    });
+  }, []);
+
   const handlers = useMemo<CellHandlers>(
     () => ({
       dragOver: (e, x, y) => {
@@ -197,22 +229,20 @@ export function Board({
       drop: (e, x, y) => {
         e.preventDefault();
         setDragOver(null);
-        const { disabled, onMoveTile, onPlaceTile } = latest.current;
-        if (disabled) return;
 
         const moveData = e.dataTransfer.getData("application/x-wwz-placement");
         if (moveData) {
           try {
             const parsed = JSON.parse(moveData) as { x: number; y: number };
-            onMoveTile(parsed.x, parsed.y, x, y);
+            dropTile(x, y, parsed);
           } catch {
             // Fall through to place from rack
-            onPlaceTile(x, y);
+            dropTile(x, y, null);
           }
           return;
         }
 
-        onPlaceTile(x, y);
+        dropTile(x, y, null);
       },
       click: (x, y) => {
         const {
@@ -240,6 +270,10 @@ export function Board({
           onPlaceTile(x, y);
         }
       },
+      pendingTouchDrag: (x, y) => ({
+        payload: { source: "board", x, y },
+        onStart: () => !latest.current.disabled,
+      }),
       pendingDragStart: (e, x, y) => {
         if (latest.current.disabled) return;
         e.dataTransfer.setData(
@@ -301,7 +335,11 @@ export function Board({
   }
 
   return (
-    <div className={`board ${disabled ? "disabled" : ""}`} style={boardStyle}>
+    <div
+      ref={boardRef}
+      className={`board ${disabled ? "disabled" : ""}`}
+      style={boardStyle}
+    >
       {cells}
     </div>
   );
