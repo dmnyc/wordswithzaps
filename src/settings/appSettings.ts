@@ -14,6 +14,8 @@ const ZAP_NUDGE_DEFAULT_AMOUNT_KEY = "wordswithzaps_zap_nudge_default_amount";
 const DEFAULT_ZAP_NUDGE_AMOUNT = 0;
 const PUBLISH_LEADERBOARD_KEY = "wordswithzaps_publish_leaderboard";
 const DEFAULT_PUBLISH_LEADERBOARD = true;
+const ZAP_ANIMATION_KEY = "wordswithzaps_zap_animation";
+const DEFAULT_ZAP_ANIMATION = true;
 
 type SettingsListener = () => void;
 export type ShareMethod =
@@ -138,6 +140,31 @@ export function setSaveShareSettingDefault(enabled: boolean): void {
     localStorage.setItem(SAVE_SHARE_SETTING_KEY, String(enabled));
     // Sync to relays
     updateSetting("saveShareSetting", enabled);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+/** Whether to play the lightning animation after sending a zap. */
+export function getZapAnimationEnabled(): boolean {
+  if (typeof window === "undefined") return DEFAULT_ZAP_ANIMATION;
+  try {
+    const stored = localStorage.getItem(ZAP_ANIMATION_KEY);
+    if (stored === null) return DEFAULT_ZAP_ANIMATION;
+    return stored !== "false";
+  } catch {
+    return DEFAULT_ZAP_ANIMATION;
+  }
+}
+
+export function setZapAnimationEnabled(enabled: boolean): void {
+  try {
+    const current = getZapAnimationEnabled();
+    localStorage.setItem(ZAP_ANIMATION_KEY, String(enabled));
+    if (current !== enabled) {
+      notifyListeners();
+      updateSetting("zapAnimation", enabled);
+    }
   } catch {
     // Ignore storage errors
   }

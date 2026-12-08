@@ -93,20 +93,25 @@ export default function ZapAnimation({ onComplete }: ZapAnimationProps) {
     }, 800);
   };
 
+  // Keep the latest onComplete without restarting the animation when the
+  // parent re-renders and passes a new function.
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+
   useEffect(() => {
-    // Generate lightning bolts
-    generateLightning();
+    // Two bolts, the second slightly delayed for impact. Runs once per mount;
+    // both are timers so a canceled run (StrictMode in dev) draws nothing.
+    const firstBolt = setTimeout(generateLightning, 0);
+    const secondBolt = setTimeout(generateLightning, 100);
+    const done = setTimeout(() => onCompleteRef.current?.(), 1000);
 
-    // Generate a second bolt slightly delayed for more impact
-    setTimeout(generateLightning, 100);
-
-    // Call onComplete after animation finishes
-    const timer = setTimeout(() => {
-      onComplete?.();
-    }, 1000);
-
-    return () => clearTimeout(timer);
-  }, [onComplete]);
+    return () => {
+      clearTimeout(firstBolt);
+      clearTimeout(secondBolt);
+      clearTimeout(done);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div ref={containerRef} className="zap-animation-container">
