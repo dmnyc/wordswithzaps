@@ -50,13 +50,6 @@
     box-shadow: inset 0 0 8px rgba(255, 204, 0, 0.15);
 }
 
-.board-cell.drag-over {
-    background: #2a2a2a;
-    box-shadow:
-        inset 0 0 0 2px #ffcc00,
-        inset 0 0 10px rgba(255, 204, 0, 0.5);
-}
-
 /* Tap target indicator - subtle highlight when tile is selected */
 .board-cell.tap-target {
     box-shadow: inset 0 0 6px rgba(255, 204, 0, 0.2);
@@ -64,6 +57,16 @@
 
 .board-cell.tap-target:hover {
     box-shadow: inset 0 0 10px rgba(255, 204, 0, 0.35);
+}
+
+/* After tap-target: a mouse drag also selects the tile, which marks every empty
+   square as a tap target, and the drop square's ring has to win over that. */
+.board-cell.drag-over,
+.board-cell.drag-over:hover {
+    background: #2a2a2a;
+    box-shadow:
+        inset 0 0 0 2px #ffcc00,
+        inset 0 0 10px rgba(255, 204, 0, 0.5);
 }
 
 .cell-label {
