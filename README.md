@@ -8,7 +8,7 @@ Words With Zaps has no game server and no accounts. Games live on Nostr relays a
 
 ## How to play
 
-1. Sign in with a Nostr signer, or create new keys in the app.
+1. Sign in with a Nostr signer, or tap **Create an account** if you're new to Nostr.
 2. Start a new game and pick an opponent by name or npub.
 3. Take turns placing tiles. Tap a tile and then a square, or drag it there.
 4. After each move you can zap your opponent, post to the game's public thread, or both.
@@ -41,10 +41,21 @@ The full rules are in the app: tap the rules button next to the score during a g
 
 ## Sign-in
 
-- **Browser extension (NIP-07):** Alby, nos2x, or any NIP-07 signer.
-- **Remote signer (NIP-46):** scan a `nostrconnect://` QR code or paste a bunker URL from Amber, Primal, or another remote signer.
-- **Private key:** paste an `nsec`, or an `ncryptsec` (NIP-49) with its password.
-- **New keys:** create a keypair in the app. You'll be shown your keys to back up before you play.
+### New to Nostr
+
+**Create an account** sets up a Nostr key for you in three steps: a short explanation of what the key is, a display name, and a backup. Before you play, save your key in at least one way:
+
+- **Backup sheet:** a printable PDF with your secret key (`nsec`) and a QR code for signing in again.
+- **Copy:** copy the key to a password manager. The clipboard is cleared after a minute.
+- **Encrypted sheet:** the same sheet with an `ncryptsec` (NIP-49), which needs a password to unlock.
+
+The app picks a few relays for your new account, and you can change them before you start. Backup sheets can also be downloaded later from Profile Settings.
+
+### Already on Nostr
+
+- **Browser extension (NIP-07):** [Sidecar](https://sidecar.top), Alby, or any NIP-07 signer.
+- **Signer app (NIP-46):** scan a `nostrconnect://` QR code or paste a bunker URL from Amber, Primal, or another remote signer.
+- **Sign in with key:** paste an `nsec`, or an `ncryptsec` with its password. You can also scan the QR code on a backup sheet with your camera, or choose a photo of the sheet or the PDF itself. Keys are read on your device and never uploaded.
 
 ## Wallets
 
@@ -91,7 +102,7 @@ src/
 ├── hooks/       useNostr, useGame, useWallet, useNotifications, …
 ├── settings/    Local and Nostr-synced preferences
 ├── stores/      Small shared stores (notifications)
-├── utils/       Achievements, stats, game decay, URL safety
+├── utils/       Achievements, stats, game decay, URL safety, key backup sheets and QR reading
 └── scripts/     Dev playgrounds and repair tools
 tests/           Vitest tests
 ```
@@ -118,7 +129,9 @@ Game state uses NIP-44 encryption, so your signer needs to support NIP-44.
 
 ### Relays
 
-The app reads and writes through your NIP-65 relay list along with these defaults:
+The app follows the outbox model. After you sign in, it connects to the relays in your NIP-65 relay list. When it loads or publishes a game, it also uses your opponent's relays, so a move reaches the relays your opponent reads from.
+
+These defaults are always included, so games still sync when a relay list is missing or out of date:
 
 - `wss://relay.damus.io`
 - `wss://relay.primal.net`
@@ -126,7 +139,9 @@ The app reads and writes through your NIP-65 relay list along with these default
 - `wss://relay.snort.social`
 - `wss://relay.nostr.net`
 
-Profiles and relay lists are also looked up on indexer relays (purplepag.es, indexer.coracle.social, profiles.nostr1.com, user.kindpag.es). New accounts are offered a starter relay list spread across several open relays.
+Profiles and relay lists are looked up on indexer relays (purplepag.es, indexer.coracle.social, profiles.nostr1.com, user.kindpag.es). New relay lists are published there too, so other apps can find them.
+
+**Starter relays.** A new account gets a relay list of three relays from a pool of open, free relays. The pick is based on your public key, so new players are spread across the network instead of all landing on the largest relays. Large relays can be chosen, but they're never picked by default. If your account has no relay list, the Relays menu offers to publish the same starter list. You can choose 2 to 4 relays.
 
 ## Known limitations
 

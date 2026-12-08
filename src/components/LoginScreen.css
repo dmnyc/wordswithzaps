@@ -414,9 +414,17 @@
     gap: 12px;
 }
 
+/* Back takes a third, the main action two thirds, so labels stay on one line. */
 .login-btn-row .login-btn,
 .login-btn-row .login-btn-secondary {
     flex: 1;
+    padding-left: 12px;
+    padding-right: 12px;
+    white-space: nowrap;
+}
+
+.login-btn-row .login-btn {
+    flex: 2;
 }
 
 .login-cancel {
@@ -570,56 +578,6 @@
 
 .login-input-compact {
     margin-bottom: 10px;
-}
-
-.login-backup-tabs {
-    display: flex;
-    gap: 2px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.login-backup-tab {
-    flex: 1;
-    padding: 8px 6px;
-    border: none;
-    background: transparent;
-    color: #7a7a7a;
-    font-size: 13px;
-    font-weight: 600;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: color var(--duration-quick) var(--ease-out);
-}
-
-/* Format name on its own line, so both tabs are always two even lines */
-.login-backup-tab-format {
-    display: block;
-    margin-top: 1px;
-    font-size: 11px;
-    font-weight: 500;
-    font-family: monospace;
-    opacity: 0.75;
-}
-
-.login-backup-tab:hover {
-    color: #bbb;
-}
-
-.login-backup-tab.active {
-    color: #ffcc00;
-}
-
-.login-backup-tabs .t-tabs-line-indicator {
-    color: #ffcc00;
-}
-
-.login-security-note + .login-key-label {
-    margin-top: 12px;
-}
-
-.login-nsec-download {
-    width: 100%;
-    margin-top: 10px;
 }
 
 .login-hint code {
@@ -924,9 +882,303 @@
     color: #f97316;
 }
 
-.login-relay-skip-row {
+/* New-user entry on the first screen */
+.login-new-user {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.login-create-cta {
+    width: 100%;
+    font-size: 16px;
+}
+
+.login-create-caption {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #b8b8b8;
     text-align: center;
+    text-wrap: balance;
+}
+
+.login-nip {
+    color: #5a5a5a;
+}
+
+/* Account creation steps */
+.login-step {
+    margin: 0 0 6px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+    color: #ffcc00;
+}
+
+.login-expanded .login-step + .login-expanded-header {
+    margin-bottom: 14px;
+}
+
+.login-intro-text {
+    margin: 0 0 14px;
+    font-size: 14px;
+    line-height: 1.5;
+    color: #b8b8b8;
+    text-wrap: pretty;
+}
+
+.login-intro-list {
+    margin: 0 0 14px;
+    padding: 12px 14px 12px 30px;
+    background: rgba(0, 0, 0, 0.3);
+    border-radius: 10px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #d4d4d4;
+}
+
+.login-intro-list li + li {
+    margin-top: 6px;
+}
+
+.login-intro-list li::marker {
+    color: #ffcc00;
+}
+
+.login-backup-caption {
+    margin: -4px 0 16px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: #7a7a7a;
+    text-wrap: pretty;
+}
+
+.login-key-section .login-backup-caption {
+    margin: 6px 0 0;
+}
+
+.login-advanced {
+    margin: 0 0 16px;
+    padding: 14px 16px;
+    background: rgba(0, 0, 0, 0.25);
+    border-radius: 10px;
+}
+
+.login-advanced summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    list-style: none;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: #d0d0d0;
+    text-wrap: balance;
+}
+
+.login-advanced summary::-webkit-details-marker {
+    display: none;
+}
+
+.login-advanced summary::after {
+    content: "";
+    flex-shrink: 0;
+    margin-left: auto;
+    width: 7px;
+    height: 7px;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(45deg);
+    transition: transform 0.15s;
+}
+
+.login-advanced[open] summary::after {
+    transform: rotate(-135deg);
+}
+
+.login-advanced summary:hover {
+    color: #fff;
+}
+
+.login-advanced[open] summary {
+    margin-bottom: 10px;
+}
+
+.login-advanced .login-backup-caption {
+    margin: 0 0 10px;
+}
+
+/* Outlined in yellow once both passwords are in; a readable gray before. */
+.login-btn-secondary.login-encrypted-btn {
+    width: 100%;
+    padding: 12px 16px;
+    font-size: 14px;
+    font-weight: 600;
+    background: rgba(255, 204, 0, 0.08);
+    border: 1px solid rgba(255, 204, 0, 0.7);
+    color: #ffcc00;
+}
+
+.login-btn-secondary.login-encrypted-btn:hover:not(:disabled) {
+    background: rgba(255, 204, 0, 0.16);
+    color: #ffd633;
+}
+
+.login-btn-secondary.login-encrypted-btn:disabled {
+    opacity: 1;
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.22);
+    color: #a8a8a8;
+}
+
+.login-btn-secondary.login-encrypted-btn.saved {
+    background: rgba(104, 211, 145, 0.08);
+    border-color: rgba(104, 211, 145, 0.6);
+    color: #68d391;
+}
+
+.login-check {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 14px;
+    padding: 12px 14px;
+    border: 1px solid rgba(255, 204, 0, 0.35);
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #fff;
+    cursor: pointer;
+}
+
+.login-check input {
+    width: 18px;
+    height: 18px;
+    accent-color: #ffcc00;
+    flex-shrink: 0;
+}
+
+.login-check.disabled {
+    border-color: rgba(255, 255, 255, 0.08);
+    color: #5a5a5a;
+    cursor: not-allowed;
+}
+
+.login-btn-full {
+    width: 100%;
+}
+
+.login-relay-skip-row {
     margin-top: 8px;
+    display: flex;
+    justify-content: center;
+    gap: 18px;
+    flex-wrap: wrap;
+}
+
+/* Key sign-in, folded away under the other sign-in options */
+.login-key-signin {
+    border-radius: 12px;
+    background: rgba(0, 0, 0, 0.3);
+    text-align: left;
+}
+
+.login-key-signin summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 20px;
+    cursor: pointer;
+    list-style: none;
+    font-size: 14px;
+    font-weight: 600;
+    color: #9a9a9a;
+}
+
+.login-key-signin summary::-webkit-details-marker {
+    display: none;
+}
+
+.login-key-signin summary::after {
+    content: "";
+    margin-left: auto;
+    width: 7px;
+    height: 7px;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(45deg);
+    transition: transform 0.15s;
+}
+
+.login-key-signin[open] summary::after {
+    transform: rotate(-135deg);
+}
+
+.login-key-signin summary:hover {
+    color: #fff;
+}
+
+.login-key-signin-icon {
+    display: inline-flex;
+    color: #f97316;
+}
+
+.login-key-signin-icon svg {
+    width: 18px;
+    height: 18px;
+}
+
+.login-key-signin[open] {
+    padding: 0 16px 14px;
+}
+
+.login-key-signin[open] summary {
+    padding: 14px 4px;
+}
+
+.login-key-signin .login-input {
+    margin-bottom: 10px;
+}
+
+.login-scan-row {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.login-scan-btn {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 10px 8px;
+    border: 1px solid #333;
+    border-radius: 8px;
+    background: transparent;
+    color: #ccc;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+}
+
+.login-scan-btn:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: #555;
+}
+
+.login-scan-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.login-scan-btn svg {
+    width: 16px;
+    height: 16px;
 }
 
 /* Mobile Responsive */

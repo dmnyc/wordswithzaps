@@ -11,10 +11,19 @@ export type PrivateKeyInputKind =
   | "invalid";
 
 /**
+ * Tidies a pasted or scanned key. Keys never contain whitespace, but the
+ * encrypted backup sheet prints its ncryptsec over several lines, so copying
+ * it from a PDF brings line breaks or spaces along. Also drops a "nostr:" prefix.
+ */
+export function cleanKeyInput(input: string): string {
+  return input.replace(/\s+/g, "").replace(/^nostr:/i, "");
+}
+
+/**
  * Classify raw user input pasted into the Private Key login field.
  */
 export function classifyPrivateKeyInput(input: string): PrivateKeyInputKind {
-  const trimmed = input.trim();
+  const trimmed = cleanKeyInput(input);
   if (!trimmed) return "empty";
 
   const lower = trimmed.toLowerCase();
@@ -40,7 +49,7 @@ export function decodePrivateKeyInput(
   input: string,
   password?: string,
 ): { secretKeyHex: string; format: "ncryptsec" | "nsec" } {
-  const trimmed = input.trim();
+  const trimmed = cleanKeyInput(input);
   const kind = classifyPrivateKeyInput(trimmed);
 
   if (kind === "empty") {
