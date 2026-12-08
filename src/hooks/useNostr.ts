@@ -22,6 +22,7 @@ import {
   loadUserRelays,
   disconnect,
   type Nip46Stage,
+  cancelNostrConnectSession,
 } from "../nostr/client";
 import {
   syncSettingsOnLogin,
@@ -440,6 +441,7 @@ export function useNostr(): UseNostrReturn {
 
   const cancelNostrConnect = useCallback(() => {
     nostrConnectCanceledRef.current = true;
+    cancelNostrConnectSession();
     setConnecting(false);
     setError(null);
   }, []);
@@ -472,12 +474,21 @@ export function useNostr(): UseNostrReturn {
     if (!authMethod) {
       setAuthMethod("nip07");
     }
+    // Keep the previous array when the list hasn't changed, so React skips
+    // the re-render (a new array every tick re-rendered the whole app).
+    const sameList = (prev: string[], next: string[]) =>
+      prev.length === next.length && prev.every((url, i) => url === next[i]);
     const updateCount = () => {
+      if (document.hidden) return;
       const { core, temporary } = getConnectedRelayBreakdown();
       setRelayCount(core);
       setTemporaryRelayCount(temporary);
-      setRelayUrls(getRelayUrls());
-      setConnectedRelayUrls(getConnectedRelayUrls());
+      const urls = getRelayUrls();
+      setRelayUrls((prev) => (sameList(prev, urls) ? prev : urls));
+      const connected = getConnectedRelayUrls();
+      setConnectedRelayUrls((prev) =>
+        sameList(prev, connected) ? prev : connected,
+      );
     };
     updateCount();
     const intervalId = window.setInterval(updateCount, 5000);

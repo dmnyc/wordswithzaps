@@ -353,6 +353,14 @@ export async function fetchUserGames(
     }),
   );
 
+  // Each move is a new event id; drop cached entries for older moves of the
+  // games we just saw so the cache doesn't grow with every turn played.
+  const currentByGame = new Map(summaries.map((s) => [s.gameId, s.eventId]));
+  for (const [eventId, cached] of summaryCache) {
+    const current = currentByGame.get(cached.gameId);
+    if (current && current !== eventId) summaryCache.delete(eventId);
+  }
+
   return summaries;
 }
 

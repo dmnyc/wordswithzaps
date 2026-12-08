@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useEffect, useRef } from "react";
+import { useState, useCallback, useMemo, useEffect, useRef, memo } from "react";
 import type { TilePlacement } from "../types/game";
 import { useGame } from "../hooks/useGame";
 import { useWallet } from "../hooks/useWallet";
@@ -1814,4 +1814,5 @@ export function GameView({
   );
 }
 
-export default GameView;
+// Memoized: App re-renders on wallet/relay/toast changes that GameView ignores.
+export default memo(GameView);

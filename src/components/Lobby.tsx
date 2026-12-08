@@ -149,6 +149,7 @@ export function Lobby({
     });
 
     const intervalId = window.setInterval(() => {
+      if (document.hidden) return;
       loadGames();
     }, 180000);
 

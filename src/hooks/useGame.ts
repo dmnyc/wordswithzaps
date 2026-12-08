@@ -53,6 +53,9 @@ export function useGame(): UseGameReturn {
   const prevIsMyTurnRef = useRef<boolean | null>(null);
   const gameStateRef = useRef<GameState | null>(null);
   const lastEventIdRef = useRef<string | null>(null);
+  // Each loadGame call gets a number; a load that's been superseded (another
+  // load started, or the view unmounted) stops before it subscribes or polls.
+  const loadSeqRef = useRef(0);
 
   const user = getCurrentUser();
   const myPubkey = user?.pubkey || "";
@@ -219,25 +222,26 @@ export function useGame(): UseGameReturn {
         pollIntervalRef.current = null;
       }
 
+      const seq = ++loadSeqRef.current;
+      const isCurrent = () => seq === loadSeqRef.current;
+
       try {
         // Set up sync
-        syncRef.current = new NostrSync(gameId, opponentPubkey);
+        const sync = new NostrSync(gameId, opponentPubkey);
+        syncRef.current = sync;
         gameIdRef.current = gameId;
 
-        // Fetch latest state
-        const latest = await syncRef.current.fetchLatestGameState();
+        // Fetch the game state and this player's rack at the same time.
+        const [latest, firstRack] = await Promise.all([
+          sync.fetchLatestGameState(),
+          sync.fetchPlayerRack().catch(() => null),
+        ]);
+        if (!isCurrent()) return;
         if (!latest) {
           throw new Error("Game not found");
         }
 
-        // Fetch player rack — retry once after a short delay if null so returning
-        // players on another device don't accidentally double-draw tiles.
-        let rackData = await syncRef.current.fetchPlayerRack();
-        if (!rackData?.rack?.length) {
-          await new Promise((resolve) => setTimeout(resolve, 1000));
-          rackData = await syncRef.current.fetchPlayerRack();
-        }
-
+        let rackData = firstRack;
         let rack = rackData?.rack || [];
         let updatedState = latest.state;
         let activeEventId = latest.event.id;
@@ -256,20 +260,28 @@ export function useGame(): UseGameReturn {
         // If no rack exists and this player hasn't drawn their initial tiles yet, draw them
         const drawLockKey = `wwz_drew_initial_${gameId}_${myPubkey}`;
         const alreadyDrew = localStorage.getItem(drawLockKey) === "true";
-        if (
+        const mightDrawInitialRack =
           rack.length === 0 &&
           !alreadyDrew &&
           canDrawInitialRack &&
-          updatedState.meta.status === "active"
-        ) {
+          updatedState.meta.status === "active";
+        if (mightDrawInitialRack) {
+          // Look for the rack once more before drawing, so a player returning on
+          // another device doesn't draw a second rack.
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          rackData = await sync.fetchPlayerRack().catch(() => null);
+          if (!isCurrent()) return;
+          rack = rackData?.rack || [];
+        }
+        if (mightDrawInitialRack && rack.length === 0) {
           const [drawnRack, remainingBag] = GameEngine.drawInitialRack(
             updatedState.tileBag,
           );
           const nextState = { ...updatedState, tileBag: remainingBag };
 
           // Save the rack and publish updated bag BEFORE setting the localStorage lock
-          await syncRef.current.savePlayerRack({ rack: drawnRack });
-          const newEventId = await syncRef.current.publishGameState(
+          await sync.savePlayerRack({ rack: drawnRack });
+          const newEventId = await sync.publishGameState(
             nextState,
             latest.event.id,
           );
@@ -280,12 +292,13 @@ export function useGame(): UseGameReturn {
           activeEventId = newEventId;
         }
 
+        if (!isCurrent()) return;
         setGameState(updatedState);
         setLastEventId(activeEventId);
         setPlayerRack(rack);
 
         // Subscribe to updates
-        syncRef.current.subscribeToGameUpdates(
+        sync.subscribeToGameUpdates(
           handleGameUpdate,
           (err) => {
             setError(err.message);
@@ -293,9 +306,10 @@ export function useGame(): UseGameReturn {
           { heartbeatMs: 45000 },
         );
 
-        // Set up polling as backup (every 30 seconds)
+        // Set up polling as backup (every 30 seconds, skipped while the tab is hidden)
+        if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
         pollIntervalRef.current = setInterval(async () => {
-          if (!syncRef.current) return;
+          if (!syncRef.current || document.hidden) return;
           try {
             const polled = await syncRef.current.fetchLatestGameState();
             const currentEventId = lastEventIdRef.current;
@@ -335,12 +349,13 @@ export function useGame(): UseGameReturn {
           }
         }, 30000);
       } catch (err) {
+        if (!isCurrent()) return;
         const message =
           err instanceof Error ? err.message : "Failed to load game";
         setError(message);
         throw err;
       } finally {
-        setIsLoading(false);
+        if (isCurrent()) setIsLoading(false);
       }
     },
     [myPubkey, handleGameUpdate],
@@ -709,6 +724,8 @@ export function useGame(): UseGameReturn {
   // Cleanup subscription and polling on unmount
   useEffect(() => {
     return () => {
+      // Invalidate any load still in flight so it doesn't subscribe afterwards.
+      loadSeqRef.current++;
       syncRef.current?.stopSubscription();
       if (pollIntervalRef.current) {
         clearInterval(pollIntervalRef.current);

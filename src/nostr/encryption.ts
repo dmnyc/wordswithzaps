@@ -53,6 +53,38 @@ export function hasNip44Support(): boolean {
   }
 }
 
+// External signers (extension, remote signer) can stall without answering.
+const EXTERNAL_SIGNER_TIMEOUT_MS = 60_000;
+
+function withSignerTimeout<T>(promise: Promise<T>, action: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error(`Signer didn't respond (${action})`)),
+      EXTERNAL_SIGNER_TIMEOUT_MS,
+    );
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
+/** Wrap an external provider so every call has a timeout. */
+function timed(provider: EncryptionProvider): EncryptionProvider {
+  return {
+    encrypt: (pubkey, plaintext) =>
+      withSignerTimeout(provider.encrypt(pubkey, plaintext), "encrypt"),
+    decrypt: (pubkey, ciphertext) =>
+      withSignerTimeout(provider.decrypt(pubkey, ciphertext), "decrypt"),
+  };
+}
+
 /**
  * Get the NIP-44 encryption provider matching the currently active signer.
  * Supports:
@@ -90,12 +122,12 @@ export function getEncryptionProvider(): EncryptionProvider {
   if (signer instanceof NDKNip07Signer) {
     const extNip44 = getWindowNip44();
     if (extNip44) {
-      return {
+      return timed({
         encrypt: (pubkey: string, plaintext: string) =>
           extNip44.encrypt(pubkey, plaintext),
         decrypt: (pubkey: string, ciphertext: string) =>
           extNip44.decrypt(pubkey, ciphertext),
-      };
+      });
     }
     throw new Error(
       "Your NIP-07 browser extension does not support NIP-44 encryption (try Sidecar or Alby)",
@@ -111,7 +143,7 @@ export function getEncryptionProvider(): EncryptionProvider {
   ) {
     const activeNdk = ndk;
     const activeSigner = signer;
-    return {
+    return timed({
       encrypt: (pubkey: string, plaintext: string) =>
         activeSigner.encrypt(
           activeNdk.getUser({ pubkey }),
@@ -124,18 +156,18 @@ export function getEncryptionProvider(): EncryptionProvider {
           ciphertext,
           "nip44",
         ),
-    };
+    });
   }
 
   // 4. Fallback when signer is not yet attached (e.g. fast NIP-07 restore)
   const extNip44 = getWindowNip44();
   if (extNip44) {
-    return {
+    return timed({
       encrypt: (pubkey: string, plaintext: string) =>
         extNip44.encrypt(pubkey, plaintext),
       decrypt: (pubkey: string, ciphertext: string) =>
         extNip44.decrypt(pubkey, ciphertext),
-    };
+    });
   }
 
   throw new Error(

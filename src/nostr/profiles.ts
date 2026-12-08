@@ -37,6 +37,33 @@ let brainstormWs: WebSocket | null = null;
 let brainstormConnectPromise: Promise<WebSocket | null> | null = null;
 const brainstormPendingRequests = new Map<string, PendingBrainstormRequest>();
 
+// Close the search socket after a minute with no searches instead of holding
+// it for the whole session.
+const BRAINSTORM_IDLE_CLOSE_MS = 60_000;
+let brainstormIdleTimer: ReturnType<typeof setTimeout> | null = null;
+
+function cancelBrainstormIdleClose(): void {
+  if (brainstormIdleTimer) {
+    clearTimeout(brainstormIdleTimer);
+    brainstormIdleTimer = null;
+  }
+}
+
+function scheduleBrainstormIdleClose(): void {
+  cancelBrainstormIdleClose();
+  brainstormIdleTimer = setTimeout(() => {
+    brainstormIdleTimer = null;
+    if (brainstormPendingRequests.size > 0) return;
+    const ws = brainstormWs;
+    brainstormWs = null;
+    try {
+      ws?.close();
+    } catch {
+      // ignore
+    }
+  }, BRAINSTORM_IDLE_CLOSE_MS);
+}
+
 const stringOrUndefined = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 
@@ -283,6 +310,7 @@ async function searchBrainstorm(
   const searchString = buildBrainstormSearchQuery(query, options);
   if (!searchString) return [];
 
+  cancelBrainstormIdleClose();
   const ws = await connectToBrainstorm();
   if (!ws || ws.readyState !== WebSocket.OPEN) {
     throw new Error("Failed to connect to Brainstorm search relay");
@@ -292,7 +320,7 @@ async function searchBrainstorm(
     .toString(36)
     .slice(2, 9)}`;
 
-  return new Promise((resolve, reject) => {
+  const request = new Promise<BrainstormProfileEvent[]>((resolve, reject) => {
     const timeout = setTimeout(() => {
       brainstormPendingRequests.delete(requestId);
       closeBrainstormSubscription(ws, requestId);
@@ -328,6 +356,7 @@ async function searchBrainstorm(
       );
     }
   });
+  return request.finally(scheduleBrainstormIdleClose);
 }
 
 export function normalizePubkey(input: string): string | null {

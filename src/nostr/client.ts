@@ -13,7 +13,7 @@ import NDK, {
 } from "@nostr-dev-kit/ndk";
 import { isAllowedRelayUrl } from "../utils/secureUrl";
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
-import { nip19 } from "nostr-tools";
+import { nip19, SimplePool } from "nostr-tools";
 import {
   BunkerSigner,
   createNostrConnectURI,
@@ -38,6 +38,8 @@ import {
 // Timeout configuration
 const NIP07_SIGNER_TIMEOUT = 30000; // 30 seconds for NIP-07 signer operations
 const USER_RELAY_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+// A user with no relay list is re-checked sooner, but not on every call.
+const EMPTY_RELAY_LIST_CACHE_TTL_MS = 60 * 1000;
 
 /**
  * Wrap a promise with a timeout
@@ -435,7 +437,9 @@ export async function connectWithBunker(
     : generateSecretKey();
 
   onStage?.("connecting");
+  const pool = newBunkerPool();
   const signer = BunkerSigner.fromBunker(secretKey, bp, {
+    pool,
     onauth: (authUrl: string) => {
       onStage?.("auth-url", { authUrl });
     },
@@ -451,6 +455,7 @@ export async function connectWithBunker(
     );
 
     onStage?.("finalizing");
+    if (activeBunker?.pool === pool) activeBunker.signer = signer;
     ndk.signer = new BunkerSignerWrapper(signer, userPubkey, ndk);
     ndk.relayAuthDefaultPolicy = NDKRelayAuthPolicies.signIn({ ndk });
 
@@ -470,15 +475,51 @@ export async function connectWithBunker(
 
     return { user, localKey: bytesToHex(secretKey) };
   } catch (err) {
-    // Close the underlying subscription so we don't leak a long-lived
-    // listener on a failed handshake.
+    // Close the signer and its relay sockets on a failed handshake.
     try {
       await signer.close();
     } catch {
       // ignore
     }
+    if (activeBunker?.pool === pool) closeActiveBunker();
+    else pool.destroy();
     throw err;
   }
+}
+
+// The remote signer in use (or being connected). nostr-tools gives each
+// BunkerSigner its own relay pool, and closing the signer doesn't close those
+// sockets, so we own the pool and destroy it ourselves.
+let activeBunker: { signer: BunkerSigner | null; pool: SimplePool } | null =
+  null;
+
+function closeActiveBunker(): void {
+  const bunker = activeBunker;
+  activeBunker = null;
+  if (!bunker) return;
+  bunker.signer?.close().catch(() => {});
+  try {
+    bunker.pool.destroy();
+  } catch {
+    // ignore
+  }
+}
+
+function newBunkerPool(): SimplePool {
+  closeActiveBunker();
+  const pool = new SimplePool();
+  activeBunker = { signer: null, pool };
+  return pool;
+}
+
+let nostrConnectAbort: AbortController | null = null;
+
+/** Stop waiting for a nostrconnect (QR) sign-in and close its sockets. */
+export function cancelNostrConnectSession(): void {
+  nostrConnectAbort?.abort("canceled");
+  nostrConnectAbort = null;
+  activeNostrConnectSession = null;
+  if (!currentUser) closeActiveBunker();
 }
 
 // Store for active nostrconnect session
@@ -550,13 +591,30 @@ export async function waitForNostrConnect(
 
   const { uri, secretKey } = activeNostrConnectSession;
 
-  // Use nostr-tools BunkerSigner.fromURI which properly handles the nostrconnect flow
-  const bunkerSigner = await BunkerSigner.fromURI(
-    secretKey,
-    uri,
-    {},
-    timeoutMs,
-  );
+  // Use nostr-tools BunkerSigner.fromURI which properly handles the nostrconnect flow.
+  // An abort signal (rather than a plain timeout) lets cancelNostrConnect stop it.
+  const pool = newBunkerPool();
+  const abort = new AbortController();
+  nostrConnectAbort = abort;
+  const timer = setTimeout(() => abort.abort("timeout"), timeoutMs);
+  let bunkerSigner: BunkerSigner;
+  try {
+    bunkerSigner = await BunkerSigner.fromURI(
+      secretKey,
+      uri,
+      { pool },
+      abort.signal,
+    );
+  } catch (err) {
+    if (activeBunker?.pool === pool) closeActiveBunker();
+    throw abort.signal.aborted && abort.signal.reason === "timeout"
+      ? new Error("Timed out waiting for the signer")
+      : err;
+  } finally {
+    clearTimeout(timer);
+    if (nostrConnectAbort === abort) nostrConnectAbort = null;
+  }
+  if (activeBunker?.pool === pool) activeBunker.signer = bunkerSigner;
 
   // Get the user's public key from the remote signer
   const userPubkey = await bunkerSigner.getPublicKey();
@@ -737,10 +795,38 @@ export function parseNip65RelayList(tags: string[][]): UserRelayList {
  */
 export async function fetchUserRelays(pubkey: string): Promise<UserRelayList> {
   const cached = userRelayCache.get(pubkey);
-  if (cached && Date.now() - cached.fetchedAt < USER_RELAY_CACHE_TTL_MS) {
-    return cached.list;
+  if (cached) {
+    const age = Date.now() - cached.fetchedAt;
+    const ttl =
+      cached.list.all.length > 0
+        ? USER_RELAY_CACHE_TTL_MS
+        : EMPTY_RELAY_LIST_CACHE_TTL_MS;
+    if (age < ttl) return cached.list;
+    // Stale but usable: answer now and refresh in the background, so a move
+    // doesn't wait on a relay-list lookup that rarely changes anything.
+    if (cached.list.all.length > 0) {
+      void refreshUserRelays(pubkey);
+      return cached.list;
+    }
   }
+  return refreshUserRelays(pubkey);
+}
 
+const relayListRefreshes = new Map<string, Promise<UserRelayList>>();
+
+function refreshUserRelays(pubkey: string): Promise<UserRelayList> {
+  const inFlight = relayListRefreshes.get(pubkey);
+  if (inFlight) return inFlight;
+  const request = loadUserRelaysFromNostr(pubkey).finally(() => {
+    relayListRefreshes.delete(pubkey);
+  });
+  relayListRefreshes.set(pubkey, request);
+  return request;
+}
+
+async function loadUserRelaysFromNostr(
+  pubkey: string,
+): Promise<UserRelayList> {
   try {
     const events = await fetchEvents(
       {
@@ -755,7 +841,9 @@ export async function fetchUserRelays(pubkey: string): Promise<UserRelayList> {
     );
 
     if (events.length === 0) {
-      return { read: [], write: [], all: [] };
+      const empty = { read: [], write: [], all: [] };
+      userRelayCache.set(pubkey, { list: empty, fetchedAt: Date.now() });
+      return empty;
     }
 
     const latest = events.sort(
@@ -763,14 +851,11 @@ export async function fetchUserRelays(pubkey: string): Promise<UserRelayList> {
     )[0];
     const parsed = parseNip65RelayList(latest.tags);
 
-    if (parsed.all.length > 0) {
-      userRelayCache.set(pubkey, { list: parsed, fetchedAt: Date.now() });
-    }
-
+    userRelayCache.set(pubkey, { list: parsed, fetchedAt: Date.now() });
     return parsed;
   } catch (error) {
     console.error("Failed to fetch relay list from Nostr:", error);
-    return { read: [], write: [], all: [] };
+    return userRelayCache.get(pubkey)?.list ?? { read: [], write: [], all: [] };
   }
 }
 
@@ -974,6 +1059,53 @@ function cancelTemporaryRemoval(ndk: NDK, relay: NDKRelay): void {
   }
 }
 
+// Relays held by live subscriptions. NDK would drop a temporary relay 30s
+// after adding it even while a subscription uses it, then the subscription's
+// next restart re-adds it: a reconnect every cycle. A held relay stays until
+// its last holder releases it, plus a short grace period so a subscription
+// restarting (e.g. the game's 45s heartbeat) doesn't drop and re-open it.
+const relayHolds = new Map<string, number>();
+const relayReleaseTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const RELAY_RELEASE_GRACE_MS = 30_000;
+
+function holdRelays(ndk: NDK, relays: Iterable<NDKRelay>): () => void {
+  const urls: string[] = [];
+  for (const relay of relays) {
+    const url = normalizeRelayUrl(relay.url);
+    if (coreRelayUrls.has(url)) continue;
+    cancelTemporaryRemoval(ndk, relay);
+    const pending = relayReleaseTimers.get(url);
+    if (pending) {
+      clearTimeout(pending);
+      relayReleaseTimers.delete(url);
+    }
+    relayHolds.set(url, (relayHolds.get(url) ?? 0) + 1);
+    urls.push(url);
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    for (const url of urls) {
+      const remaining = (relayHolds.get(url) ?? 1) - 1;
+      if (remaining > 0) {
+        relayHolds.set(url, remaining);
+        continue;
+      }
+      relayHolds.delete(url);
+      relayReleaseTimers.set(
+        url,
+        setTimeout(() => {
+          relayReleaseTimers.delete(url);
+          if (relayHolds.has(url) || coreRelayUrls.has(url)) return;
+          const relay = ndkInstance ? findPoolRelay(ndkInstance, url) : undefined;
+          if (relay) ndkInstance?.pool.removeRelay(relay.url);
+        }, RELAY_RELEASE_GRACE_MS),
+      );
+    }
+  };
+}
+
 export async function addRelaysToPool(relays: string[]): Promise<void> {
   const ndk = getNDK();
   markCoreRelays(relays);
@@ -1119,6 +1251,7 @@ export function disconnect(): void {
     currentUser = null;
     ndkInstance.signer = undefined;
   }
+  closeActiveBunker();
   // Clear relay cache on disconnect
   clearRelayCache();
   resetCoreRelays();
@@ -1150,6 +1283,11 @@ export function subscribeToEvents(
       ? NDKRelaySet.fromRelayUrls(limitRelayUrls(options.relayUrls), ndk, true)
       : undefined;
 
+  // Keep this live subscription's extra relays from expiring under it.
+  const releaseRelays = relaySet
+    ? holdRelays(ndk, relaySet.relays)
+    : () => {};
+
   const subscription = ndk.subscribe(filter, {
     closeOnEose: false,
     ...(relaySet ? { relaySet } : {}),
@@ -1163,6 +1301,7 @@ export function subscribeToEvents(
   return {
     unsubscribe: () => {
       subscription.stop();
+      releaseRelays();
     },
   };
 }
@@ -1361,10 +1500,64 @@ export async function fetchOwnEvents(
 }
 
 /**
+ * Publish to every relay in the set, but resolve as soon as the first relay
+ * acknowledges. NDK's own publish waits for every relay to answer or time out,
+ * so a single dead relay would hold the caller for the full timeout. The rest
+ * of the relays keep receiving the event in the background.
+ */
+function publishUntilFirstAck(
+  event: NDKEvent,
+  relaySet: NDKRelaySet,
+  timeoutMs: number,
+): Promise<Set<NDKRelay>> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const onAck = (relay: NDKRelay) => {
+      if (settled) return;
+      settled = true;
+      event.off("relay:published", onAck);
+      resolve(new Set([relay]));
+    };
+    event.on("relay:published", onAck);
+    event
+      .publish(relaySet, timeoutMs)
+      .then((relays) => {
+        event.off("relay:published", onAck);
+        if (settled) return;
+        settled = true;
+        resolve(relays);
+      })
+      .catch((err) => {
+        event.off("relay:published", onAck);
+        if (settled) return;
+        settled = true;
+        reject(err);
+      });
+  });
+}
+
+// A signer that never answers (a closed extension popup, a phone that never
+// shows the request) would otherwise hang the action forever. Long enough to
+// approve on a phone.
+export const SIGNER_TIMEOUT_MS = 60_000;
+
+/** Sign an event, failing with a clear error if the signer doesn't respond. */
+export async function signWithTimeout(
+  event: NDKEvent,
+  signer?: NDKSigner,
+): Promise<void> {
+  await withTimeout(
+    event.sign(signer),
+    SIGNER_TIMEOUT_MS,
+    "Signer didn't respond",
+  );
+}
+
+/**
  * Publish an event to relays with confirmation and retry.
  * Always targets pool relays + DEFAULT_RELAYS + any additionalRelays (e.g. opponent's
- * NIP-65 inbox relays), waits briefly for newly-added relays to connect, and gives
- * relays 5s to acknowledge before retrying.
+ * NIP-65 inbox relays). Returns once any relay acknowledges; gives relays 5s
+ * before retrying.
  */
 export async function publishEvent(
   event: NDKEvent,
@@ -1385,7 +1578,8 @@ export async function publishEvent(
   } = options;
   const ndk = await ensureNDK();
   event.ndk = ndk;
-  await event.sign(signer);
+  // Callers may sign ahead (to learn the id early); don't ask the signer twice.
+  if (!event.sig) await signWithTimeout(event, signer);
 
   // Always include pool relays, DEFAULT_RELAYS, and any additionalRelays
   const poolRelayUrls = Array.from(ndk.pool.relays.values()).map((r) => r.url);
@@ -1396,11 +1590,8 @@ export async function publishEvent(
   );
   const relaySet = NDKRelaySet.fromRelayUrls(limitRelayUrls(allRelayUrls), ndk, true);
 
-  // Give newly-added opponent / inbox relays a chance to finish connecting before publishing
-  if (additionalRelays && additionalRelays.length > 0) {
-    await waitForRelaySetReady(relaySet, RELAY_READY_WAIT_MS);
-  }
-
+  // No readiness wait: NDK's per-relay publish already waits (within the
+  // timeout) for relays that are still connecting.
   let lastError: Error | undefined;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -1412,7 +1603,7 @@ export async function publishEvent(
     }
 
     try {
-      const relays = await event.publish(relaySet, timeoutMs);
+      const relays = await publishUntilFirstAck(event, relaySet, timeoutMs);
       if (relays.size > 0) {
         if (attempt > 0) {
           console.log(
