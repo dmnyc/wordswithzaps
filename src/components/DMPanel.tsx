@@ -2,12 +2,14 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { nip19 } from "nostr-tools";
 import { useDM } from "../hooks/useDM";
 import { fetchProfile } from "../nostr/profiles";
+import { fetchConversationHistory, fetchDMHistory } from "../nostr/dm";
 import type { NostrProfile } from "../types/nostr";
 import { getCurrentUser } from "../nostr/client";
 import { Modal } from "./Modal";
 import ContactSearch from "./ContactSearch";
 import MentionInput from "./MentionInput";
 import { ArrowLeftIcon, SendIcon, PlusIcon } from "./icons/NotificationIcons";
+import UserAvatar from "./UserAvatar";
 import "./DMPanel.css";
 
 interface DMPanelProps {
@@ -35,6 +37,8 @@ export default function DMPanel({
   const inFlight = useRef<Set<string>>(new Set());
   const [composeText, setComposeText] = useState("");
   const [sending, setSending] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [loadingThread, setLoadingThread] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Handle initial pubkey navigation
@@ -57,6 +61,36 @@ export default function DMPanel({
 
   const currentUser = getCurrentUser();
   const myPubkey = currentUser?.pubkey || "";
+
+  // Fetch historical DMs from relays when opening the DM panel
+  useEffect(() => {
+    if (!open || !myPubkey) return;
+    let canceled = false;
+    setLoadingHistory(true);
+    fetchDMHistory(myPubkey)
+      .catch(() => {})
+      .finally(() => {
+        if (!canceled) setLoadingHistory(false);
+      });
+    return () => {
+      canceled = true;
+    };
+  }, [open, myPubkey]);
+
+  // Fetch full history for the active conversation partner when viewing a thread
+  useEffect(() => {
+    if (!open || view !== "thread" || !myPubkey || !activePubkey) return;
+    let canceled = false;
+    setLoadingThread(true);
+    fetchConversationHistory(myPubkey, activePubkey)
+      .catch(() => {})
+      .finally(() => {
+        if (!canceled) setLoadingThread(false);
+      });
+    return () => {
+      canceled = true;
+    };
+  }, [open, view, myPubkey, activePubkey]);
 
   // Fetch profiles for conversations
   useEffect(() => {
@@ -257,7 +291,9 @@ export default function DMPanel({
 
           {conversations.length === 0 ? (
             <div className="dm-empty-state">
-              No conversations yet — start one!
+              {loadingHistory
+                ? "Loading conversations..."
+                : "No conversations yet — start one!"}
             </div>
           ) : (
             conversations.map((convo) => {
@@ -269,13 +305,7 @@ export default function DMPanel({
                   className="dm-conversation-item"
                   onClick={() => openThread(convo.pubkey)}
                 >
-                  {picture ? (
-                    <img src={picture} alt="" className="dm-convo-avatar" />
-                  ) : (
-                    <div className="dm-convo-avatar-fallback">
-                      {name.charAt(0).toUpperCase()}
-                    </div>
-                  )}
+                  <UserAvatar src={picture} className="dm-convo-avatar" />
                   <div className="dm-convo-body">
                     <div className="dm-convo-top">
                       <span className="dm-convo-name">{name}</span>
@@ -313,17 +343,10 @@ export default function DMPanel({
                 >
                   <ArrowLeftIcon className="dm-thread-back-icon" />
                 </button>
-                {getPicture(activePubkey) ? (
-                  <img
-                    src={getPicture(activePubkey)}
-                    alt=""
-                    className="dm-thread-avatar"
-                  />
-                ) : (
-                  <div className="dm-thread-avatar-fallback">
-                    {getDisplayName(activePubkey).charAt(0).toUpperCase()}
-                  </div>
-                )}
+                <UserAvatar
+                  src={getPicture(activePubkey)}
+                  className="dm-thread-avatar"
+                />
                 <span className="dm-thread-name">
                   {getDisplayName(activePubkey)}
                 </span>
@@ -332,7 +355,9 @@ export default function DMPanel({
               <div className="dm-thread-messages">
                 {messages.length === 0 && (
                   <div className="dm-empty-state">
-                    Send a message to start the conversation
+                    {loadingThread
+                      ? "Loading messages..."
+                      : "Send a message to start the conversation"}
                   </div>
                 )}
                 {messages.map((msg) => {

@@ -1,7 +1,18 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useGame } from "../hooks/useGame";
-import { getCurrentUser, subscribeToEvents } from "../nostr/client";
-import { publishShareMessage, type ShareMode } from "../nostr/share";
+import {
+  getCurrentUser,
+  onUserRelaysLoaded,
+  subscribeToEvents,
+} from "../nostr/client";
+import {
+  fetchGameThread,
+  getCachedGameThread,
+  publishShareMessage,
+  type GameThreadContext,
+  type GameThreadState,
+  type ShareMode,
+} from "../nostr/share";
 import { fetchProfile, normalizePubkey } from "../nostr/profiles";
 import { getGameLabel } from "../utils/gameLabel";
 import {
@@ -16,6 +27,7 @@ import OpponentSearch from "./OpponentSearch";
 import { ZTileLoader } from "./ZTileLoader";
 import { TbHandFingerRight, TbCircleCheck, TbX } from "react-icons/tb";
 import { NudgeModal } from "./NudgeModal";
+import UserAvatar from "./UserAvatar";
 import { getDecayTier, type DecayInfo } from "../utils/gameDecay";
 import { useWallet } from "../hooks/useWallet";
 import { isGameDismissed, addDismissedGame } from "../settings/appSettings";
@@ -115,10 +127,26 @@ export function Lobby({
   useEffect(() => {
     if (!user?.pubkey) return;
 
-    const subscription = subscribeToEvents(
-      { kinds: [GAME_KIND], "#p": [user.pubkey], since: Math.floor(Date.now() / 1000) },
-      () => scheduleRefresh(),
-    );
+    const filter = {
+      kinds: [GAME_KIND],
+      "#p": [user.pubkey],
+      since: Math.floor(Date.now() / 1000),
+    };
+
+    const subscription = subscribeToEvents(filter, () => scheduleRefresh());
+    let nip65Sub: { unsubscribe: () => void } | null = null;
+
+    // When the user's NIP-65 read+write relays finish loading after login,
+    // widen our live subscription and re-run discovery so invites sitting on
+    // NIP-65 inbox relays appear immediately.
+    const unsubscribeRelays = onUserRelaysLoaded((loadedPubkey, relays) => {
+      if (loadedPubkey !== user.pubkey) return;
+      nip65Sub?.unsubscribe();
+      nip65Sub = subscribeToEvents(filter, () => scheduleRefresh(), undefined, {
+        relayUrls: relays,
+      });
+      loadGames();
+    });
 
     const intervalId = window.setInterval(() => {
       loadGames();
@@ -126,6 +154,8 @@ export function Lobby({
 
     return () => {
       subscription.unsubscribe();
+      nip65Sub?.unsubscribe();
+      unsubscribeRelays();
       window.clearInterval(intervalId);
       if (refreshTimeoutRef.current) {
         clearTimeout(refreshTimeoutRef.current);
@@ -192,12 +222,6 @@ export function Lobby({
 
   const getOpponentPicture = (pubkey: string) => profiles[pubkey]?.picture;
 
-  const getOpponentInitial = (pubkey: string) => {
-    const profile = profiles[pubkey];
-    const name = profile?.displayName || profile?.name;
-    return name ? name.charAt(0).toUpperCase() : pubkey.charAt(0).toUpperCase();
-  };
-
   const isMyTurn = (game: GameSummary) => game.activePlayer === user?.pubkey;
 
   const isGameEnded = (game: GameSummary) =>
@@ -234,7 +258,7 @@ export function Lobby({
     const toFetch = Array.from(pubkeys).filter((pk) => !(pk in profiles));
     if (toFetch.length === 0) return;
 
-    let cancelled = false;
+    let canceled = false;
 
     const loadProfiles = async () => {
       const results = await Promise.all(
@@ -247,7 +271,7 @@ export function Lobby({
         }),
       );
 
-      if (cancelled) return;
+      if (canceled) return;
 
       setProfiles((prev) => {
         const next = { ...prev };
@@ -261,7 +285,7 @@ export function Lobby({
     loadProfiles();
 
     return () => {
-      cancelled = true;
+      canceled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.pubkey, visibleGames]);
@@ -280,9 +304,61 @@ export function Lobby({
   const nudgeGameLink = useMemo(() => {
     if (!nudgeTarget) return "";
     const url = new URL(window.location.href);
+    url.search = "";
     url.searchParams.set("gameId", nudgeTarget.game.gameId);
+    if (user?.pubkey) {
+      url.searchParams.set("p", user.pubkey);
+    }
     return url.toString();
+  }, [nudgeTarget, user?.pubkey]);
+
+  const nudgeGameContext = useMemo<GameThreadContext | undefined>(() => {
+    if (!nudgeTarget) return undefined;
+    const game = nudgeTarget.game;
+    const playerOne = game.playerOne || game.creatorPubkey || game.players[0];
+    if (!game.gameId || !playerOne) return undefined;
+    const playerTwo =
+      game.playerTwo ||
+      game.players.find((p) => p !== playerOne) ||
+      game.opponentPubkey;
+    return {
+      gameId: game.gameId,
+      playerOne,
+      playerTwo,
+    };
   }, [nudgeTarget]);
+
+  const [nudgeGameThread, setNudgeGameThread] =
+    useState<GameThreadState | null>(null);
+  const [loadingNudgeThread, setLoadingNudgeThread] = useState(false);
+
+  useEffect(() => {
+    if (!nudgeGameContext) {
+      setNudgeGameThread(null);
+      setLoadingNudgeThread(false);
+      return;
+    }
+    let canceled = false;
+    setNudgeGameThread(getCachedGameThread(nudgeGameContext.gameId));
+    setLoadingNudgeThread(true);
+    fetchGameThread(nudgeGameContext)
+      .then((found) => {
+        if (!canceled) {
+          setNudgeGameThread(found);
+        }
+      })
+      .catch(() => {
+        // Non-fatal: keep cached thread if any
+      })
+      .finally(() => {
+        if (!canceled) {
+          setLoadingNudgeThread(false);
+        }
+      });
+    return () => {
+      canceled = true;
+    };
+  }, [nudgeGameContext]);
 
   const handleNudgeConfirm = useCallback(
     async (options: {
@@ -321,6 +397,7 @@ export function Lobby({
 
       const isPrivateMode =
         options.shareMode === "private" || options.shareMode === "private-dm";
+      const hadExistingThread = Boolean(nudgeGameThread);
       const sharePromise =
         options.shareMode !== "none" && opponentPubkey
           ? publishShareMessage({
@@ -330,12 +407,19 @@ export function Lobby({
               shareMode: options.shareMode as Exclude<ShareMode, "none">,
               recipientPubkey: opponentPubkey,
               replyTo: options.replyTo,
+              gameContext: nudgeGameContext,
+              gameThread: nudgeGameThread,
             })
-              .then(() => {
-                onToast?.(
-                  isPrivateMode ? "Sent privately!" : "Shared publicly!",
-                  "success",
-                );
+              .then((result) => {
+                const label = isPrivateMode
+                  ? "Sent privately!"
+                  : options.shareMode === "public-thread"
+                    ? hadExistingThread ||
+                      (result.thread && result.thread.postCount > 1)
+                      ? "Replied in game thread!"
+                      : "Started game thread!"
+                    : "Shared publicly!";
+                onToast?.(label, "success");
               })
               .catch((err) => {
                 const msg = err instanceof Error ? err.message : String(err);
@@ -351,7 +435,16 @@ export function Lobby({
       if (sharePromise) promises.push(sharePromise);
       if (promises.length > 0) void Promise.allSettled(promises);
     },
-    [nudgeTarget, user?.pubkey, isWalletConnected, zapUser, onToast],
+    [
+      nudgeTarget,
+      nudgeGameContext,
+      nudgeGameThread,
+      user?.pubkey,
+      isWalletConnected,
+      zapUser,
+      onToast,
+      onZapSent,
+    ],
   );
 
   const handleGameClick = (game: GameSummary) => {
@@ -390,19 +483,11 @@ export function Lobby({
 
         {selectedOpponent && (
           <div className="selected-opponent">
-            {selectedOpponent.picture ? (
-              <img
-                src={selectedOpponent.picture}
-                alt=""
-                className="opponent-avatar"
-              />
-            ) : (
-              <div className="opponent-avatar fallback">
-                {(selectedOpponent.displayName || selectedOpponent.name || "?")
-                  .charAt(0)
-                  .toUpperCase()}
-              </div>
-            )}
+            <UserAvatar
+              src={selectedOpponent.picture}
+              alt=""
+              className="opponent-avatar"
+            />
             <div className="selected-opponent-info">
               <div className="selected-opponent-name">
                 {selectedOpponent.displayName ||
@@ -531,33 +616,15 @@ export function Lobby({
                   onClick={() => handleGameClick(game)}
                 >
                   <div className="opponent-avatar-wrapper">
-                    {opponentPubkey && getOpponentPicture(opponentPubkey) ? (
-                      <img
-                        src={getOpponentPicture(opponentPubkey)}
-                        alt=""
-                        className="opponent-avatar"
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).style.display = "none";
-                          const fallback = (e.target as HTMLImageElement)
-                            .nextElementSibling;
-                          if (fallback)
-                            (fallback as HTMLElement).style.display = "flex";
-                        }}
-                      />
-                    ) : null}
-                    <div
-                      className="opponent-avatar fallback"
-                      style={{
-                        display:
-                          opponentPubkey && getOpponentPicture(opponentPubkey)
-                            ? "none"
-                            : "flex",
-                      }}
-                    >
-                      {opponentPubkey
-                        ? getOpponentInitial(opponentPubkey)
-                        : "?"}
-                    </div>
+                    <UserAvatar
+                      src={
+                        opponentPubkey
+                          ? getOpponentPicture(opponentPubkey)
+                          : undefined
+                      }
+                      alt=""
+                      className="opponent-avatar"
+                    />
                   </div>
 
                   <div className="game-info">
@@ -661,6 +728,8 @@ export function Lobby({
           updatedAt={nudgeTarget.game.updatedAt}
           decay={nudgeTarget.decay}
           walletConnected={isWalletConnected}
+          gameThread={nudgeGameThread}
+          loadingThread={loadingNudgeThread}
           onZap={zapUser}
           onConfirm={handleNudgeConfirm}
           onClose={() => setNudgeTarget(null)}

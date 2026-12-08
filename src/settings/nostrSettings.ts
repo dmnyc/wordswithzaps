@@ -14,7 +14,12 @@ const KIND_APP_DATA = 30078;
 export interface UserSettings {
   disableGameplayZaps: boolean;
   shareToNostrDefault: boolean;
-  shareMethodDefault: "public" | "public-reply" | "private" | "private-dm";
+  shareMethodDefault:
+    | "public-thread"
+    | "public"
+    | "public-reply"
+    | "private"
+    | "private-dm";
   saveShareSetting: boolean;
   zapNudgeDefaultAmount: number;
   balanceHidden: boolean;
@@ -25,7 +30,7 @@ export interface UserSettings {
 const DEFAULT_SETTINGS: UserSettings = {
   disableGameplayZaps: false,
   shareToNostrDefault: true,
-  shareMethodDefault: "public",
+  shareMethodDefault: "public-thread",
   saveShareSetting: true,
   zapNudgeDefaultAmount: 0,
   balanceHidden: false,
@@ -219,10 +224,11 @@ function getLocalSettings(): UserSettings {
         "false",
       shareMethodDefault:
         (localStorage.getItem("wordswithzaps_share_method_default") as
+          | "public-thread"
           | "public"
           | "public-reply"
           | "private"
-          | "private-dm") || "public",
+          | "private-dm") || "public-thread",
       saveShareSetting:
         localStorage.getItem("wordswithzaps_save_share_setting") !== "false",
       zapNudgeDefaultAmount:

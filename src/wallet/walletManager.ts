@@ -18,16 +18,25 @@ import {
   removeWallet,
   setActiveWallet,
   getActiveWallet,
+  getWalletByKind,
+  updateWalletData,
+  clearAllWallets,
   setWalletBalance,
+  setWalletUsdbBalance,
+  setWalletStableBalanceActive,
   setWalletLoading,
   setWalletLastSync,
 } from "./walletStore";
 import {
   connectWallet as connectSparkWallet,
+  importAndConnectWallet as importSparkWallet,
   disconnectWallet as disconnectSparkWallet,
   getSparkBalance,
   sendSparkPayment,
   createSparkInvoice,
+  createSparkUsdbInvoice,
+  getSparkAddress,
+  setStableBalanceEnabled as setSparkStableBalanceEnabled,
   isSparkInitialized,
   getSparkLightningAddress,
   hasSparkMnemonic,
@@ -35,7 +44,15 @@ import {
   getSparkState,
   listSparkPayments,
   subscribeToSparkState,
+  USDB_TOKEN_IDENTIFIER,
+  USDB_DECIMALS,
+  parseTokenAmount,
 } from "./spark";
+import {
+  listSparkBackups,
+  restoreSparkBackup,
+  hasEncryptionSupport,
+} from "./spark/backup";
 import {
   isBitcoinConnectEnabled,
   isBitcoinConnectConnected,
@@ -44,17 +61,164 @@ import {
   listBitcoinConnectTransactions,
   getBitcoinConnectCapabilities,
   initBitcoinConnect,
+  restoreBitcoinConnectForUser,
+  suspendBitcoinConnectSession,
+  detachForeignBitcoinConnect,
+  hasBitcoinConnectConfigForUser,
 } from "./bitcoinConnect";
-import { getCurrentUser } from "../nostr/client";
-import { fetchUserProfile, createEvent, getNDK } from "../nostr/client";
+import {
+  connectNwcWallet,
+  disconnectNwcWallet,
+  NwcConnectAbortedError,
+  getNwcBalance,
+  payNwcInvoice,
+  makeNwcInvoice,
+  listNwcTransactions,
+  isNwcConnected,
+  getNwcState,
+  getNwcLightningAddress,
+  subscribeToNwcState,
+  parseNwcUri,
+  formatNwcWalletLabel,
+  saveNwcUri,
+  loadNwcUri,
+  hasNwcUri,
+  deleteNwcUri,
+  listNwcBackups,
+  type NwcState,
+} from "./nwc";
+import {
+  getCurrentUser,
+  ensureNDK,
+  fetchUserProfile,
+  createEvent,
+  getNDK,
+} from "../nostr/client";
+import { DEFAULT_RELAYS } from "../types/nostr";
 
 // Environment variable for Breez API key
-const BREEZ_API_KEY = import.meta.env?.VITE_BREEZ_SPARK_API_KEY || "";
+function getBreezApiKey(): string {
+  return import.meta.env?.VITE_BREEZ_SPARK_API_KEY || "";
+}
+
+// Per-pubkey wallet preference key ("spark" | "nwc" | "bitcoin-connect" | "none")
+const WALLET_PREF_PREFIX = "wwz_wallet_pref_";
+export type WalletPreference = "spark" | "nwc" | "bitcoin-connect" | "none";
+
+export function getWalletPreference(pubkey: string): WalletPreference | null {
+  try {
+    const raw = localStorage.getItem(`${WALLET_PREF_PREFIX}${pubkey}`);
+    if (
+      raw === "spark" ||
+      raw === "nwc" ||
+      raw === "bitcoin-connect" ||
+      raw === "none"
+    ) {
+      return raw;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return null;
+}
+
+export function setWalletPreference(
+  pubkey: string,
+  pref: WalletPreference,
+): void {
+  try {
+    localStorage.setItem(`${WALLET_PREF_PREFIX}${pubkey}`, pref);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 // State
-let isInitialized = false;
-let initializationPromise: Promise<void> | null = null;
 let sparkStateUnsubscribe: (() => void) | null = null;
+let nwcStateUnsubscribe: (() => void) | null = null;
+let restoredForPubkey: string | null = null;
+let restorePromise: Promise<boolean> | null = null;
+let restorePromisePubkey: string | null = null;
+/**
+ * Bumped whenever the wallet session is suspended (logout / account switch).
+ * In-flight auto-restores capture it and abort if it changes underneath them.
+ */
+let walletSessionGeneration = 0;
+
+function ensureSparkWalletInStore(pubkey: string): Wallet {
+  const state = getWalletStoreState();
+  // Remove any Spark wallets owned by a different account
+  for (const w of state.wallets) {
+    if (w.kind === WalletKind.SPARK && w.data?.pubkey && w.data.pubkey !== pubkey) {
+      removeWallet(w.id);
+    }
+  }
+
+  const existing = getWalletByKind(WalletKind.SPARK);
+  if (existing) {
+    if (existing.data?.pubkey !== pubkey || !existing.data?.hasMnemonic) {
+      updateWalletData(existing.id, {
+        ...existing.data,
+        hasMnemonic: true,
+        pubkey,
+      });
+    }
+    if (!existing.active) {
+      setActiveWallet(existing.id);
+    }
+    return getWalletByKind(WalletKind.SPARK) || existing;
+  }
+
+  const wallet = addWallet(WalletKind.SPARK, "Spark Wallet", {
+    hasMnemonic: true,
+    pubkey,
+  });
+  setActiveWallet(wallet.id);
+  return wallet;
+}
+
+function ensureNwcWalletInStore(
+  pubkey: string,
+  nwcState: NwcState,
+  uri: string,
+  customName?: string,
+): Wallet {
+  const state = getWalletStoreState();
+  for (const w of state.wallets) {
+    if (w.kind === WalletKind.NWC && w.data?.pubkey && w.data.pubkey !== pubkey) {
+      removeWallet(w.id);
+    }
+  }
+
+  const parsed = parseNwcUri(uri);
+  const displayName =
+    customName?.trim() ||
+    (parsed
+      ? formatNwcWalletLabel(parsed, nwcState.alias)
+      : nwcState.alias || nwcState.lightningAddress || "NWC Wallet");
+
+  const walletData: Wallet["data"] = {
+    pubkey,
+    walletPubkey: nwcState.walletPubkey || parsed?.walletPubkey,
+    relays: nwcState.relays.length > 0 ? nwcState.relays : parsed?.relays,
+    lud16: nwcState.lightningAddress || parsed?.lud16,
+    alias: nwcState.alias || undefined,
+    capabilities: nwcState.capabilities,
+  };
+
+  const existing = getWalletByKind(WalletKind.NWC);
+  if (existing) {
+    updateWalletData(existing.id, walletData);
+    if (!existing.active) {
+      setActiveWallet(existing.id);
+    }
+    return getWalletByKind(WalletKind.NWC) || existing;
+  }
+
+  const wallet = addWallet(WalletKind.NWC, displayName, walletData);
+  setActiveWallet(wallet.id);
+  return wallet;
+}
 
 function syncSparkStateToStore(): void {
   const active = getActiveWallet();
@@ -64,13 +228,39 @@ function syncSparkStateToStore(): void {
     setWalletBalance(sparkState.balance);
     setWalletLastSync(Date.now());
   }
+  if (
+    sparkState.usdbBalanceRaw !== null &&
+    sparkState.usdbBalanceFormatted !== null
+  ) {
+    setWalletUsdbBalance(
+      sparkState.usdbBalanceRaw,
+      sparkState.usdbBalanceFormatted,
+    );
+  }
+  setWalletStableBalanceActive(Boolean(sparkState.stableBalanceActive));
+}
+
+function syncNwcStateToStore(): void {
+  const active = getActiveWallet();
+  if (!active || active.kind !== WalletKind.NWC) return;
+  const nwcState = getNwcState();
+  if (nwcState.balance !== null && nwcState.balance !== undefined) {
+    setWalletBalance(nwcState.balance);
+    setWalletLastSync(Date.now());
+  }
 }
 
 function ensureSparkStateBridge(): void {
-  if (sparkStateUnsubscribe) return;
-  sparkStateUnsubscribe = subscribeToSparkState(() => {
-    syncSparkStateToStore();
-  });
+  if (!sparkStateUnsubscribe) {
+    sparkStateUnsubscribe = subscribeToSparkState(() => {
+      syncSparkStateToStore();
+    });
+  }
+  if (!nwcStateUnsubscribe) {
+    nwcStateUnsubscribe = subscribeToNwcState(() => {
+      syncNwcStateToStore();
+    });
+  }
 }
 
 // Re-export wallet store state access
@@ -84,7 +274,53 @@ function isLightningAddress(input: string): boolean {
 }
 
 /**
- * Connect a new wallet
+ * Connect a bring-your-own NWC wallet using a `nostr+walletconnect://` URI.
+ */
+export async function connectNwc(
+  uri: string,
+  options?: { name?: string },
+): Promise<{ success: boolean; wallet?: Wallet; error?: string }> {
+  try {
+    setWalletLoading(true);
+    ensureSparkStateBridge();
+
+    const currentUser = getCurrentUser();
+    if (!currentUser?.pubkey) {
+      throw new Error("Must be logged in to connect an NWC wallet");
+    }
+
+    const parsed = parseNwcUri(uri);
+    if (!parsed) {
+      throw new Error(
+        "Invalid NWC connection string. Expected nostr+walletconnect://...",
+      );
+    }
+
+    const nwcState = await connectNwcWallet(parsed.rawUri);
+    await saveNwcUri(currentUser.pubkey, parsed.rawUri);
+
+    const wallet = ensureNwcWalletInStore(
+      currentUser.pubkey,
+      nwcState,
+      parsed.rawUri,
+      options?.name,
+    );
+    setWalletPreference(currentUser.pubkey, "nwc");
+    restoredForPubkey = currentUser.pubkey;
+
+    syncNwcStateToStore();
+    return { success: true, wallet };
+  } catch (e) {
+    const error = e instanceof Error ? e.message : "NWC connection failed";
+    console.error("[WalletManager] NWC connection failed:", error);
+    return { success: false, error };
+  } finally {
+    setWalletLoading(false);
+  }
+}
+
+/**
+ * Connect a new wallet (or reconnect a saved browser wallet)
  */
 export async function connectWallet(
   kind: WalletKind,
@@ -93,41 +329,61 @@ export async function connectWallet(
     setWalletLoading(true);
     ensureSparkStateBridge();
 
-    let name: string;
+    let wallet: Wallet;
 
     switch (kind) {
-      case WalletKind.SPARK:
+      case WalletKind.SPARK: {
         const currentUser = getCurrentUser();
         if (!currentUser?.pubkey) {
           throw new Error("Must be logged in to connect Spark wallet");
         }
-        if (!BREEZ_API_KEY) {
+        if (!getBreezApiKey()) {
           throw new Error("Breez API key not configured");
         }
         const connected = await connectSparkWallet(
           currentUser.pubkey,
-          BREEZ_API_KEY,
+          getBreezApiKey(),
         );
         if (!connected) {
           throw new Error("Failed to connect Spark wallet");
         }
-        name = "Spark Wallet";
+        wallet = ensureSparkWalletInStore(currentUser.pubkey);
+        setWalletPreference(currentUser.pubkey, "spark");
+        restoredForPubkey = currentUser.pubkey;
         break;
+      }
+
+      case WalletKind.NWC: {
+        const currentUser = getCurrentUser();
+        if (!currentUser?.pubkey) {
+          throw new Error("Must be logged in to connect NWC wallet");
+        }
+        const savedUri = await loadNwcUri(currentUser.pubkey);
+        if (!savedUri) {
+          throw new Error("No saved NWC connection string found in browser");
+        }
+        const nwcState = await connectNwcWallet(savedUri);
+        wallet = ensureNwcWalletInStore(
+          currentUser.pubkey,
+          nwcState,
+          savedUri,
+        );
+        setWalletPreference(currentUser.pubkey, "nwc");
+        restoredForPubkey = currentUser.pubkey;
+        break;
+      }
 
       default:
         throw new Error(`Unknown wallet kind: ${kind}`);
     }
 
-    // Add to wallet store
-    const wallet = addWallet(kind, name, {});
-
-    // Make it active
-    setActiveWallet(wallet.id);
-
-    // Sync balance from Spark state if available
+    // Sync balance from active provider state
     syncSparkStateToStore();
+    syncNwcStateToStore();
 
-    await refreshBalance();
+    if (kind === WalletKind.SPARK) {
+      await refreshBalance();
+    }
     return { success: true, wallet };
   } catch (e) {
     const error = e instanceof Error ? e.message : "Connection failed";
@@ -139,9 +395,15 @@ export async function connectWallet(
 }
 
 /**
- * Disconnect a wallet
+ * Explicitly disconnect/remove a wallet (from Wallet Settings).
+ * Records the user's intent ("none") so it will not auto-restore on reload
+ * until they connect a wallet again.
  */
-export async function disconnectWallet(walletId?: string): Promise<void> {
+export async function disconnectWallet(
+  walletId?: string,
+  options?: { clearFromBrowser?: boolean },
+): Promise<void> {
+  const clearFromBrowser = options?.clearFromBrowser ?? true;
   const state = getWalletStoreState();
   const wallet = walletId
     ? state.wallets.find((w) => w.id === walletId)
@@ -152,16 +414,32 @@ export async function disconnectWallet(walletId?: string): Promise<void> {
     return;
   }
 
+  const currentUser = getCurrentUser();
+  const ownerPubkey = currentUser?.pubkey || wallet.data?.pubkey;
+
   try {
     switch (wallet.kind) {
-      case WalletKind.SPARK:
+      case WalletKind.SPARK: {
         await disconnectSparkWallet();
-        // Delete the mnemonic from storage so wallet can be re-added
-        const currentUser = getCurrentUser();
-        if (currentUser?.pubkey) {
-          deleteSparkMnemonic(currentUser.pubkey);
+        if (ownerPubkey) {
+          if (clearFromBrowser) {
+            deleteSparkMnemonic(ownerPubkey);
+          }
+          setWalletPreference(ownerPubkey, "none");
         }
         break;
+      }
+
+      case WalletKind.NWC: {
+        disconnectNwcWallet();
+        if (ownerPubkey) {
+          if (clearFromBrowser) {
+            deleteNwcUri(ownerPubkey);
+          }
+          setWalletPreference(ownerPubkey, "none");
+        }
+        break;
+      }
     }
 
     removeWallet(wallet.id);
@@ -169,13 +447,53 @@ export async function disconnectWallet(walletId?: string): Promise<void> {
     console.error("[WalletManager] Disconnect error:", e);
     // Still remove from store even if disconnect fails
     removeWallet(wallet.id);
-    // Also delete mnemonic on error for Spark wallets
-    if (wallet.kind === WalletKind.SPARK) {
-      const currentUser = getCurrentUser();
-      if (currentUser?.pubkey) {
-        deleteSparkMnemonic(currentUser.pubkey);
+    if (wallet.kind === WalletKind.SPARK && ownerPubkey) {
+      if (clearFromBrowser) {
+        deleteSparkMnemonic(ownerPubkey);
       }
+      setWalletPreference(ownerPubkey, "none");
+    } else if (wallet.kind === WalletKind.NWC && ownerPubkey) {
+      if (clearFromBrowser) {
+        deleteNwcUri(ownerPubkey);
+      }
+      setWalletPreference(ownerPubkey, "none");
     }
+  }
+}
+
+/**
+ * Suspend the active wallet session on Nostr logout without wiping the user's
+ * per-pubkey encrypted Spark mnemonic, NWC URI, or saved Bitcoin Connect config.
+ * Logging back in with the same account automatically restores the wallet,
+ * while logging in with a different account starts isolated.
+ */
+export async function suspendWalletSession(pubkey?: string): Promise<void> {
+  const ownerPubkey = pubkey || getCurrentUser()?.pubkey || undefined;
+  restoredForPubkey = null;
+  // Invalidate any in-flight auto-restore so it can't resurrect a wallet
+  // after logout, and make the next login start a fresh restore.
+  walletSessionGeneration++;
+  restorePromise = null;
+  restorePromisePubkey = null;
+
+  try {
+    await disconnectSparkWallet();
+  } catch (e) {
+    console.warn("[WalletManager] Spark session suspend error:", e);
+  }
+
+  try {
+    disconnectNwcWallet();
+  } catch (e) {
+    console.warn("[WalletManager] NWC session suspend error:", e);
+  }
+
+  clearAllWallets();
+
+  try {
+    await suspendBitcoinConnectSession(ownerPubkey);
+  } catch (e) {
+    console.warn("[WalletManager] Bitcoin Connect session suspend error:", e);
   }
 }
 
@@ -188,15 +506,34 @@ async function ensureWalletConnected(wallet: Wallet): Promise<boolean> {
       case WalletKind.SPARK:
         if (!isSparkInitialized()) {
           const currentUser = getCurrentUser();
-          if (BREEZ_API_KEY && currentUser?.pubkey) {
+          if (getBreezApiKey() && currentUser?.pubkey) {
             try {
               const connected = await connectSparkWallet(
                 currentUser.pubkey,
-                BREEZ_API_KEY,
+                getBreezApiKey(),
               );
               return connected;
             } catch (error) {
               console.warn("[WalletManager] Spark reconnect failed:", error);
+              return false;
+            }
+          }
+          return false;
+        }
+        return true;
+
+      case WalletKind.NWC:
+        if (!isNwcConnected()) {
+          const currentUser = getCurrentUser();
+          const ownerPubkey = currentUser?.pubkey || wallet.data?.pubkey;
+          if (ownerPubkey) {
+            try {
+              const savedUri = await loadNwcUri(ownerPubkey);
+              if (!savedUri) return false;
+              await connectNwcWallet(savedUri);
+              return true;
+            } catch (error) {
+              console.warn("[WalletManager] NWC reconnect failed:", error);
               return false;
             }
           }
@@ -262,6 +599,17 @@ export async function refreshBalance(
           const sparkState = getSparkState();
           balance = sparkState.balance;
         }
+        syncSparkStateToStore();
+        break;
+
+      case WalletKind.NWC:
+        try {
+          balance = await getNwcBalance();
+        } catch (e) {
+          console.warn("[WalletManager] NWC balance fetch failed:", e);
+          balance = getNwcState().balance;
+        }
+        syncNwcStateToStore();
         break;
     }
 
@@ -284,7 +632,13 @@ export async function refreshBalance(
  */
 export async function sendPayment(
   invoice: string,
-  metadata?: { amount?: number; description?: string; comment?: string },
+  metadata?: {
+    amount?: number;
+    description?: string;
+    comment?: string;
+    /** Optional USDB decimal amount (e.g. "5.00") when sending USDB to a Spark address */
+    usdbAmount?: string;
+  },
 ): Promise<{ success: boolean; preimage?: string; error?: string }> {
   const wallet = getActiveWallet();
 
@@ -334,14 +688,45 @@ export async function sendPayment(
     let preimage: string;
 
     switch (wallet.kind) {
-      case WalletKind.SPARK:
+      case WalletKind.SPARK: {
+        const tokenOptions = metadata?.usdbAmount
+          ? {
+              tokenIdentifier: USDB_TOKEN_IDENTIFIER,
+              tokenAmountUnits: parseTokenAmount(
+                metadata.usdbAmount,
+                USDB_DECIMALS,
+              ),
+            }
+          : undefined;
+
         const result = await sendSparkPayment(
           invoice,
           metadata?.amount,
           metadata?.comment,
+          tokenOptions,
         );
         preimage = result.preimage;
         break;
+      }
+
+      case WalletKind.NWC: {
+        let bolt11Invoice = invoice;
+        if (isLightningAddress(invoice)) {
+          if (!metadata?.amount) {
+            throw new Error(
+              "Amount is required for Lightning address payments",
+            );
+          }
+          bolt11Invoice = await getInvoiceFromLightningAddress(
+            invoice,
+            metadata.amount,
+            metadata?.comment,
+          );
+        }
+        const result = await payNwcInvoice(bolt11Invoice);
+        preimage = result.preimage;
+        break;
+      }
 
       default:
         throw new Error(`Unknown wallet kind: ${wallet.kind}`);
@@ -365,7 +750,7 @@ export async function createInvoice(
   amountSats: number,
   description?: string,
 ): Promise<{ invoice: string; paymentHash?: string }> {
-  if (amountSats <= 0) {
+  if (!Number.isFinite(amountSats) || amountSats <= 0) {
     throw new Error("Amount must be greater than 0");
   }
 
@@ -395,9 +780,74 @@ export async function createInvoice(
       case WalletKind.SPARK:
         return await createSparkInvoice(amountSats, description);
 
+      case WalletKind.NWC:
+        return await makeNwcInvoice(amountSats, description);
+
       default:
         throw new Error("Wallet does not support receiving");
     }
+  } finally {
+    setWalletLoading(false);
+  }
+}
+
+/**
+ * Create a Spark invoice denominated in USDB (Spark wallet only)
+ */
+export async function createUsdbInvoice(
+  amountUsdb?: string,
+  description?: string,
+): Promise<{ invoice: string }> {
+  const wallet = getActiveWallet();
+  if (!wallet || wallet.kind !== WalletKind.SPARK) {
+    throw new Error("USDB invoices require a Spark wallet");
+  }
+
+  try {
+    setWalletLoading(true);
+    const connected = await ensureWalletConnected(wallet);
+    if (!connected) {
+      throw new Error("Wallet not connected");
+    }
+    return await createSparkUsdbInvoice(amountUsdb, description);
+  } finally {
+    setWalletLoading(false);
+  }
+}
+
+/**
+ * Get the active Spark wallet's static Spark address (for receiving BTC or USDB)
+ */
+export async function getSparkReceiveAddress(): Promise<string> {
+  const wallet = getActiveWallet();
+  if (!wallet || wallet.kind !== WalletKind.SPARK) {
+    throw new Error("Spark address requires a Spark wallet");
+  }
+  const connected = await ensureWalletConnected(wallet);
+  if (!connected) {
+    throw new Error("Wallet not connected");
+  }
+  return await getSparkAddress();
+}
+
+/**
+ * Toggle USDB Stable Balance auto-conversion on the active Spark wallet
+ */
+export async function setStableBalance(enabled: boolean): Promise<boolean> {
+  const wallet = getActiveWallet();
+  if (!wallet || wallet.kind !== WalletKind.SPARK) {
+    throw new Error("Stable Balance (USDB) requires a Spark wallet");
+  }
+
+  try {
+    setWalletLoading(true);
+    const connected = await ensureWalletConnected(wallet);
+    if (!connected) {
+      throw new Error("Wallet not connected");
+    }
+    const active = await setSparkStableBalanceEnabled(enabled);
+    syncSparkStateToStore();
+    return active;
   } finally {
     setWalletLoading(false);
   }
@@ -469,13 +919,7 @@ export async function zapUser(params: ZapParams): Promise<string> {
     // NIP-57 zap request - only include required/valid tags
     // Note: gameId is a UUID, not a valid Nostr event ID, so we omit the "e" tag
     const zapRequest = createEvent(9734, moveDescription, [
-      [
-        "relays",
-        "wss://relay.damus.io",
-        "wss://relay.primal.net",
-        "wss://nos.lol",
-        "wss://relay.snort.social",
-      ],
+      ["relays", ...DEFAULT_RELAYS],
       ["amount", (amountSats * 1000).toString()],
       ["p", recipientPubkey],
     ]);
@@ -632,13 +1076,16 @@ export async function getTransactionHistory(
             description: p.description,
             timestamp: p.settledAt || p.createdAt,
             status: p.status,
+            asset: p.asset,
+            tokenTicker: p.tokenTicker,
+            tokenAmountFormatted: p.tokenAmountFormatted,
+            conversionNote: p.conversionNote,
           };
 
-          // Try to extract zap info from the description
-          const zapInfo = parseZapFromDescription(
-            p.description,
-            p.type === "incoming",
-          );
+          // Extract NIP-57 zap info from lnurlReceiveMetadata.nostrZapRequest or description
+          const zapInfo =
+            parseZapFromDescription(p.zapRequestJson, p.type === "incoming") ||
+            parseZapFromDescription(p.description, p.type === "incoming");
           if (zapInfo) {
             tx.zapPubkey = zapInfo.pubkey;
             tx.zapComment = zapInfo.comment;
@@ -648,6 +1095,22 @@ export async function getTransactionHistory(
         });
         // Spark doesn't have a hasMore flag, estimate based on result count
         return { transactions, hasMore: payments.length === limit };
+      }
+
+      case WalletKind.NWC: {
+        const result = await listNwcTransactions({ limit, offset });
+        const enriched = result.transactions.map((tx) => {
+          const zapInfo = parseZapFromDescription(
+            tx.description,
+            tx.type === "incoming",
+          );
+          if (zapInfo) {
+            tx.zapPubkey = zapInfo.pubkey;
+            tx.zapComment = zapInfo.comment;
+          }
+          return tx;
+        });
+        return { transactions: enriched, hasMore: result.hasMore };
       }
 
       default:
@@ -665,12 +1128,14 @@ export async function getTransactionHistory(
 export function isWalletReady(): boolean {
   const wallet = getActiveWallet();
   if (!wallet) {
-    return isBitcoinConnectEnabled();
+    return isBitcoinConnectConnected();
   }
 
   switch (wallet.kind) {
     case WalletKind.SPARK:
       return isSparkInitialized();
+    case WalletKind.NWC:
+      return isNwcConnected();
     default:
       return false;
   }
@@ -686,56 +1151,359 @@ export function getLightningAddress(): string | null {
   switch (wallet.kind) {
     case WalletKind.SPARK:
       return getSparkLightningAddress();
+    case WalletKind.NWC:
+      return getNwcLightningAddress() || wallet.data?.lud16 || null;
     default:
       return null;
   }
 }
 
 /**
- * Initialize wallet manager on app startup
+ * Automatically restore a previously connected wallet for the logged-in user.
+ *
+ * Handles:
+ * 1. Page reloads (eliminates race condition where wallet init ran before Nostr login)
+ * 2. Logout & re-login on the same browser (Spark per-pubkey NIP-44 mnemonic, NWC URI, BC config)
+ * 3. Cross-device / cleared storage restore from NIP-78 Nostr backups
+ *    created by Words With Zaps (when the user hasn't explicitly disconnected)
  */
-export async function initializeWalletManager(): Promise<void> {
-  if (isInitialized) return;
-  if (initializationPromise) return initializationPromise;
+export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
+  if (!pubkey) return false;
+  ensureSparkStateBridge();
 
-  initializationPromise = (async () => {
-    ensureSparkStateBridge();
-    // Initialize BitcoinConnect if enabled
-    if (isBitcoinConnectEnabled()) {
-      await initBitcoinConnect();
+  if (restorePromise && restorePromisePubkey === pubkey) {
+    return restorePromise;
+  }
+
+  // Already restored for this pubkey and still connected
+  if (restoredForPubkey === pubkey) {
+    const active = getActiveWallet();
+    if (
+      (active?.kind === WalletKind.SPARK && isSparkInitialized()) ||
+      (active?.kind === WalletKind.NWC && isNwcConnected()) ||
+      isBitcoinConnectConnected()
+    ) {
+      refreshBalance().catch(() => {});
+      return true;
     }
+  }
 
-    const state = getWalletStoreState();
-    const active = state.activeWallet;
+  restorePromisePubkey = pubkey;
+  const generation = walletSessionGeneration;
+  /** Session is still the one this restore was started for. */
+  const stillValid = () =>
+    generation === walletSessionGeneration &&
+    getCurrentUser()?.pubkey === pubkey;
+  /** Session is valid AND the user hasn't connected another wallet meanwhile. */
+  const canClaim = () =>
+    stillValid() && !getActiveWallet() && !isBitcoinConnectConnected();
+  /** True when the user logged out / switched account (vs. just a newer restore). */
+  const userLeft = () => getCurrentUser()?.pubkey !== pubkey;
 
-    if (active) {
-      try {
-        switch (active.kind) {
-          case WalletKind.SPARK:
-            const currentUser = getCurrentUser();
-            if (
-              BREEZ_API_KEY &&
-              currentUser?.pubkey &&
-              hasSparkMnemonic(currentUser.pubkey)
-            ) {
-              await connectSparkWallet(currentUser.pubkey, BREEZ_API_KEY);
-              syncSparkStateToStore();
+  const thisRestore = (async () => {
+    let setLoading = false;
+    const startLoading = () => {
+      if (!setLoading) {
+        setLoading = true;
+        setWalletLoading(true);
+      }
+    };
+
+    try {
+      // 0. Account isolation: detach any wallet state left over from a different pubkey
+      const existingWallets = getWalletStoreState().wallets;
+      for (const w of existingWallets) {
+        if (w.kind === WalletKind.SPARK) {
+          const belongsToOther =
+            Boolean(w.data?.pubkey && w.data.pubkey !== pubkey) ||
+            (!w.data?.pubkey && !hasSparkMnemonic(pubkey));
+          if (belongsToOther) {
+            try {
+              await disconnectSparkWallet();
+            } catch {
+              // ignore
             }
-            break;
+            removeWallet(w.id);
+          }
+        } else if (w.kind === WalletKind.NWC) {
+          const belongsToOther =
+            Boolean(w.data?.pubkey && w.data.pubkey !== pubkey) ||
+            (!w.data?.pubkey && !hasNwcUri(pubkey));
+          if (belongsToOther) {
+            try {
+              disconnectNwcWallet();
+            } catch {
+              // ignore
+            }
+            removeWallet(w.id);
+          }
         }
-        await refreshBalance();
-      } catch (e) {
-        console.warn("[WalletManager] Failed to restore wallet:", e);
+      }
+      await detachForeignBitcoinConnect(pubkey);
+
+      const pref = getWalletPreference(pubkey);
+
+      // User explicitly disconnected their wallet in Wallet Settings — respect that.
+      if (pref === "none") {
+        restoredForPubkey = pubkey;
+        return false;
+      }
+
+      // 1. Local Spark wallet (NIP-44 encrypted mnemonic in localStorage)
+      if (
+        (pref === "spark" || pref === null) &&
+        getBreezApiKey() &&
+        hasSparkMnemonic(pubkey)
+      ) {
+        startLoading();
+        try {
+          const connected = await connectSparkWallet(pubkey, getBreezApiKey());
+          if (!stillValid()) {
+            if (connected && userLeft()) {
+              await disconnectSparkWallet().catch(() => {});
+            }
+            return false;
+          }
+          if (connected) {
+            ensureSparkWalletInStore(pubkey);
+            setWalletPreference(pubkey, "spark");
+            syncSparkStateToStore();
+            restoredForPubkey = pubkey;
+            await refreshBalance();
+            return true;
+          }
+        } catch (e) {
+          console.warn("[WalletManager] Local Spark auto-restore failed:", e);
+        }
+      }
+
+      // 2. Local NWC wallet (per-pubkey NIP-44 encrypted URI in localStorage)
+      if ((pref === "nwc" || pref === null) && hasNwcUri(pubkey)) {
+        startLoading();
+        try {
+          const savedUri = await loadNwcUri(pubkey);
+          if (!stillValid()) return false;
+          if (savedUri) {
+            // Never replace an NWC session the user connected while we were restoring.
+            const nwcState = await connectNwcWallet(savedUri, {
+              shouldCommit: () => stillValid() && !isNwcConnected(),
+            });
+            ensureNwcWalletInStore(pubkey, nwcState, savedUri);
+            setWalletPreference(pubkey, "nwc");
+            syncNwcStateToStore();
+            restoredForPubkey = pubkey;
+            return true;
+          }
+        } catch (e) {
+          // Superseded by a user connect, logout, or another wallet: stop here.
+          if (e instanceof NwcConnectAbortedError) return false;
+          console.warn("[WalletManager] Local NWC auto-restore failed:", e);
+        }
+      }
+
+      // 3. Local Bitcoin Connect wallet (saved per-pubkey config or legacy bc:config)
+      if (
+        (pref === "bitcoin-connect" || pref === null) &&
+        hasBitcoinConnectConfigForUser(pubkey)
+      ) {
+        startLoading();
+        try {
+          const connected = await restoreBitcoinConnectForUser(pubkey);
+          if (!stillValid()) {
+            if (userLeft()) {
+              await suspendBitcoinConnectSession(pubkey).catch(() => {});
+            }
+            return false;
+          }
+          setWalletPreference(pubkey, "bitcoin-connect");
+          restoredForPubkey = pubkey;
+          if (connected) {
+            return true;
+          }
+          // Even if the initial connect check timed out, BC listeners remain
+          // attached and will update state as soon as the wallet responds.
+          return false;
+        } catch (e) {
+          console.warn(
+            "[WalletManager] Bitcoin Connect auto-restore failed:",
+            e,
+          );
+        }
+      }
+
+      // 4. Cross-device Nostr NWC backup (when user's preference is NWC)
+      if (pref === "nwc" && hasEncryptionSupport()) {
+        try {
+          startLoading();
+          await ensureNDK().catch(() => {});
+          const backups = await listNwcBackups(pubkey);
+          const candidate =
+            backups.find((b) => b.isOwnBackup) || backups[0];
+
+          if (candidate) {
+            if (!canClaim()) {
+              return false;
+            }
+            // shouldCommit is evaluated after verification and before the swap,
+            // so a wallet the user connected meanwhile is never torn down.
+            const nwcState = await connectNwcWallet(candidate.uri, {
+              shouldCommit: canClaim,
+            });
+            await saveNwcUri(pubkey, candidate.uri);
+            ensureNwcWalletInStore(
+              pubkey,
+              nwcState,
+              candidate.uri,
+              candidate.walletName,
+            );
+            setWalletPreference(pubkey, "nwc");
+            syncNwcStateToStore();
+            restoredForPubkey = pubkey;
+            return true;
+          }
+        } catch (e) {
+          // Superseded by a user connect, logout, or another wallet: stop here.
+          if (e instanceof NwcConnectAbortedError) return false;
+          console.warn(
+            "[WalletManager] Nostr NWC backup auto-restore skipped:",
+            e,
+          );
+        }
+      }
+
+      // 5. Cross-device Nostr Spark backup (only if no local wallet exists)
+      if (
+        (pref === "spark" || pref === null) &&
+        getBreezApiKey() &&
+        hasEncryptionSupport()
+      ) {
+        try {
+          if (pref === "spark") {
+            startLoading();
+          }
+          await ensureNDK().catch(() => {});
+          const backups = await listSparkBackups(pubkey);
+          const candidate =
+            backups.find((b) => b.client === "wordswithzaps") ||
+            (pref === "spark" ? backups[0] : undefined);
+
+          if (candidate) {
+            // Re-check that user is still logged in and hasn't connected a wallet in the meantime
+            if (!canClaim()) {
+              return false;
+            }
+
+            startLoading();
+            const mnemonic = await restoreSparkBackup(pubkey, candidate);
+
+            if (!canClaim()) {
+              return false;
+            }
+
+            await importSparkWallet(pubkey, mnemonic, getBreezApiKey());
+            if (!stillValid()) {
+              if (userLeft()) {
+                await disconnectSparkWallet().catch(() => {});
+              }
+              return false;
+            }
+            ensureSparkWalletInStore(pubkey);
+            setWalletPreference(pubkey, "spark");
+            try {
+              localStorage.setItem(`wwz_backup_confirmed_${pubkey}`, "true");
+            } catch {
+              // ignore
+            }
+            syncSparkStateToStore();
+            restoredForPubkey = pubkey;
+            await refreshBalance(true);
+            return true;
+          }
+        } catch (e) {
+          console.warn(
+            "[WalletManager] Nostr Spark backup auto-restore skipped:",
+            e,
+          );
+        }
+      }
+
+      // 6. Cross-device Words With Zaps NWC backup (only our own d-tag when no pref set)
+      if (pref === null && hasEncryptionSupport()) {
+        try {
+          await ensureNDK().catch(() => {});
+          const backups = await listNwcBackups(pubkey);
+          const ownBackup = backups.find((b) => b.isOwnBackup);
+          if (ownBackup) {
+            if (!canClaim()) {
+              return false;
+            }
+            startLoading();
+            const nwcState = await connectNwcWallet(ownBackup.uri, {
+              shouldCommit: canClaim,
+            });
+            await saveNwcUri(pubkey, ownBackup.uri);
+            ensureNwcWalletInStore(
+              pubkey,
+              nwcState,
+              ownBackup.uri,
+              ownBackup.walletName,
+            );
+            setWalletPreference(pubkey, "nwc");
+            syncNwcStateToStore();
+            restoredForPubkey = pubkey;
+            return true;
+          }
+        } catch (e) {
+          // Superseded by a user connect, logout, or another wallet: stop here.
+          if (e instanceof NwcConnectAbortedError) return false;
+          console.warn(
+            "[WalletManager] Cross-device NWC backup auto-restore skipped:",
+            e,
+          );
+        }
+      }
+
+      if (stillValid()) {
+        restoredForPubkey = pubkey;
+      }
+      return false;
+    } finally {
+      if (setLoading) {
+        setWalletLoading(false);
       }
     }
-
-    isInitialized = true;
   })();
 
+  restorePromise = thisRestore;
+
   try {
-    await initializationPromise;
+    return await thisRestore;
   } finally {
-    initializationPromise = null;
+    if (restorePromise === thisRestore) {
+      restorePromise = null;
+      restorePromisePubkey = null;
+    }
+  }
+}
+
+/**
+ * Initialize wallet manager on app startup.
+ * Sets up state bridges immediately; full per-user restore runs once a Nostr
+ * user session is available (via restoreWalletForUser).
+ */
+export async function initializeWalletManager(): Promise<void> {
+  ensureSparkStateBridge();
+
+  const currentUser = getCurrentUser();
+  if (currentUser?.pubkey) {
+    await restoreWalletForUser(currentUser.pubkey);
+    return;
+  }
+
+  // If Bitcoin Connect was enabled before login finishes, attach listeners early
+  // without wiping any cached wallet balance while Nostr session is still restoring.
+  if (isBitcoinConnectEnabled()) {
+    await initBitcoinConnect();
   }
 }
 
@@ -844,13 +1612,22 @@ function decodeLnurl(lnurl: string): string {
 
 // Re-export useful functions
 export { hasSparkMnemonic } from "./spark";
+export { hasNwcUri } from "./nwc";
 
 export default {
   connectWallet,
+  connectNwc,
   disconnectWallet,
+  suspendWalletSession,
+  restoreWalletForUser,
+  getWalletPreference,
+  setWalletPreference,
   refreshBalance,
   sendPayment,
   createInvoice,
+  createUsdbInvoice,
+  getSparkReceiveAddress,
+  setStableBalance,
   zapUser,
   isWalletReady,
   getLightningAddress,

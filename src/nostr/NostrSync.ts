@@ -1,5 +1,6 @@
 import { NDKEvent, NDKFilter } from "@nostr-dev-kit/ndk";
 import type { GameState, PlayerRack } from "../types/game";
+import { RACK_SIZE, TILE_DISTRIBUTION } from "../engine/constants";
 import {
   GAME_KIND,
   GAME_D_TAG_PREFIX,
@@ -12,8 +13,9 @@ import {
   publishEvent,
   createEvent,
   subscribeToEvents,
-  fetchUserRelayList,
   getDiscoveryRelayUrls,
+  mergeRelayUrls,
+  fetchUserRelays,
 } from "./client";
 import {
   encryptGameState,
@@ -21,6 +23,108 @@ import {
   encryptToSelf,
   decryptFromSelf,
 } from "./encryption";
+
+const TOTAL_TILES_IN_BAG = Object.values(TILE_DISTRIBUTION).reduce(
+  (sum, count) => sum + count,
+  0,
+);
+
+/**
+ * Pure validation helper for incoming game state transitions.
+ * Allows:
+ * 1. Normal turn advances (turn.index + 1, activePlayer authored, matching lastMoveHash) on active games
+ * 2. Terminal status updates (abandoned by either player, deleted by creator) on active games
+ * 3. Player 2's initial 7-tile rack draw (same turn.index, bag reduced by RACK_SIZE, board & scores unchanged)
+ */
+export function validateStateTransition(
+  currentState: GameState,
+  newState: GameState,
+  authorPubkey: string,
+  expectedPreviousEventId: string,
+): { valid: boolean; error?: string } {
+  const players = [currentState.meta.playerOne, currentState.meta.playerTwo];
+  if (!players.includes(authorPubkey)) {
+    return {
+      valid: false,
+      error: `Unauthorized author: ${authorPubkey} is not a player in this game`,
+    };
+  }
+
+  if (currentState.meta.status !== "active") {
+    return {
+      valid: false,
+      error: `Game is already ${currentState.meta.status} and cannot transition`,
+    };
+  }
+
+  // Allow terminal status transitions (resign / abandon / delete) from active games
+  if (
+    newState.meta.status === "abandoned" ||
+    newState.meta.status === "deleted"
+  ) {
+    if (
+      newState.meta.status === "deleted" &&
+      authorPubkey !== currentState.meta.playerOne
+    ) {
+      return {
+        valid: false,
+        error: "Only the game creator can delete a game",
+      };
+    }
+    return { valid: true };
+  }
+
+  // Allow Player 2's initial rack draw (reduces tileBag by RACK_SIZE without advancing turn)
+  const currentBoardKeys = Object.keys(currentState.board);
+  const newBoardKeys = Object.keys(newState.board);
+  const initialDrawStillAvailable =
+    currentState.tileBag.length + currentBoardKeys.length >
+    TOTAL_TILES_IN_BAG - 2 * RACK_SIZE;
+  if (
+    initialDrawStillAvailable &&
+    newState.meta.status === "active" &&
+    newState.turn.index === currentState.turn.index &&
+    newState.turn.activePlayer === currentState.turn.activePlayer &&
+    authorPubkey === currentState.meta.playerTwo &&
+    newState.tileBag.length === currentState.tileBag.length - RACK_SIZE &&
+    newBoardKeys.length === currentBoardKeys.length &&
+    JSON.stringify(newState.board) === JSON.stringify(currentState.board) &&
+    newState.scoring.p1Score === currentState.scoring.p1Score &&
+    newState.scoring.p2Score === currentState.scoring.p2Score &&
+    newState.scoring.history.length === currentState.scoring.history.length
+  ) {
+    return { valid: true };
+  }
+
+  // Normal move / pass / exchange: turn index must increment by 1
+  if (newState.turn.index !== currentState.turn.index + 1) {
+    return {
+      valid: false,
+      error: `Invalid turn index: expected ${currentState.turn.index + 1}, got ${newState.turn.index}`,
+    };
+  }
+
+  // Check lastMoveHash matches previous event (when known)
+  if (
+    expectedPreviousEventId &&
+    newState.turn.lastMoveHash !== expectedPreviousEventId
+  ) {
+    return {
+      valid: false,
+      error: `Invalid lastMoveHash: expected ${expectedPreviousEventId}, got ${newState.turn.lastMoveHash}`,
+    };
+  }
+
+  // Check it was the active player's turn
+  if (authorPubkey !== currentState.turn.activePlayer) {
+    return {
+      valid: false,
+      error: `Wrong player: expected ${currentState.turn.activePlayer}, got ${authorPubkey}`,
+    };
+  }
+
+  return { valid: true };
+}
 
 /**
  * NostrSync - Handles game state synchronization via Nostr relays
@@ -31,6 +135,7 @@ export class NostrSync {
   private unsubscribe: (() => void) | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private heartbeatMs: number | null = null;
+  private subscriptionGeneration = 0;
   private subscriptionCallbacks: {
     onUpdate: (event: DecryptedGameEvent) => void;
     onError?: (error: Error) => void;
@@ -131,23 +236,42 @@ export class NostrSync {
   }
 
   /**
-   * Publish a new game state
+   * Publish a new game state to pool, defaults, our relays, and opponent's NIP-65 read + write relays.
    */
   async publishGameState(
     state: GameState,
-    _previousEventId: string,
+    previousEventId?: string,
   ): Promise<string> {
+    void previousEventId;
     const user = getCurrentUser();
     if (!user?.pubkey) {
       throw new Error("Must be logged in to publish game state");
     }
 
-    // Fetch opponent's NIP-65 relays to ensure they can find the game
-    let opponentRelays: string[] = [];
+    // Fetch both opponent's NIP-65 relays (especially READ/inbox relays!) and our own
+    let additionalRelays: string[] = [];
     try {
-      opponentRelays = await fetchUserRelayList(this.opponentPubkey);
+      const [opponentRelays, ownRelays] = await Promise.all([
+        fetchUserRelays(this.opponentPubkey).catch(() => ({
+          read: [],
+          write: [],
+          all: [],
+        })),
+        fetchUserRelays(user.pubkey).catch(() => ({
+          read: [],
+          write: [],
+          all: [],
+        })),
+      ]);
+      // Prioritize opponent's READ (inbox) relays, plus their write relays and our relays
+      additionalRelays = mergeRelayUrls(
+        opponentRelays.read,
+        opponentRelays.write,
+        ownRelays.write,
+        ownRelays.read,
+      );
     } catch (err) {
-      console.warn("[game] Failed to fetch opponent relays:", err);
+      console.warn("[game] Failed to fetch player relays:", err);
     }
 
     // Encrypt the state for the opponent
@@ -161,7 +285,7 @@ export class NostrSync {
     ]);
 
     const relays = await publishEvent(event, {
-      additionalRelays: opponentRelays,
+      additionalRelays,
     });
     console.log(
       `[game] state confirmed by ${relays.size} relay(s) for game ${this.gameId}`,
@@ -224,7 +348,11 @@ export class NostrSync {
       ["d", this.getRackDTag()],
     ]);
 
-    const relays = await publishEvent(event);
+    const ownRelays = await fetchUserRelays(user.pubkey)
+      .then((r) => r.all)
+      .catch(() => []);
+
+    const relays = await publishEvent(event, { additionalRelays: ownRelays });
     console.log(
       `[game] rack confirmed by ${relays.size} relay(s) for game ${this.gameId}`,
     );
@@ -240,12 +368,22 @@ export class NostrSync {
     }
 
     const dTag = this.getGameDTag();
-    const events = await fetchEvents({
-      kinds: [GAME_KIND],
-      authors: [user.pubkey],
-      "#d": [dTag],
-      limit: 50,
-    });
+    const relayUrls = await getDiscoveryRelayUrls([
+      user.pubkey,
+      this.opponentPubkey,
+    ]);
+    const events = await fetchEvents(
+      {
+        kinds: [GAME_KIND],
+        authors: [user.pubkey],
+        "#d": [dTag],
+        limit: 50,
+      },
+      {
+        relayUrls,
+        timeoutMs: 8000,
+      },
+    );
 
     if (events.length === 0) return;
 
@@ -254,11 +392,11 @@ export class NostrSync {
     tags.push(["k", GAME_KIND.toString()]);
 
     const deletionEvent = createEvent(5, reason, tags);
-    await publishEvent(deletionEvent);
+    await publishEvent(deletionEvent, { additionalRelays: relayUrls });
   }
 
   /**
-   * Subscribe to game state updates
+   * Subscribe to game state updates on both pool and opponent/user discovery relays.
    */
   subscribeToGameUpdates(
     onUpdate: (event: DecryptedGameEvent) => void,
@@ -280,44 +418,66 @@ export class NostrSync {
       return;
     }
 
+    const generation = ++this.subscriptionGeneration;
+    const seenEventIds = new Set<string>();
+
     const filter: NDKFilter = {
       kinds: [GAME_KIND],
       "#d": [this.getGameDTag()],
       since: Math.floor(Date.now() / 1000) - 60, // Last minute
     };
 
-    const { unsubscribe } = subscribeToEvents(
-      filter,
-      async (event: NDKEvent) => {
-        try {
-          const senderPubkey = event.pubkey;
-          const decryptKey =
-            senderPubkey === user.pubkey ? this.opponentPubkey : senderPubkey;
+    const handleEvent = async (event: NDKEvent) => {
+      if (seenEventIds.has(event.id)) return;
+      seenEventIds.add(event.id);
+      try {
+        const senderPubkey = event.pubkey;
+        const decryptKey =
+          senderPubkey === user.pubkey ? this.opponentPubkey : senderPubkey;
 
-          const state = await decryptGameState<GameState>(
-            decryptKey,
-            event.content,
-          );
+        const state = await decryptGameState<GameState>(
+          decryptKey,
+          event.content,
+        );
 
-          this.subscriptionCallbacks?.onUpdate({
-            event: {
-              id: event.id,
-              pubkey: event.pubkey,
-              created_at: event.created_at || 0,
-              kind: GAME_KIND,
-              tags: event.tags,
-              content: event.content,
-              sig: event.sig || "",
-            },
-            state,
-          });
-        } catch (err) {
-          this.subscriptionCallbacks?.onError?.(err as Error);
-        }
-      },
-    );
+        this.subscriptionCallbacks?.onUpdate({
+          event: {
+            id: event.id,
+            pubkey: event.pubkey,
+            created_at: event.created_at || 0,
+            kind: GAME_KIND,
+            tags: event.tags,
+            content: event.content,
+            sig: event.sig || "",
+          },
+          state,
+        });
+      } catch (err) {
+        this.subscriptionCallbacks?.onError?.(err as Error);
+      }
+    };
 
-    this.unsubscribe = unsubscribe;
+    // Start immediately on pool relays, then widen to opponent + user NIP-65 discovery relays
+    const poolSub = subscribeToEvents(filter, handleEvent);
+    let discoverySub: { unsubscribe: () => void } | null = null;
+
+    this.unsubscribe = () => {
+      poolSub.unsubscribe();
+      discoverySub?.unsubscribe();
+      discoverySub = null;
+    };
+
+    getDiscoveryRelayUrls([user.pubkey, this.opponentPubkey])
+      .then((relayUrls) => {
+        if (generation !== this.subscriptionGeneration) return;
+        if (!this.subscriptionCallbacks || relayUrls.length === 0) return;
+        discoverySub = subscribeToEvents(filter, handleEvent, undefined, {
+          relayUrls,
+        });
+      })
+      .catch(() => {
+        // Pool subscription remains active
+      });
   }
 
   private startHeartbeat(): void {
@@ -333,6 +493,7 @@ export class NostrSync {
   }
 
   private unsubscribeOnly(): void {
+    this.subscriptionGeneration += 1;
     if (this.unsubscribe) {
       this.unsubscribe();
       this.unsubscribe = null;
@@ -343,6 +504,7 @@ export class NostrSync {
    * Stop listening for updates
    */
   stopSubscription(): void {
+    this.subscriptionCallbacks = null;
     this.unsubscribeOnly();
     if (this.heartbeatTimer) {
       clearInterval(this.heartbeatTimer);
@@ -358,51 +520,43 @@ export class NostrSync {
     newEvent: DecryptedGameEvent,
     expectedPreviousEventId: string,
   ): { valid: boolean; error?: string } {
-    const newState = newEvent.state;
-
-    // Check turn index increments by exactly 1
-    if (newState.turn.index !== currentState.turn.index + 1) {
-      return {
-        valid: false,
-        error: `Invalid turn index: expected ${currentState.turn.index + 1}, got ${newState.turn.index}`,
-      };
-    }
-
-    // Check lastMoveHash matches previous event
-    if (newState.turn.lastMoveHash !== expectedPreviousEventId) {
-      return {
-        valid: false,
-        error: `Invalid lastMoveHash: expected ${expectedPreviousEventId}, got ${newState.turn.lastMoveHash}`,
-      };
-    }
-
-    // Check it was the active player's turn
-    if (newEvent.event.pubkey !== currentState.turn.activePlayer) {
-      return {
-        valid: false,
-        error: `Wrong player: expected ${currentState.turn.activePlayer}, got ${newEvent.event.pubkey}`,
-      };
-    }
-
-    return { valid: true };
+    return validateStateTransition(
+      currentState,
+      newEvent.state,
+      newEvent.event.pubkey,
+      expectedPreviousEventId,
+    );
   }
 
   /**
-   * Create initial game state and publish
+   * Create initial game state, draw Player 1's rack, and publish ONCE.
+   * Publishing once (instead of publishing full bag and then reduced bag in the
+   * same Unix second) avoids NIP-01 addressable-event tie-breaking where relays
+   * can discard the reduced-bag event.
    */
   static async createGame(
     playerOne: string,
     playerTwo: string,
-  ): Promise<{ gameId: string; state: GameState }> {
+  ): Promise<{
+    gameId: string;
+    state: GameState;
+    playerOneRack: string[];
+    eventId: string;
+  }> {
     // Import here to avoid circular dependency
     const { GameEngine } = await import("../engine/GameEngine");
 
-    const state = GameEngine.initializeGame(playerOne, playerTwo);
+    const initialState = GameEngine.initializeGame(playerOne, playerTwo);
+    const [playerOneRack, remainingBag] = GameEngine.drawInitialRack(
+      initialState.tileBag,
+    );
+    const state: GameState = { ...initialState, tileBag: remainingBag };
 
     const sync = new NostrSync(state.meta.gameId, playerTwo);
-    await sync.publishGameState(state, "");
+    await sync.savePlayerRack({ rack: playerOneRack });
+    const eventId = await sync.publishGameState(state, "");
 
-    return { gameId: state.meta.gameId, state };
+    return { gameId: state.meta.gameId, state, playerOneRack, eventId };
   }
 
   /**
@@ -414,14 +568,15 @@ export class NostrSync {
       throw new Error("Must be logged in to list games");
     }
 
+    const relayUrls = await getDiscoveryRelayUrls([user.pubkey]);
+
     // Fetch games where user is tagged
     const filter: NDKFilter = {
       kinds: [GAME_KIND],
       "#p": [user.pubkey],
-      "#d": [], // Will match any d-tag starting with our prefix
     };
 
-    const events = await fetchEvents(filter);
+    const events = await fetchEvents(filter, { relayUrls, timeoutMs: 8000 });
 
     // Filter to only game state events (not racks)
     const gameEvents = events.filter((e) => {

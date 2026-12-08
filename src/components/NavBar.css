@@ -96,6 +96,7 @@
 }
 
 .wallet-type-icon.spark,
+.wallet-type-icon.nwc,
 .wallet-type-icon.bitcoin-connect {
     color: #e6e6e6;
 }
@@ -121,6 +122,31 @@
     padding: 0;
     border-radius: 0;
     display: inline;
+}
+
+.wallet-balance-text.usdb {
+    color: #68d391;
+}
+
+.wallet-menu-balances {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 10px 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    font-size: 12px;
+}
+
+.wallet-menu-balance-row {
+    display: flex;
+    justify-content: space-between;
+    color: #cfcfcf;
+    font-weight: 500;
+}
+
+.wallet-menu-balance-row.usdb {
+    color: #68d391;
 }
 
 .wallet-menu {
@@ -287,6 +313,11 @@
 
 .menu-link:hover {
     color: #ffe070;
+}
+
+.relay-count-temporary {
+    color: #9a9a9a;
+    font-weight: 400;
 }
 
 .menu-section-title {

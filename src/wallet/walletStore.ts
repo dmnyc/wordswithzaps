@@ -9,10 +9,14 @@ import { WalletKind, type Wallet } from "../types/wallet";
 
 const STORAGE_KEY = "wordswithzaps_wallets";
 const CACHED_BALANCE_KEY = "wordswithzaps_cached_balance";
+const CACHED_USDB_KEY = "wordswithzaps_cached_usdb";
 
 // --- State ---
 let _wallets: Wallet[] = [];
 let _balance: number | null = null;
+let _usdbBalanceRaw: string | null = null;
+let _usdbBalanceFormatted: string | null = null;
+let _stableBalanceActive = false;
 let _loading = false;
 let _lastSync: number | null = null;
 
@@ -56,7 +60,10 @@ function getCachedBalance(walletId: string): number | null {
   try {
     const stored = localStorage.getItem(`${CACHED_BALANCE_KEY}_${walletId}`);
     if (stored) {
-      return parseInt(stored, 10);
+      const parsed = parseInt(stored, 10);
+      if (Number.isFinite(parsed)) {
+        return parsed;
+      }
     }
   } catch {
     // Ignore storage errors
@@ -72,12 +79,50 @@ function setCachedBalance(walletId: string, balance: number): void {
   }
 }
 
+function getCachedUsdb(
+  walletId: string,
+): { raw: string; formatted: string } | null {
+  try {
+    const stored = localStorage.getItem(`${CACHED_USDB_KEY}_${walletId}`);
+    if (stored) {
+      const parsed = JSON.parse(stored);
+      if (
+        parsed &&
+        typeof parsed.raw === "string" &&
+        /^-?\d+$/.test(parsed.raw) &&
+        typeof parsed.formatted === "string"
+      ) {
+        return parsed;
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return null;
+}
+
+function setCachedUsdb(walletId: string, raw: string, formatted: string): void {
+  try {
+    localStorage.setItem(
+      `${CACHED_USDB_KEY}_${walletId}`,
+      JSON.stringify({ raw, formatted }),
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 // Initialize from localStorage
 if (typeof window !== "undefined") {
   _wallets = loadWallets();
   const active = _wallets.find((w) => w.active);
   if (active) {
     _balance = getCachedBalance(active.id);
+    const cachedUsdb = getCachedUsdb(active.id);
+    if (cachedUsdb) {
+      _usdbBalanceRaw = cachedUsdb.raw;
+      _usdbBalanceFormatted = cachedUsdb.formatted;
+    }
   }
 }
 
@@ -88,6 +133,9 @@ export function getWalletStoreState() {
     wallets: _wallets,
     activeWallet: _wallets.find((w) => w.active) || null,
     balance: _balance,
+    usdbBalanceRaw: _usdbBalanceRaw,
+    usdbBalanceFormatted: _usdbBalanceFormatted,
+    stableBalanceActive: _stableBalanceActive,
     loading: _loading,
     connected: _wallets.some((w) => w.active),
     lastSync: _lastSync,
@@ -141,6 +189,9 @@ export function removeWallet(id: string): void {
   // Clear balance if we removed the active wallet
   if (wasActive) {
     _balance = null;
+    _usdbBalanceRaw = null;
+    _usdbBalanceFormatted = null;
+    _stableBalanceActive = false;
     _lastSync = null;
   }
 
@@ -158,8 +209,14 @@ export function setActiveWallet(id: string): void {
   const active = _wallets.find((w) => w.active);
   if (active) {
     _balance = getCachedBalance(active.id);
+    const cachedUsdb = getCachedUsdb(active.id);
+    _usdbBalanceRaw = cachedUsdb?.raw ?? null;
+    _usdbBalanceFormatted = cachedUsdb?.formatted ?? null;
   } else {
     _balance = null;
+    _usdbBalanceRaw = null;
+    _usdbBalanceFormatted = null;
+    _stableBalanceActive = false;
   }
   _lastSync = null;
 
@@ -198,6 +255,35 @@ export function setWalletBalance(balance: number | null): void {
     }
   }
 
+  notifyListeners();
+}
+
+/**
+ * Set wallet USDB balance
+ */
+export function setWalletUsdbBalance(
+  raw: string | null,
+  formatted: string | null,
+): void {
+  _usdbBalanceRaw = raw;
+  _usdbBalanceFormatted = formatted;
+
+  if (raw !== null && formatted !== null) {
+    const active = _wallets.find((w) => w.active);
+    if (active) {
+      setCachedUsdb(active.id, raw, formatted);
+    }
+  }
+
+  notifyListeners();
+}
+
+/**
+ * Set whether Stable Balance (USDB) mode is active
+ */
+export function setWalletStableBalanceActive(active: boolean): void {
+  if (_stableBalanceActive === active) return;
+  _stableBalanceActive = active;
   notifyListeners();
 }
 
@@ -251,6 +337,9 @@ export function getWallets(): Wallet[] {
 export function clearAllWallets(): void {
   _wallets = [];
   _balance = null;
+  _usdbBalanceRaw = null;
+  _usdbBalanceFormatted = null;
+  _stableBalanceActive = false;
   _lastSync = null;
   saveWallets(_wallets);
   notifyListeners();
@@ -262,7 +351,9 @@ export function clearAllWallets(): void {
 export function getWalletKindName(kind: WalletKind): string {
   switch (kind) {
     case WalletKind.SPARK:
-      return "Self-custodial";
+      return "Non-custodial";
+    case WalletKind.NWC:
+      return "NWC";
     default:
       return "Unknown";
   }
@@ -277,6 +368,8 @@ export default {
   updateWalletName,
   updateWalletData,
   setWalletBalance,
+  setWalletUsdbBalance,
+  setWalletStableBalanceActive,
   setWalletLoading,
   setWalletLastSync,
   getWalletByKind,

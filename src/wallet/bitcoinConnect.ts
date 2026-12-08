@@ -17,6 +17,9 @@ import type {
 } from "../types/wallet";
 
 const STORAGE_KEY = "wordswithzaps_bitcoin_connect_enabled";
+const BC_CONFIG_STORAGE_KEY = "bc:config";
+const BC_CONFIG_BACKUP_PREFIX = "wwz_bc_config_";
+const BC_OWNER_PUBKEY_KEY = "wwz_bc_owner_pubkey";
 
 // Transaction shape returned by NostrWebLNProvider.listTransactions().
 // Note: the @getalby/sdk WebLN wrapper internally converts NIP-47's msats
@@ -123,6 +126,8 @@ let _capabilities: BitcoinConnectCapabilities = {
 // when the wallet provides one. Used to surface a Lightning Address QR in
 // the Top Up UI for parity with Spark.
 let _lightningAddress: string | null = null;
+let _listenersRegistered = false;
+let _activeOwnerPubkey: string | null = null;
 
 // State listeners
 type StateListener = () => void;
@@ -136,6 +141,100 @@ function notifyListeners() {
       /* ignore */
     }
   });
+}
+
+function isValidBcConfigJson(raw: string | null): raw is string {
+  if (!raw) return false;
+  try {
+    const parsed = JSON.parse(raw) as { connectorType?: unknown } | null;
+    return Boolean(
+      parsed &&
+        typeof parsed === "object" &&
+        typeof parsed.connectorType === "string" &&
+        parsed.connectorType.length > 0,
+    );
+  } catch {
+    return false;
+  }
+}
+
+function readRawBcConfig(): string | null {
+  try {
+    const raw = localStorage.getItem(BC_CONFIG_STORAGE_KEY);
+    return isValidBcConfigJson(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function readSavedBcConfigForUser(pubkey: string): string | null {
+  try {
+    const raw = localStorage.getItem(`${BC_CONFIG_BACKUP_PREFIX}${pubkey}`);
+    return isValidBcConfigJson(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function getBcOwnerPubkey(): string | null {
+  try {
+    return localStorage.getItem(BC_OWNER_PUBKEY_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function setBcOwnerPubkey(pubkey: string | null): void {
+  try {
+    if (pubkey) {
+      localStorage.setItem(BC_OWNER_PUBKEY_KEY, pubkey);
+    } else {
+      localStorage.removeItem(BC_OWNER_PUBKEY_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function saveBcConfigForUser(pubkey: string, rawConfig?: string | null): void {
+  try {
+    const configToSave = isValidBcConfigJson(rawConfig ?? null)
+      ? rawConfig!
+      : readRawBcConfig();
+    if (configToSave) {
+      localStorage.setItem(`${BC_CONFIG_BACKUP_PREFIX}${pubkey}`, configToSave);
+      setBcOwnerPubkey(pubkey);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function clearSavedBcConfigForUser(pubkey?: string): void {
+  try {
+    if (pubkey) {
+      localStorage.removeItem(`${BC_CONFIG_BACKUP_PREFIX}${pubkey}`);
+      if (getBcOwnerPubkey() === pubkey) {
+        setBcOwnerPubkey(null);
+      }
+    } else {
+      setBcOwnerPubkey(null);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+/**
+ * Check if a saved Bitcoin Connect configuration exists for this user
+ * (either per-pubkey backup or an unowned/matching global bc:config).
+ */
+export function hasBitcoinConnectConfigForUser(pubkey: string): boolean {
+  if (readSavedBcConfigForUser(pubkey)) return true;
+  const globalConfig = readRawBcConfig();
+  if (!globalConfig) return false;
+  const owner = getBcOwnerPubkey();
+  return !owner || owner === pubkey;
 }
 
 /**
@@ -385,17 +484,45 @@ export function enableBitcoinConnect(): void {
   notifyListeners();
 }
 
+async function ensureBitcoinConnectListeners(
+  bc: typeof import("@getalby/bitcoin-connect"),
+): Promise<void> {
+  if (_listenersRegistered) return;
+  _listenersRegistered = true;
+
+  bc.onConnected((provider) => {
+    console.log("[BitcoinConnect] Wallet connected");
+    setBitcoinConnectProvider(provider as unknown as WebLNProvider);
+    if (_activeOwnerPubkey) {
+      const cfg = bc.getConnectorConfig();
+      const raw = cfg ? JSON.stringify(cfg) : readRawBcConfig();
+      saveBcConfigForUser(_activeOwnerPubkey, raw);
+    }
+  });
+
+  bc.onDisconnected(() => {
+    console.log("[BitcoinConnect] Wallet disconnected");
+    setBitcoinConnectProvider(null);
+  });
+}
+
 /**
  * Connect to Bitcoin Connect wallet (opens modal)
  */
-export async function connectBitcoinConnect(): Promise<void> {
+export async function connectBitcoinConnect(pubkey?: string): Promise<void> {
   try {
-    const { init, requestProvider } = await import("@getalby/bitcoin-connect");
+    if (pubkey) {
+      _activeOwnerPubkey = pubkey;
+    }
+
+    const bc = await import("@getalby/bitcoin-connect");
 
     // Initialize (safe to call multiple times)
-    init({
+    bc.init({
       appName: "Words With Zaps",
     });
+
+    await ensureBitcoinConnectListeners(bc);
 
     // Enable if not already
     if (!_enabled) {
@@ -404,8 +531,15 @@ export async function connectBitcoinConnect(): Promise<void> {
     }
 
     // Request provider - this opens the Bitcoin Connect modal
-    const provider = await requestProvider();
-    setBitcoinConnectProvider(provider);
+    const provider = await bc.requestProvider();
+    setBitcoinConnectProvider(provider as unknown as WebLNProvider);
+
+    const owner = pubkey || _activeOwnerPubkey;
+    if (owner) {
+      const cfg = bc.getConnectorConfig();
+      const raw = cfg ? JSON.stringify(cfg) : readRawBcConfig();
+      saveBcConfigForUser(owner, raw);
+    }
   } catch (error) {
     console.error("[BitcoinConnect] Connection failed:", error);
     throw error;
@@ -413,9 +547,23 @@ export async function connectBitcoinConnect(): Promise<void> {
 }
 
 /**
- * Disable Bitcoin Connect and clear all state
+ * Suspend the active Bitcoin Connect session on user logout without erasing
+ * the user's per-pubkey saved config, so logging back in automatically restores it
+ * while preventing another account in the same browser from inheriting it.
  */
-export async function disableBitcoinConnect(): Promise<void> {
+export async function suspendBitcoinConnectSession(
+  pubkey?: string,
+): Promise<void> {
+  const owner = pubkey || _activeOwnerPubkey || getBcOwnerPubkey();
+  if (owner) {
+    const raw = readRawBcConfig();
+    if (raw) {
+      saveBcConfigForUser(owner, raw);
+    }
+  }
+
+  _activeOwnerPubkey = null;
+  setBcOwnerPubkey(null);
   _enabled = false;
   saveEnabled(false);
   _provider = null;
@@ -424,6 +572,45 @@ export async function disableBitcoinConnect(): Promise<void> {
   _capabilities = { history: false, receive: false };
   _lightningAddress = null;
   notifyListeners();
+
+  try {
+    localStorage.removeItem(BC_CONFIG_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+
+  // Only disconnect the BC runtime if it was actually loaded or active
+  if (_listenersRegistered) {
+    try {
+      const { disconnect } = await import("@getalby/bitcoin-connect");
+      disconnect();
+    } catch {
+      // Ignore disconnect errors
+    }
+  }
+}
+
+/**
+ * Disable Bitcoin Connect and clear all state (explicit user disconnect)
+ */
+export async function disableBitcoinConnect(pubkey?: string): Promise<void> {
+  const owner = pubkey || _activeOwnerPubkey || getBcOwnerPubkey() || undefined;
+  clearSavedBcConfigForUser(owner);
+  _activeOwnerPubkey = null;
+  _enabled = false;
+  saveEnabled(false);
+  _provider = null;
+  _walletInfo = { connected: false };
+  _balance = null;
+  _capabilities = { history: false, receive: false };
+  _lightningAddress = null;
+  notifyListeners();
+
+  try {
+    localStorage.removeItem(BC_CONFIG_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
 
   // Disconnect any active BC session
   try {
@@ -607,26 +794,114 @@ export async function initBitcoinConnect(): Promise<void> {
   if (!_enabled) return;
 
   try {
-    const { init, onConnected, onDisconnected } =
-      await import("@getalby/bitcoin-connect");
+    const bc = await import("@getalby/bitcoin-connect");
 
     // Initialize with app name
-    init({
+    bc.init({
       appName: "Words With Zaps",
     });
 
-    // Set up connection listeners
-    onConnected((provider) => {
-      console.log("[BitcoinConnect] Wallet connected");
-      setBitcoinConnectProvider(provider);
-    });
-
-    onDisconnected(() => {
-      console.log("[BitcoinConnect] Wallet disconnected");
-      setBitcoinConnectProvider(null);
-    });
+    await ensureBitcoinConnectListeners(bc);
   } catch (error) {
     console.warn("[BitcoinConnect] Failed to initialize:", error);
+  }
+}
+
+/**
+ * If an active or stored Bitcoin Connect session belongs to a different Nostr
+ * pubkey, save it for that user and detach it so the current user never inherits it.
+ */
+export async function detachForeignBitcoinConnect(
+  currentPubkey: string,
+): Promise<void> {
+  const existingOwner = getBcOwnerPubkey();
+  if (existingOwner && existingOwner !== currentPubkey) {
+    const globalConfig = readRawBcConfig();
+    if (globalConfig) {
+      saveBcConfigForUser(existingOwner, globalConfig);
+    }
+    await suspendBitcoinConnectSession(existingOwner);
+  }
+}
+
+/**
+ * Automatically restore a previously connected Bitcoin Connect wallet for a
+ * specific Nostr pubkey (across reloads, logout/re-login, or transient errors).
+ */
+export async function restoreBitcoinConnectForUser(
+  pubkey: string,
+): Promise<boolean> {
+  await detachForeignBitcoinConnect(pubkey);
+
+  const existingOwner = getBcOwnerPubkey();
+  const globalConfig = readRawBcConfig();
+
+  const rawConfig =
+    (!existingOwner || existingOwner === pubkey ? globalConfig : null) ||
+    readSavedBcConfigForUser(pubkey);
+
+  if (!rawConfig) {
+    return false;
+  }
+
+  saveBcConfigForUser(pubkey, rawConfig);
+  _activeOwnerPubkey = pubkey;
+  _enabled = true;
+  saveEnabled(true);
+  notifyListeners();
+
+  try {
+    // Write bc:config before dynamic import so @getalby/bitcoin-connect's
+    // startup auto-connect picks it up on first load.
+    localStorage.setItem(BC_CONFIG_STORAGE_KEY, rawConfig);
+  } catch {
+    // Ignore storage errors
+  }
+
+  try {
+    const bc = await import("@getalby/bitcoin-connect");
+    bc.init({
+      appName: "Words With Zaps",
+    });
+    await ensureBitcoinConnectListeners(bc);
+
+    if (_provider && _walletInfo.connected) {
+      return true;
+    }
+
+    // Detect if BC is already connecting (from module-load IIFE)
+    let isCurrentlyConnecting = false;
+    const unsubConnecting = bc.onConnecting(() => {
+      isCurrentlyConnecting = true;
+    });
+    unsubConnecting();
+
+    const parsedConfig = JSON.parse(rawConfig);
+
+    const connected = await new Promise<boolean>((resolve) => {
+      let settled = false;
+      const finish = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        unsubConn();
+        unsubDisc();
+        resolve(ok);
+      };
+
+      const timer = setTimeout(() => finish(Boolean(_provider)), 4000);
+      const unsubConn = bc.onConnected(() => finish(true));
+      const unsubDisc = bc.onDisconnected(() => finish(false));
+
+      if (!isCurrentlyConnecting && !bc.getConnectorConfig()) {
+        bc.connect(parsedConfig);
+      }
+    });
+
+    return connected;
+  } catch (error) {
+    console.warn("[BitcoinConnect] Failed to restore wallet:", error);
+    return false;
   }
 }
 
@@ -640,6 +915,9 @@ export default {
   fetchBitcoinConnectBalance,
   enableBitcoinConnect,
   disableBitcoinConnect,
+  suspendBitcoinConnectSession,
+  restoreBitcoinConnectForUser,
+  hasBitcoinConnectConfigForUser,
   isBitcoinConnectEnabled,
   isBitcoinConnectConnected,
   getBitcoinConnectBalance,

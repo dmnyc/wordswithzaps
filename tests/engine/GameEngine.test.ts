@@ -27,7 +27,7 @@ describe('GameEngine', () => {
       expect(Object.keys(state.board)).toHaveLength(0);
       expect(state.scoring.p1Score).toBe(0);
       expect(state.scoring.p2Score).toBe(0);
-      expect(state.tileBag).toHaveLength(100);
+      expect(state.tileBag).toHaveLength(99);
     });
 
     it('should generate unique game IDs', () => {
@@ -169,7 +169,7 @@ describe('GameEngine', () => {
   });
 
   describe('exchangeTiles', () => {
-    it('should exchange tiles and switch turns', () => {
+    it('should exchange tiles, preserve bag size, and switch turns', () => {
       const state = GameEngine.initializeGame(player1, player2);
       const tilesToExchange = ['A', 'B'];
       const rack = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
@@ -185,6 +185,7 @@ describe('GameEngine', () => {
       expect(newState.turn.activePlayer).toBe(player2);
       expect(newTiles).toHaveLength(2);
       expect(returnedTiles).toEqual(tilesToExchange);
+      expect(newState.tileBag).toHaveLength(state.tileBag.length);
       expect(newState.scoring.history[0].word).toContain('EXCHANGE');
     });
 
@@ -238,15 +239,15 @@ describe('GameEngine', () => {
         scoring: { ...state.scoring, p1Score: 100, p2Score: 80 },
       };
 
-      // Player 1 went out (empty rack), player 2 has Q(10) and Z(10)
+      // WWZ values: Player 1 went out (empty rack), player 2 has Q(10) and Z(11) = 21
       const { p1Final, p2Final, winner } = GameEngine.calculateFinalScores(
         state,
         [],
         ['Q', 'Z']
       );
 
-      expect(p1Final).toBe(120); // 100 + 20
-      expect(p2Final).toBe(60);  // 80 - 20
+      expect(p1Final).toBe(121); // 100 + 21
+      expect(p2Final).toBe(59);  // 80 - 21
       expect(winner).toBe(player1);
     });
 

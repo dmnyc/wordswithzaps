@@ -3,6 +3,7 @@ import { nip19 } from "nostr-tools";
 import type { NostrProfile } from "../types/nostr";
 import Modal from "./Modal";
 import ProfileZapModal from "./ProfileZapModal";
+import UserAvatar from "./UserAvatar";
 import "./PlayerProfileModal.css";
 
 interface PlayerProfileModalProps {
@@ -86,27 +87,11 @@ export function PlayerProfileModal({
 
         {/* Avatar overlapping banner */}
         <div className="player-profile-avatar-wrap">
-          {profile?.picture ? (
-            <img
-              src={profile.picture}
-              alt=""
-              className="player-profile-avatar"
-              onError={(e) => {
-                (e.target as HTMLImageElement).style.display = "none";
-                const fallback = (e.target as HTMLImageElement)
-                  .nextElementSibling;
-                if (fallback) (fallback as HTMLElement).style.display = "flex";
-              }}
-            />
-          ) : null}
-          <div
-            className="player-profile-avatar fallback"
-            style={{
-              display: profile?.picture ? "none" : "flex",
-            }}
-          >
-            {displayName.charAt(0).toUpperCase()}
-          </div>
+          <UserAvatar
+            src={profile?.picture}
+            alt={displayName}
+            className="player-profile-avatar"
+          />
         </div>
 
         {/* Identity */}

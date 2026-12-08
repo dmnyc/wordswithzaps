@@ -7,7 +7,10 @@ import {
   clearNotifications,
   subscribeToNotificationStore,
 } from "../stores/notificationStore";
-import { getTotalUnreadCount } from "../stores/dmStore";
+import {
+  getTotalUnreadCount,
+  subscribeToDMStore,
+} from "../stores/dmStore";
 import type { Notification } from "../stores/notificationStore";
 
 let _snapshot = {
@@ -17,7 +20,12 @@ let _snapshot = {
 };
 
 function subscribe(callback: () => void): () => void {
-  return subscribeToNotificationStore(callback);
+  const unsubNotif = subscribeToNotificationStore(callback);
+  const unsubDM = subscribeToDMStore(callback);
+  return () => {
+    unsubNotif();
+    unsubDM();
+  };
 }
 
 function getSnapshot() {

@@ -1,3 +1,4 @@
+import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
 import "./BlankTilePicker.css";
 
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
@@ -8,6 +9,7 @@ interface BlankTilePickerProps {
 }
 
 export function BlankTilePicker({ onSelect, onCancel }: BlankTilePickerProps) {
+  useBodyScrollLock(true);
   return (
     <div className="blank-picker-overlay" onClick={onCancel}>
       <div

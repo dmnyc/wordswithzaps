@@ -1,11 +1,12 @@
 import { nip04, nip44 } from "nostr-tools";
 import { hexToBytes } from "@noble/hashes/utils";
-import { NDKPrivateKeySigner } from "@nostr-dev-kit/ndk";
+import { NDKNip07Signer, NDKPrivateKeySigner } from "@nostr-dev-kit/ndk";
 import { getCurrentUser, getNDK } from "./client";
 
 /**
- * NIP-44 encryption service
- * Uses browser extension (NIP-07) if available, otherwise falls back to nostr-tools
+ * NIP-44 / NIP-04 encryption service
+ * Always prefers the active NDK signer (private key, NIP-46 bunker, or NIP-07)
+ * so encryption matches the logged-in account rather than an unrelated extension.
  */
 
 export interface EncryptionProvider {
@@ -13,43 +14,132 @@ export interface EncryptionProvider {
   decrypt(pubkey: string, ciphertext: string): Promise<string>;
 }
 
+function getWindowNip44():
+  | {
+      encrypt: (pubkey: string, plaintext: string) => Promise<string>;
+      decrypt: (pubkey: string, ciphertext: string) => Promise<string>;
+    }
+  | undefined {
+  if (typeof window === "undefined") return undefined;
+  return window.nostr?.nip44;
+}
+
+function getWindowNip04():
+  | {
+      encrypt?: (pubkey: string, plaintext: string) => Promise<string>;
+      decrypt?: (pubkey: string, ciphertext: string) => Promise<string>;
+    }
+  | undefined {
+  if (typeof window === "undefined") return undefined;
+  return (
+    window.nostr as typeof window.nostr & {
+      nip04?: {
+        encrypt?: (pubkey: string, plaintext: string) => Promise<string>;
+        decrypt?: (pubkey: string, ciphertext: string) => Promise<string>;
+      };
+    }
+  )?.nip04;
+}
+
 /**
- * Get the NIP-44 encryption provider
- * Prefers browser extension, falls back to nostr-tools with private key
+ * Check whether NIP-44 encryption is available for the active session
+ */
+export function hasNip44Support(): boolean {
+  try {
+    getEncryptionProvider();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Get the NIP-44 encryption provider matching the currently active signer.
+ * Supports:
+ * - NDKPrivateKeySigner (local nostr-tools nip44)
+ * - NDKNip07Signer (window.nostr.nip44)
+ * - NIP-46 BunkerSignerWrapper / any NDKSigner implementing encrypt/decrypt
+ * - Fallback to window.nostr.nip44 during fast session restore before signer attaches
  */
 export function getEncryptionProvider(): EncryptionProvider {
-  // Check for NIP-07 extension with NIP-44 support
-  if (typeof window !== "undefined" && window.nostr?.nip44) {
+  let ndk: ReturnType<typeof getNDK> | null = null;
+  try {
+    ndk = getNDK();
+  } catch {
+    ndk = null;
+  }
+
+  const signer = ndk?.signer;
+
+  // 1. Private key signer — always use local nostr-tools with this key
+  if (signer instanceof NDKPrivateKeySigner && signer.privateKey) {
+    const privKeyBytes = hexToBytes(signer.privateKey);
     return {
-      encrypt: (pubkey: string, plaintext: string) =>
-        window.nostr!.nip44!.encrypt(pubkey, plaintext),
-      decrypt: (pubkey: string, ciphertext: string) =>
-        window.nostr!.nip44!.decrypt(pubkey, ciphertext),
+      encrypt: async (pubkey: string, plaintext: string) => {
+        const key = nip44.v2.utils.getConversationKey(privKeyBytes, pubkey);
+        return nip44.v2.encrypt(plaintext, key);
+      },
+      decrypt: async (pubkey: string, ciphertext: string) => {
+        const key = nip44.v2.utils.getConversationKey(privKeyBytes, pubkey);
+        return nip44.v2.decrypt(ciphertext, key);
+      },
     };
   }
 
-  // Fallback: use nostr-tools nip44 with private key from NDKPrivateKeySigner
-  const ndk = getNDK();
-  const signer = ndk.signer;
-  if (signer instanceof NDKPrivateKeySigner) {
-    const privKeyHex = signer.privateKey;
-    if (privKeyHex) {
-      const privKeyBytes = hexToBytes(privKeyHex);
+  // 2. NIP-07 signer — require window.nostr.nip44 (do not fall through to NDKNip07Signer.encrypt)
+  if (signer instanceof NDKNip07Signer) {
+    const extNip44 = getWindowNip44();
+    if (extNip44) {
       return {
-        encrypt: async (pubkey: string, plaintext: string) => {
-          const key = nip44.v2.utils.getConversationKey(privKeyBytes, pubkey);
-          return nip44.v2.encrypt(plaintext, key);
-        },
-        decrypt: async (pubkey: string, ciphertext: string) => {
-          const key = nip44.v2.utils.getConversationKey(privKeyBytes, pubkey);
-          return nip44.v2.decrypt(ciphertext, key);
-        },
+        encrypt: (pubkey: string, plaintext: string) =>
+          extNip44.encrypt(pubkey, plaintext),
+        decrypt: (pubkey: string, ciphertext: string) =>
+          extNip44.decrypt(pubkey, ciphertext),
       };
     }
+    throw new Error(
+      "Your NIP-07 browser extension does not support NIP-44 encryption (try Alby or nos2x)",
+    );
+  }
+
+  // 3. Any other NDK signer with encrypt/decrypt (e.g. NIP-46 BunkerSignerWrapper)
+  if (
+    ndk &&
+    signer &&
+    typeof signer.encrypt === "function" &&
+    typeof signer.decrypt === "function"
+  ) {
+    const activeNdk = ndk;
+    const activeSigner = signer;
+    return {
+      encrypt: (pubkey: string, plaintext: string) =>
+        activeSigner.encrypt(
+          activeNdk.getUser({ pubkey }),
+          plaintext,
+          "nip44",
+        ),
+      decrypt: (pubkey: string, ciphertext: string) =>
+        activeSigner.decrypt(
+          activeNdk.getUser({ pubkey }),
+          ciphertext,
+          "nip44",
+        ),
+    };
+  }
+
+  // 4. Fallback when signer is not yet attached (e.g. fast NIP-07 restore)
+  const extNip44 = getWindowNip44();
+  if (extNip44) {
+    return {
+      encrypt: (pubkey: string, plaintext: string) =>
+        extNip44.encrypt(pubkey, plaintext),
+      decrypt: (pubkey: string, ciphertext: string) =>
+        extNip44.decrypt(pubkey, ciphertext),
+    };
   }
 
   throw new Error(
-    "NIP-44 encryption requires a browser extension with NIP-44 support (e.g., Alby, nos2x), or sign in with a private key",
+    "NIP-44 encryption requires a NIP-07 extension with NIP-44 support (e.g., Alby, nos2x), a NIP-46 remote signer, or signing in with a private key",
   );
 }
 
@@ -68,71 +158,107 @@ export async function encryptMessage(
 
 /**
  * Encrypt a direct message (kind 4) for a recipient using NIP-04.
- * Prefers browser extension, falls back to nostr-tools with private key.
+ * Matches the active NDK signer (private key, NIP-46 bunker, or NIP-07).
  */
 export async function encryptDirectMessage(
   recipientPubkey: string,
   plaintext: string,
 ): Promise<string> {
-  // Check for NIP-07 extension with NIP-04 support
-  if (typeof window !== "undefined") {
-    const nostr = window.nostr as typeof window.nostr & {
-      nip04?: {
-        encrypt: (pubkey: string, plaintext: string) => Promise<string>;
-      };
-    };
-    if (nostr?.nip04?.encrypt) {
-      return nostr.nip04.encrypt(recipientPubkey, plaintext);
-    }
+  let ndk: ReturnType<typeof getNDK> | null = null;
+  try {
+    ndk = getNDK();
+  } catch {
+    ndk = null;
   }
 
-  // Fallback: use nostr-tools nip04 with private key from NDKPrivateKeySigner
-  const ndk = getNDK();
-  const signer = ndk.signer;
-  if (signer instanceof NDKPrivateKeySigner) {
-    const privKeyHex = signer.privateKey;
-    if (privKeyHex) {
-      return nip04.encrypt(hexToBytes(privKeyHex), recipientPubkey, plaintext);
+  const signer = ndk?.signer;
+
+  if (signer instanceof NDKPrivateKeySigner && signer.privateKey) {
+    return nip04.encrypt(
+      hexToBytes(signer.privateKey),
+      recipientPubkey,
+      plaintext,
+    );
+  }
+
+  if (signer instanceof NDKNip07Signer) {
+    const extNip04 = getWindowNip04();
+    if (extNip04?.encrypt) {
+      return extNip04.encrypt(recipientPubkey, plaintext);
     }
+    throw new Error(
+      "Your NIP-07 browser extension does not support NIP-04 encryption",
+    );
+  }
+
+  if (ndk && signer && typeof signer.encrypt === "function") {
+    return signer.encrypt(
+      ndk.getUser({ pubkey: recipientPubkey }),
+      plaintext,
+      "nip04",
+    );
+  }
+
+  const extNip04 = getWindowNip04();
+  if (extNip04?.encrypt) {
+    return extNip04.encrypt(recipientPubkey, plaintext);
   }
 
   throw new Error(
-    "NIP-04 encryption requires a browser extension with NIP-04 support (e.g., Alby, nos2x), or sign in with a private key",
+    "NIP-04 encryption requires a NIP-07 extension with NIP-04 support, a NIP-46 remote signer, or signing in with a private key",
   );
 }
 
 /**
  * Decrypt a direct message (kind 4) from a sender using NIP-04.
- * Prefers browser extension, falls back to nostr-tools with private key.
+ * Matches the active NDK signer (private key, NIP-46 bunker, or NIP-07).
  */
 export async function decryptDirectMessage(
   senderPubkey: string,
   ciphertext: string,
 ): Promise<string> {
-  // Check for NIP-07 extension with NIP-04 support
-  if (typeof window !== "undefined") {
-    const nostr = window.nostr as typeof window.nostr & {
-      nip04?: {
-        decrypt: (pubkey: string, ciphertext: string) => Promise<string>;
-      };
-    };
-    if (nostr?.nip04?.decrypt) {
-      return nostr.nip04.decrypt(senderPubkey, ciphertext);
-    }
+  let ndk: ReturnType<typeof getNDK> | null = null;
+  try {
+    ndk = getNDK();
+  } catch {
+    ndk = null;
   }
 
-  // Fallback: use nostr-tools nip04 with private key from NDKPrivateKeySigner
-  const ndk = getNDK();
-  const signer = ndk.signer;
-  if (signer instanceof NDKPrivateKeySigner) {
-    const privKeyHex = signer.privateKey;
-    if (privKeyHex) {
-      return nip04.decrypt(hexToBytes(privKeyHex), senderPubkey, ciphertext);
+  const signer = ndk?.signer;
+
+  if (signer instanceof NDKPrivateKeySigner && signer.privateKey) {
+    return nip04.decrypt(
+      hexToBytes(signer.privateKey),
+      senderPubkey,
+      ciphertext,
+    );
+  }
+
+  if (signer instanceof NDKNip07Signer) {
+    const extNip04 = getWindowNip04();
+    if (extNip04?.decrypt) {
+      return extNip04.decrypt(senderPubkey, ciphertext);
     }
+    throw new Error(
+      "Your NIP-07 browser extension does not support NIP-04 decryption",
+    );
+  }
+
+  if (ndk && signer && typeof signer.decrypt === "function") {
+    return signer.decrypt(
+      ndk.getUser({ pubkey: senderPubkey }),
+      ciphertext,
+      "nip04",
+    );
+  }
+
+  const extNip04 = getWindowNip04();
+  if (extNip04?.decrypt) {
+    return extNip04.decrypt(senderPubkey, ciphertext);
   }
 
   throw new Error(
-    "NIP-04 decryption requires a browser extension with NIP-04 support (e.g., Alby, nos2x), or sign in with a private key",
+    "NIP-04 decryption requires a NIP-07 extension with NIP-04 support, a NIP-46 remote signer, or signing in with a private key",
   );
 }
 

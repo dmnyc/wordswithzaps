@@ -2,10 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import type { NDKUser } from "@nostr-dev-kit/ndk";
 import type { WalletProviderType } from "../types/wallet";
 
-import { SparkLogo, BitcoinConnectLogo, EyeIcon } from "./icons/WalletIcons";
+import {
+  SparkLogo,
+  NwcLogo,
+  BitcoinConnectLogo,
+  EyeIcon,
+} from "./icons/WalletIcons";
 import { WifiIcon } from "./icons/RelayIcons";
 import { updateSetting } from "../settings/nostrSettings";
 import NotificationBell from "./NotificationBell";
+import UserAvatar from "./UserAvatar";
 import "./NavBar.css";
 
 const BALANCE_HIDDEN_KEY = "wordswithzaps_balance_hidden";
@@ -17,6 +23,8 @@ interface NavBarProps {
   onOpenSupportZap?: () => void;
   walletConnected?: boolean;
   walletBalance?: number;
+  walletUsdbBalance?: string | null;
+  walletStableBalanceActive?: boolean;
   walletLoading?: boolean;
   walletType?: WalletProviderType;
   onOpenWalletSettings?: () => void;
@@ -25,6 +33,8 @@ interface NavBarProps {
   onShareGame?: () => void;
   connectionMethod?: "nip07" | "private-key" | "nip46" | null;
   relayCount?: number;
+  /** Temporary connections (opponents' inboxes, indexers, DM partners). */
+  temporaryRelayCount?: number;
   onOpenRelayList?: () => void;
   onOpenMessages?: (pubkey?: string) => void;
 }
@@ -32,6 +42,9 @@ interface NavBarProps {
 function WalletTypeIcon({ walletType }: { walletType?: WalletProviderType }) {
   if (walletType === "spark") {
     return <SparkLogo className="wallet-type-icon spark" />;
+  }
+  if (walletType === "nwc") {
+    return <NwcLogo className="wallet-type-icon nwc" />;
   }
   if (walletType === "bitcoin-connect") {
     return <BitcoinConnectLogo className="wallet-type-icon bitcoin-connect" />;
@@ -46,7 +59,9 @@ export function NavBar({
   onOpenSupportZap,
   walletConnected,
   walletBalance,
-  walletLoading: _walletLoading,
+  walletUsdbBalance,
+  walletStableBalanceActive,
+  walletLoading,
   walletType,
   onOpenWalletSettings,
   onOpenProfileSettings,
@@ -54,9 +69,23 @@ export function NavBar({
   onShareGame,
   connectionMethod,
   relayCount,
+  temporaryRelayCount,
   onOpenRelayList,
   onOpenMessages,
 }: NavBarProps) {
+  const temporaryRelays = temporaryRelayCount ?? 0;
+  const relayCountTitle =
+    temporaryRelays > 0
+      ? `${relayCount ?? 0} of your relays, plus ${temporaryRelays} temporary connection${temporaryRelays === 1 ? "" : "s"} (opponents' and DM partners' relays, lookups)`
+      : `${relayCount ?? 0} of your relays`;
+  const relayCountLabel = (
+    <>
+      {relayCount ?? 0}
+      {temporaryRelays > 0 && (
+        <span className="relay-count-temporary"> +{temporaryRelays}</span>
+      )}
+    </>
+  );
   const [menuOpen, setMenuOpen] = useState(false);
   const [walletMenuOpen, setWalletMenuOpen] = useState(false);
   const [hideBalance, setHideBalance] = useState(() => {
@@ -102,7 +131,7 @@ export function NavBar({
       return;
     }
 
-    let cancelled = false;
+    let canceled = false;
 
     const loadProfile = async () => {
       try {
@@ -111,7 +140,7 @@ export function NavBar({
         // Ignore fetch errors; we'll still try to read cached profile.
       }
 
-      if (cancelled) return;
+      if (canceled) return;
       if (user.profile) {
         setProfileSnapshot({ ...user.profile });
       }
@@ -120,7 +149,7 @@ export function NavBar({
     loadProfile();
 
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [user?.pubkey]);
 
@@ -137,17 +166,26 @@ export function NavBar({
   const picture = profile?.picture || profile?.image;
   const balanceKnown = walletBalance !== undefined && walletBalance !== null;
   const hasWallet = walletConnected || walletType !== "none";
-  const balanceText = balanceKnown
-    ? walletBalance.toLocaleString()
-    : hasWallet
-      ? "..."
-      : "Set up";
+  const hasUsdb =
+    Boolean(walletUsdbBalance) && Number(walletUsdbBalance) > 0;
+  const showUsdbPrimary = Boolean(
+    walletType === "spark" && walletStableBalanceActive && walletUsdbBalance,
+  );
+  const balanceText = showUsdbPrimary
+    ? `$${walletUsdbBalance}`
+    : balanceKnown
+      ? walletBalance.toLocaleString()
+      : hasWallet || walletLoading
+        ? "..."
+        : "Set up";
   const walletTypeLabel =
     walletType === "spark"
       ? "Spark Wallet"
-      : walletType === "bitcoin-connect"
-        ? "Bitcoin Connect"
-        : "No wallet connected";
+      : walletType === "nwc"
+        ? "NWC Wallet"
+        : walletType === "bitcoin-connect"
+          ? "Bitcoin Connect"
+          : "No wallet connected";
 
   return (
     <nav className="main-nav">
@@ -183,7 +221,11 @@ export function NavBar({
                 className={`bolt-icon ${walletConnected ? "connected" : ""}`}
               />
               {!hideBalance && balanceText && (
-                <span className="wallet-balance-text">{balanceText}</span>
+                <span
+                  className={`wallet-balance-text ${showUsdbPrimary ? "usdb" : ""}`}
+                >
+                  {balanceText}
+                </span>
               )}
             </button>
             {walletMenuOpen && (
@@ -194,6 +236,24 @@ export function NavBar({
                   )}
                   <span className="wallet-menu-title">{walletTypeLabel}</span>
                 </div>
+                {walletType === "spark" &&
+                  !hideBalance &&
+                  (walletStableBalanceActive || hasUsdb) && (
+                    <div className="wallet-menu-balances">
+                      <div className="wallet-menu-balance-row">
+                        <span>Sats</span>
+                        <span>
+                          {balanceKnown
+                            ? walletBalance.toLocaleString()
+                            : "..."}
+                        </span>
+                      </div>
+                      <div className="wallet-menu-balance-row usdb">
+                        <span>USDB</span>
+                        <span>${walletUsdbBalance ?? "0.00"}</span>
+                      </div>
+                    </div>
+                  )}
                 {walletType !== "none" && (
                   <button
                     className="menu-item icon-row"
@@ -228,21 +288,11 @@ export function NavBar({
             setWalletMenuOpen(false);
           }}
         >
-          {picture ? (
-            <img
-              src={picture}
-              alt={String(displayName)}
-              className="user-avatar"
-              onError={(event) => {
-                (event.target as HTMLImageElement).src =
-                  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23999999' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4z'/%3E%3Cpath d='M4 20c0-4 3.6-6 8-6s8 2 8 6'/%3E%3C/svg%3E";
-              }}
-            />
-          ) : (
-            <div className="user-avatar fallback">
-              {String(displayName).charAt(0).toUpperCase()}
-            </div>
-          )}
+          <UserAvatar
+            src={picture}
+            alt={String(displayName)}
+            className="user-avatar"
+          />
           <span className="user-name">{displayName}</span>
           <span className={`menu-caret ${menuOpen ? "open" : ""}`}>▾</span>
         </button>
@@ -332,11 +382,12 @@ export function NavBar({
                       setMenuOpen(false);
                       onOpenRelayList();
                     }}
+                    title={relayCountTitle}
                   >
-                    {relayCount ?? 0}
+                    {relayCountLabel}
                   </button>
                 ) : (
-                  <span>{relayCount ?? 0}</span>
+                  <span title={relayCountTitle}>{relayCountLabel}</span>
                 )}
               </div>
             </div>

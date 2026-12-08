@@ -121,11 +121,34 @@ export function getMessages(pubkey: string): DMMessage[] {
   return loadMessages(pubkey).sort((a, b) => a.createdAt - b.createdAt);
 }
 
+export function hasMessage(otherPubkey: string, messageId: string): boolean {
+  if (!otherPubkey || !messageId) return false;
+  return loadMessages(otherPubkey).some((m) => m.id === messageId);
+}
+
+export function getIncomingMessages(userPubkey: string): DMMessage[] {
+  if (!userPubkey) return [];
+  const incoming: DMMessage[] = [];
+  for (const convo of _conversations) {
+    const messages = loadMessages(convo.pubkey);
+    for (const msg of messages) {
+      if (msg.toPubkey === userPubkey && msg.fromPubkey !== userPubkey) {
+        incoming.push(msg);
+      }
+    }
+  }
+  return incoming.sort((a, b) => b.createdAt - a.createdAt);
+}
+
 export function getTotalUnreadCount(): number {
   return _conversations.reduce((sum, c) => sum + c.unreadCount, 0);
 }
 
-export function addMessage(message: DMMessage, isOwnMessage: boolean): void {
+export function addMessage(
+  message: DMMessage,
+  isOwnMessage: boolean,
+  options?: { silent?: boolean },
+): void {
   const otherPubkey = isOwnMessage ? message.toPubkey : message.fromPubkey;
   const messages = loadMessages(otherPubkey);
 
@@ -154,16 +177,20 @@ export function addMessage(message: DMMessage, isOwnMessage: boolean): void {
     message.content.length > 80
       ? message.content.slice(0, 80) + "..."
       : message.content;
+  const shouldIncrementUnread = !isOwnMessage && !options?.silent;
 
   if (existing) {
+    const isNewest = message.createdAt >= existing.lastMessageAt;
     _conversations = _conversations.map((c) =>
       c.pubkey === otherPubkey
         ? {
             ...c,
-            lastMessageAt: Math.max(c.lastMessageAt, message.createdAt),
-            lastMessagePreview: preview,
-            unreadCount: isOwnMessage ? c.unreadCount : c.unreadCount + 1,
-            protocol: message.protocol,
+            lastMessageAt: isNewest ? message.createdAt : c.lastMessageAt,
+            lastMessagePreview: isNewest ? preview : c.lastMessagePreview,
+            unreadCount: shouldIncrementUnread
+              ? c.unreadCount + 1
+              : c.unreadCount,
+            protocol: isNewest ? message.protocol : c.protocol,
           }
         : c,
     );
@@ -174,7 +201,7 @@ export function addMessage(message: DMMessage, isOwnMessage: boolean): void {
         pubkey: otherPubkey,
         lastMessageAt: message.createdAt,
         lastMessagePreview: preview,
-        unreadCount: isOwnMessage ? 0 : 1,
+        unreadCount: shouldIncrementUnread ? 1 : 0,
         protocol: message.protocol,
       },
     ];

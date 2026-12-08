@@ -2,8 +2,15 @@ import { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import type { TilePlacement } from "../types/game";
 import { useGame } from "../hooks/useGame";
 import { useWallet } from "../hooks/useWallet";
-import { getCurrentUser, createEvent, publishEvent } from "../nostr/client";
-import { publishShareMessage } from "../nostr/share";
+import { getCurrentUser } from "../nostr/client";
+import {
+  fetchGameThread,
+  getCachedGameThread,
+  publishShareMessage,
+  type GameThreadContext,
+  type GameThreadState,
+  type ShareMode,
+} from "../nostr/share";
 import Board from "./Board";
 import ZoomableBoard from "./ZoomableBoard";
 import Rack from "./Rack";
@@ -171,6 +178,53 @@ export function GameView({
   const { zapUser, state: walletState, bitcoinConnectConnected } = useWallet();
   const isWalletConnected = walletState.connected || bitcoinConnectConnected;
 
+  const gameThreadContext = useMemo<GameThreadContext | undefined>(() => {
+    const playerOne = gameState?.meta.playerOne;
+    if (!gameId || !playerOne) return undefined;
+    return {
+      gameId,
+      playerOne,
+      playerTwo: gameState?.meta.playerTwo || opponentPubkey || undefined,
+    };
+  }, [gameId, gameState?.meta.playerOne, gameState?.meta.playerTwo, opponentPubkey]);
+
+  const [gameThread, setGameThread] = useState<GameThreadState | null>(() =>
+    gameId ? getCachedGameThread(gameId) : null,
+  );
+  const [loadingGameThread, setLoadingGameThread] = useState(false);
+
+  useEffect(() => {
+    setGameThread(gameId ? getCachedGameThread(gameId) : null);
+  }, [gameId]);
+
+  useEffect(() => {
+    if (!gameThreadContext) return;
+    let canceled = false;
+    setLoadingGameThread(true);
+    fetchGameThread(gameThreadContext)
+      .then((found) => {
+        if (!canceled) {
+          setGameThread(found);
+        }
+      })
+      .catch(() => {
+        // Non-fatal: keep cached thread if any
+      })
+      .finally(() => {
+        if (!canceled) {
+          setLoadingGameThread(false);
+        }
+      });
+    return () => {
+      canceled = true;
+    };
+  }, [
+    gameThreadContext,
+    gameState?.turn.index,
+    showZapModal,
+    showGameOverModal,
+  ]);
+
   const gameEndStats = useMemo(() => {
     if (!gameState || gameState.meta.status === "active") return null;
     return computeGameEndStats(gameState.scoring.history, myPubkey);
@@ -202,48 +256,52 @@ export function GameView({
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
+    let canceled = false;
     if (!opponentPubkey) {
       setOpponentDisplayName(null);
       return;
     }
     fetchProfile(opponentPubkey)
       .then((profile) => {
-        if (cancelled) return;
+        if (canceled) return;
         setOpponentDisplayName(profile?.displayName || profile?.name || null);
         setOpponentPicture(profile?.picture || null);
       })
       .catch(() => {
-        if (!cancelled) {
+        if (!canceled) {
           setOpponentDisplayName(null);
           setOpponentPicture(null);
         }
       });
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [opponentPubkey]);
 
   useEffect(() => {
     if (!myPubkey) return;
-    let cancelled = false;
+    let canceled = false;
     fetchProfile(myPubkey)
       .then((profile) => {
-        if (!cancelled) setMyPicture(profile?.picture || null);
+        if (!canceled) setMyPicture(profile?.picture || null);
       })
       .catch(() => {
-        if (!cancelled) setMyPicture(null);
+        if (!canceled) setMyPicture(null);
       });
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [myPubkey]);
 
   const gameLink = useMemo(() => {
     const url = new URL(window.location.href);
+    url.search = "";
     url.searchParams.set("gameId", gameId);
+    if (myPubkey) {
+      url.searchParams.set("p", myPubkey);
+    }
     return url.toString();
-  }, [gameId]);
+  }, [gameId, myPubkey]);
 
   const appLink = useMemo(() => {
     const url = new URL(window.location.href);
@@ -364,12 +422,12 @@ export function GameView({
     }
   }, [gameState, isMyTurn, myPubkey]);
 
-  // Load game on mount
-  useMemo(() => {
-    if (gameId && opponentPubkey && !gameState) {
-      loadGame(gameId, opponentPubkey);
+  // Load game on mount / when gameId or opponentPubkey changes
+  useEffect(() => {
+    if (gameId && opponentPubkey) {
+      loadGame(gameId, opponentPubkey).catch(() => {});
     }
-  }, [gameId, opponentPubkey, gameState, loadGame]);
+  }, [gameId, opponentPubkey, loadGame]);
 
   // Available tiles in rack (excluding placed ones)
   const availableRack = useMemo(() => {
@@ -653,7 +711,7 @@ export function GameView({
   const handleConfirmPlay = useCallback(
     async (options: {
       zapAmount: number;
-      shareMode: "none" | "public" | "public-reply" | "private" | "private-dm";
+      shareMode: ShareMode;
       replyTo?: string;
     }) => {
       const word = pendingMoveSummary?.word || "Your move";
@@ -691,6 +749,7 @@ export function GameView({
         let shareText = "";
         if (pendingMoveSummary?.isFirstMove) {
           const isPublicShare =
+            options.shareMode === "public-thread" ||
             options.shareMode === "public" ||
             options.shareMode === "public-reply";
           const publicTarget = opponentPubkey
@@ -745,15 +804,28 @@ export function GameView({
 
         const isPrivateMode =
           options.shareMode === "private" || options.shareMode === "private-dm";
-        const toastLabel = isPrivateMode
-          ? "Shared privately!"
-          : "Shared publicly!";
+        const hadExistingThread = Boolean(gameThread);
         sharePromise = publishShareMessage({
           text: shareText,
           shareMode: options.shareMode,
           recipientPubkey: opponentPubkey || "",
           replyTo: options.replyTo,
-        }).then(() => {
+          gameContext: gameThreadContext,
+          gameThread,
+        }).then((result) => {
+          if (result.thread) {
+            setGameThread(result.thread);
+          } else if (gameId) {
+            const cached = getCachedGameThread(gameId);
+            if (cached) setGameThread(cached);
+          }
+          const toastLabel = isPrivateMode
+            ? "Shared privately!"
+            : options.shareMode === "public-thread"
+              ? hadExistingThread || (result.thread && result.thread.postCount > 1)
+                ? "Replied in game thread!"
+                : "Started game thread!"
+              : "Shared publicly!";
           onToast?.(toastLabel, "success");
         });
       }
@@ -783,6 +855,8 @@ export function GameView({
     [
       gameId,
       gameLink,
+      gameThread,
+      gameThreadContext,
       onToast,
       opponentLabel,
       opponentNpub,
@@ -891,11 +965,14 @@ export function GameView({
         `Exchanged ${tilesToExchange.length} tile${tilesToExchange.length === 1 ? "" : "s"}`,
         "success",
       );
+      const isPlayerOne = gameState?.meta.playerOne === myPubkey;
+      const p1Score = gameState?.scoring.p1Score || 0;
+      const p2Score = gameState?.scoring.p2Score || 0;
       setPendingMoveSummary({
         word: "Turn completed",
         points: 0,
-        myScore: gameState?.scoring.p1Score || 0,
-        opponentScore: gameState?.scoring.p2Score || 0,
+        myScore: isPlayerOne ? p1Score : p2Score,
+        opponentScore: isPlayerOne ? p2Score : p1Score,
         isFirstMove: (gameState?.turn.index ?? 0) === 0,
         kind: "skip",
         skipReason: "swap",
@@ -997,18 +1074,35 @@ export function GameView({
       ? sharePreview.replace(GAMESTR_LINK_PLACEHOLDER, gamestrUrl)
       : sharePreview.replace(GAMESTR_LINK_PLACEHOLDER, appLink);
     try {
-      const event = createEvent(1, content, [
-        ["t", "wordswithzaps"],
-        ["client", "Words With Zaps"],
-        ...(opponentPubkey ? [["p", opponentPubkey]] : []),
-      ]);
-      await publishEvent(event);
-      onToast?.("Shared to Nostr!", "success");
+      const hadExistingThread = Boolean(gameThread);
+      const result = await publishShareMessage({
+        text: content,
+        shareMode: "public-thread",
+        recipientPubkey: opponentPubkey || "",
+        gameContext: gameThreadContext,
+        gameThread,
+      });
+      if (result.thread) {
+        setGameThread(result.thread);
+      }
+      onToast?.(
+        hadExistingThread || (result.thread && result.thread.postCount > 1)
+          ? "Result replied in game thread!"
+          : "Shared to Nostr!",
+        "success",
+      );
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : String(err);
       onToast?.(`Sharing failed: ${errorMsg}`, "error");
     }
-  }, [sharePreview, appLink, onToast, opponentPubkey]);
+  }, [
+    sharePreview,
+    appLink,
+    onToast,
+    opponentPubkey,
+    gameThread,
+    gameThreadContext,
+  ]);
 
   const handleToggleLeaderboard = useCallback((enabled: boolean) => {
     setLeaderboardEnabled(enabled);
@@ -1164,11 +1258,14 @@ export function GameView({
         await pass();
         onToast?.("Turn passed", "info");
         setPendingPlacements([]);
+        const isPlayerOne = gameState?.meta.playerOne === myPubkey;
+        const p1Score = gameState?.scoring.p1Score || 0;
+        const p2Score = gameState?.scoring.p2Score || 0;
         setPendingMoveSummary({
           word: "Turn completed",
           points: 0,
-          myScore: gameState?.scoring.p1Score || 0,
-          opponentScore: gameState?.scoring.p2Score || 0,
+          myScore: isPlayerOne ? p1Score : p2Score,
+          opponentScore: isPlayerOne ? p2Score : p1Score,
           isFirstMove: (gameState?.turn.index ?? 0) === 0,
           kind: "skip",
           skipReason: "pass",
@@ -1340,9 +1437,25 @@ export function GameView({
   if (!gameState) {
     return (
       <div className="game-view loading">
-        <ZTileLoader />
-        <p>Loading game...</p>
+        {!error && <ZTileLoader />}
+        <p>{error ? "Couldn't load game" : "Loading game..."}</p>
         {error && <p className="error">{error}</p>}
+        {error && (
+          <div style={{ display: "flex", gap: "0.75rem", marginTop: "0.75rem" }}>
+            <button
+              className="secondary-btn"
+              onClick={() => loadGame(gameId, opponentPubkey).catch(() => {})}
+              disabled={isLoading}
+            >
+              {isLoading ? "Retrying..." : "Retry"}
+            </button>
+            {onBackToLobby && (
+              <button className="secondary-btn" onClick={onBackToLobby}>
+                Back to Lobby
+              </button>
+            )}
+          </div>
+        )}
       </div>
     );
   }
@@ -1512,6 +1625,8 @@ export function GameView({
           zapsDisabled={zapsDisabled}
           sharePreviewTextPublic={sharePreviewText.public}
           sharePreviewTextPrivate={sharePreviewText.private}
+          gameThread={gameThread}
+          loadingThread={loadingGameThread}
           onConfirm={handleConfirmPlay}
           onClose={() => {
             setShowZapModal(false);

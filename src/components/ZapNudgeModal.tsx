@@ -4,13 +4,14 @@ import {
   setShareToNostrDefault,
   getShareMethodDefault,
   setShareMethodDefault,
-  type ShareMethod,
   getSaveShareSettingDefault,
   setSaveShareSettingDefault,
   getZapNudgeDefaultAmount,
   setZapNudgeDefaultAmount,
 } from "../settings/appSettings";
 import { nip19 } from "nostr-tools";
+import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
+import type { GameThreadState, ShareMode } from "../nostr/share";
 import "./ZapNudgeModal.css";
 
 const HEX_64_RE = /^[0-9a-f]{64}$/i;
@@ -35,7 +36,6 @@ function validateNoteId(input: string): string | null {
   }
 }
 
-type ShareMode = "none" | ShareMethod;
 type ShareOption = { value: ShareMode; label: string };
 
 interface ZapNudgeModalProps {
@@ -49,6 +49,8 @@ interface ZapNudgeModalProps {
   zapsDisabled: boolean;
   sharePreviewTextPublic: string;
   sharePreviewTextPrivate: string;
+  gameThread?: GameThreadState | null;
+  loadingThread?: boolean;
   onConfirm: (options: {
     zapAmount: number;
     shareMode: ShareMode;
@@ -60,10 +62,11 @@ interface ZapNudgeModalProps {
 
 const PRESET_AMOUNTS = [21, 50, 100, 500];
 const SHARE_OPTIONS: ShareOption[] = [
+  { value: "public-thread", label: "Game thread (reply)" },
+  { value: "public", label: "New public post" },
+  { value: "public-reply", label: "Reply to specific note" },
   { value: "none", label: "Don't share" },
-  { value: "public", label: "Public Nostr post" },
-  { value: "public-reply", label: "Public Nostr reply" },
-  { value: "private", label: "Direct message" },
+  { value: "private", label: "Direct message (less reliable)" },
   // { value: "private-dm", label: "Giftwrap DM (More secure, less compatible)" }, // TODO: re-enable once NIP-17 client compatibility is resolved
 ];
 
@@ -78,10 +81,13 @@ export function ZapNudgeModal({
   zapsDisabled,
   sharePreviewTextPublic,
   sharePreviewTextPrivate,
+  gameThread,
+  loadingThread,
   onConfirm,
   onClose,
   onOpenWalletSettings,
 }: ZapNudgeModalProps) {
+  useBodyScrollLock(open);
   const [selectedAmount, setSelectedAmount] = useState<number | "custom" | 0>(
     getZapNudgeDefaultAmount(),
   );
@@ -92,8 +98,7 @@ export function ZapNudgeModal({
   const [shareMode, setShareMode] = useState<ShareMode>(() => {
     if (!getShareToNostrDefault()) return "none";
     const saved = getShareMethodDefault();
-    // Temporarily fall back private-dm to private until NIP-17 compatibility is resolved
-    return saved === "private-dm" ? "private" : saved;
+    return saved === "private-dm" ? "public-thread" : saved;
   });
   const [replyTo, setReplyTo] = useState("");
   const [shareMenuOpen, setShareMenuOpen] = useState(false);
@@ -120,7 +125,10 @@ export function ZapNudgeModal({
       if (!getShareToNostrDefault()) {
         setShareMode("none");
       } else {
-        setShareMode(getShareMethodDefault());
+        const savedMethod = getShareMethodDefault();
+        setShareMode(
+          savedMethod === "private-dm" ? "public-thread" : savedMethod,
+        );
       }
     }
   }, [open]);
@@ -153,7 +161,10 @@ export function ZapNudgeModal({
     shareMode === "private" || shareMode === "private-dm"
       ? sharePreviewTextPrivate
       : sharePreviewTextPublic;
-  const isPublicMode = shareMode === "public" || shareMode === "public-reply";
+  const isPublicMode =
+    shareMode === "public-thread" ||
+    shareMode === "public" ||
+    shareMode === "public-reply";
   const replyToError = useMemo(
     () => (shareMode === "public-reply" ? validateNoteId(replyTo) : null),
     [shareMode, replyTo],
@@ -363,8 +374,23 @@ export function ZapNudgeModal({
         {shareMode !== "none" && (
           <div className="zap-preview">
             <div className="zap-preview-title">
-              {isPublicMode ? "Public note preview" : "DM preview"}
+              {shareMode === "public-thread"
+                ? gameThread
+                  ? "Game thread reply preview"
+                  : "Game thread post preview"
+                : isPublicMode
+                  ? "Public note preview"
+                  : "DM preview"}
             </div>
+            {shareMode === "public-thread" && (
+              <div className="zap-thread-status">
+                {gameThread
+                  ? `Replying in this game's thread (${gameThread.postCount} ${gameThread.postCount === 1 ? "post" : "posts"} so far)`
+                  : loadingThread
+                    ? "Checking for existing game thread..."
+                    : "Starts a new game thread — future turns will reply here"}
+              </div>
+            )}
             <pre className="zap-preview-content">{sharePreviewText}</pre>
             {shareMode === "public-reply" && (
               <div className="zap-reply-to">

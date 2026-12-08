@@ -6,7 +6,7 @@
  */
 
 const STORAGE_KEY = "wwz_notifications_v1";
-const MAX_NOTIFICATIONS = 200;
+const MAX_PER_TYPE = 150;
 
 export interface Notification {
   id: string;
@@ -36,6 +36,20 @@ function notifyListeners() {
   });
 }
 
+function capNotifications(notifications: Notification[]): Notification[] {
+  const sorted = [...notifications].sort((a, b) => b.createdAt - a.createdAt);
+  const zaps: Notification[] = [];
+  const dms: Notification[] = [];
+  for (const n of sorted) {
+    if (n.type === "zap") {
+      if (zaps.length < MAX_PER_TYPE) zaps.push(n);
+    } else if (dms.length < MAX_PER_TYPE) {
+      dms.push(n);
+    }
+  }
+  return [...zaps, ...dms].sort((a, b) => b.createdAt - a.createdAt);
+}
+
 // --- Storage ---
 
 function load(): Notification[] {
@@ -43,7 +57,7 @@ function load(): Notification[] {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (stored) {
       const notifications = JSON.parse(stored) as Notification[];
-      return notifications.sort((a, b) => b.createdAt - a.createdAt);
+      return capNotifications(notifications);
     }
   } catch {
     /* ignore */
@@ -74,15 +88,25 @@ export function getUnreadCount(): number {
   return _notifications.filter((n) => !n.read).length;
 }
 
-export function addNotification(notification: Notification): void {
-  // Deduplicate by id
-  if (_notifications.some((n) => n.id === notification.id)) return;
+export function addNotifications(incoming: Notification[]): void {
+  if (incoming.length === 0) return;
 
-  _notifications = [notification, ..._notifications]
-    .sort((a, b) => b.createdAt - a.createdAt)
-    .slice(0, MAX_NOTIFICATIONS);
+  const existingIds = new Set(_notifications.map((n) => n.id));
+  const toAdd: Notification[] = [];
+  for (const n of incoming) {
+    if (!n.id || existingIds.has(n.id)) continue;
+    existingIds.add(n.id);
+    toAdd.push(n);
+  }
+  if (toAdd.length === 0) return;
+
+  _notifications = capNotifications([...toAdd, ..._notifications]);
   save(_notifications);
   notifyListeners();
+}
+
+export function addNotification(notification: Notification): void {
+  addNotifications([notification]);
 }
 
 export function markRead(id: string): void {

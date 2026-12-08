@@ -485,13 +485,55 @@
 
 /* Security note */
 .login-security-note {
+    font-size: 12px;
     color: #f97316;
     background: rgba(249, 115, 22, 0.08);
+    border: 1px solid rgba(249, 115, 22, 0.25);
     border-radius: 8px;
     padding: 10px 14px;
-    margin: 0 0 16px;
+    margin: 0 0 14px;
     text-align: left;
     line-height: 1.5;
+}
+
+.login-security-note code {
+    font-family: monospace;
+    background: rgba(249, 115, 22, 0.14);
+    padding: 1px 4px;
+    border-radius: 4px;
+}
+
+.login-encrypted-note {
+    font-size: 12px;
+    color: #68d391;
+    background: rgba(104, 211, 145, 0.08);
+    border: 1px solid rgba(104, 211, 145, 0.25);
+    border-radius: 8px;
+    padding: 8px 12px;
+    margin: -6px 0 12px;
+    text-align: left;
+    line-height: 1.4;
+}
+
+.login-input-compact {
+    margin-bottom: 10px;
+}
+
+.login-raw-nsec-fallback {
+    text-align: center;
+    margin-top: 4px;
+}
+
+.login-raw-nsec-panel {
+    margin-top: 10px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    text-align: left;
+}
+
+.login-hint code {
+    font-family: monospace;
+    color: #888;
 }
 
 /* Hint */
@@ -668,6 +710,127 @@
     color: #68d391 !important;
     font-size: 14px;
     margin-bottom: 24px !important;
+}
+
+/* NIP-65 Starter Relay Publish Step */
+.login-profile-preview {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    margin-bottom: 14px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+}
+
+.login-profile-preview-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+}
+
+.login-profile-preview-info {
+    min-width: 0;
+    flex: 1;
+}
+
+.login-profile-preview-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: #fff;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.login-profile-preview-sub {
+    font-size: 11px;
+    color: #7a7a7a;
+}
+
+.login-relay-desc {
+    font-size: 12px;
+    color: #9a9a9a;
+    line-height: 1.45;
+    margin: 0 0 12px;
+}
+
+.login-relay-list {
+    max-height: 196px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+    margin-bottom: 8px;
+}
+
+.login-relay-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+}
+
+.login-relay-item:hover:not(.disabled) {
+    background: rgba(255, 255, 255, 0.07);
+}
+
+.login-relay-item.selected {
+    background: rgba(255, 204, 0, 0.08);
+    border-color: rgba(255, 204, 0, 0.28);
+}
+
+.login-relay-item.disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.login-relay-item input[type="checkbox"] {
+    width: 15px;
+    height: 15px;
+    accent-color: #ffcc00;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.login-relay-item.disabled input[type="checkbox"] {
+    cursor: not-allowed;
+}
+
+.login-relay-url {
+    font-family: monospace;
+    font-size: 12px;
+    color: #e5e5e5;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.login-relay-need {
+    font-size: 12px;
+    color: #8a8a8a;
+    margin: 0 0 14px;
+}
+
+.login-relay-need.warn {
+    color: #f97316;
+}
+
+.login-relay-skip-row {
+    text-align: center;
+    margin-top: 8px;
 }
 
 /* Mobile Responsive */

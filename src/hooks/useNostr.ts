@@ -1,5 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import type { NDKUser } from "@nostr-dev-kit/ndk";
+import {
+  NDKNip07Signer,
+  NDKRelayAuthPolicies,
+  type NDKUser,
+} from "@nostr-dev-kit/ndk";
 import {
   initializeNDK,
   getNDK,
@@ -12,9 +16,10 @@ import {
   getCurrentUser,
   setCurrentUser,
   isConnected,
-  getConnectedRelayCount,
+  getConnectedRelayBreakdown,
   getRelayUrls,
   getConnectedRelayUrls,
+  loadUserRelays,
   disconnect,
   type Nip46Stage,
 } from "../nostr/client";
@@ -42,14 +47,22 @@ export interface UseNostrReturn {
   isConnecting: boolean;
   error: string | null;
   authMethod: AuthMethod;
+  /** Connected relays that are the user's own (defaults, NIP-65, DM inbox). */
   relayCount: number;
+  /** Connected temporary relays (opponents' inboxes, indexers, DM partners). */
+  temporaryRelayCount: number;
   relayUrls: string[];
   connectedRelayUrls: string[];
   nip46Progress: Nip46Progress | null;
   connect: () => Promise<void>;
   connectWithPrivateKey: (privateKeyHex: string) => Promise<void>;
   connectWithBunker: (bunkerUri: string) => Promise<void>;
-  generateKeypair: () => { nsec: string; npub: string; secretKeyHex: string };
+  generateKeypair: () => {
+    nsec: string;
+    npub: string;
+    pubkey: string;
+    secretKeyHex: string;
+  };
   startNostrConnect: () => Promise<NostrConnectSession>;
   waitForNostrConnect: (session: NostrConnectSession) => Promise<void>;
   cancelNostrConnect: () => void;
@@ -128,16 +141,17 @@ export function useNostr(): UseNostrReturn {
   const [error, setError] = useState<string | null>(null);
   const [authMethod, setAuthMethod] = useState<AuthMethod>(null);
   const [relayCount, setRelayCount] = useState(0);
+  const [temporaryRelayCount, setTemporaryRelayCount] = useState(0);
   const [relayUrls, setRelayUrls] = useState<string[]>([]);
   const [connectedRelayUrls, setConnectedRelayUrls] = useState<string[]>([]);
   const [nip46Progress, setNip46Progress] = useState<Nip46Progress | null>(
     null,
   );
-  const nostrConnectCancelledRef = useRef(false);
+  const nostrConnectCanceledRef = useRef(false);
 
   // Check for existing connection on mount
   useEffect(() => {
-    let cancelled = false;
+    let canceled = false;
 
     const restoreSession = async () => {
       const existingUser = getCurrentUser();
@@ -162,14 +176,20 @@ export function useNostr(): UseNostrReturn {
         // Initialize NDK (non-blocking)
         await initializeNDK();
 
-        // Create user from stored pubkey immediately
+        // Attach NIP-07 signer & NIP-42 auth policy right away so signing/auth works immediately
         const ndk = getNDK();
-        const quickUser = ndk.getUser({ pubkey: storedPubkey });
+        ndk.signer = new NDKNip07Signer();
+        ndk.relayAuthDefaultPolicy = NDKRelayAuthPolicies.signIn({ ndk });
 
-        // Set currentUser in client module so isConnected() returns true
+        const quickUser = ndk.getUser({ pubkey: storedPubkey });
         setCurrentUser(quickUser);
 
-        if (!cancelled) {
+        // Start loading user's NIP-65 read + write relays immediately
+        loadUserRelays(storedPubkey).catch((err) =>
+          console.warn("[useNostr] Failed to load user relays:", err),
+        );
+
+        if (!canceled) {
           setUser(quickUser);
           setAuthMethod("nip07");
           setConnecting(false);
@@ -178,7 +198,7 @@ export function useNostr(): UseNostrReturn {
         // Verify with extension in background (don't block UI)
         connectWithNip07()
           .then((verifiedUser) => {
-            if (!cancelled && verifiedUser.pubkey !== storedPubkey) {
+            if (!canceled && verifiedUser.pubkey !== storedPubkey) {
               // Pubkey changed (different extension account), update
               setUser(verifiedUser);
               window.localStorage.setItem(LAST_PUBKEY_KEY, verifiedUser.pubkey);
@@ -226,12 +246,12 @@ export function useNostr(): UseNostrReturn {
             break;
         }
 
-        if (!cancelled && connectedUser) {
+        if (!canceled && connectedUser) {
           setUser(connectedUser);
           setAuthMethod(storedAuthMethod || "nip07");
         }
       } catch {
-        if (!cancelled) {
+        if (!canceled) {
           setError(null);
         }
         // Clear all auth data on failure
@@ -242,7 +262,7 @@ export function useNostr(): UseNostrReturn {
         window.localStorage.removeItem(NIP46_BUNKER_KEY);
         window.localStorage.removeItem(NIP46_LOCAL_KEY);
       } finally {
-        if (!cancelled) {
+        if (!canceled) {
           setConnecting(false);
         }
       }
@@ -250,7 +270,7 @@ export function useNostr(): UseNostrReturn {
 
     restoreSession();
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, []);
 
@@ -360,7 +380,7 @@ export function useNostr(): UseNostrReturn {
     useCallback(async (): Promise<NostrConnectSession> => {
       // Ensure NDK is initialized
       await initializeNDK();
-      nostrConnectCancelledRef.current = false;
+      nostrConnectCanceledRef.current = false;
       const { uri, localKeyHex, secret } = clientGenerateNostrConnectURI();
       return { uri, localKeyHex, secret };
     }, []);
@@ -369,7 +389,7 @@ export function useNostr(): UseNostrReturn {
     async (session: NostrConnectSession) => {
       setConnecting(true);
       setError(null);
-      nostrConnectCancelledRef.current = false;
+      nostrConnectCanceledRef.current = false;
 
       try {
         const {
@@ -382,7 +402,7 @@ export function useNostr(): UseNostrReturn {
           120000,
         );
 
-        if (nostrConnectCancelledRef.current) {
+        if (nostrConnectCanceledRef.current) {
           return;
         }
 
@@ -405,7 +425,7 @@ export function useNostr(): UseNostrReturn {
           window.localStorage.setItem(LAST_PUBKEY_KEY, connectedUser.pubkey);
         }
       } catch (err) {
-        if (nostrConnectCancelledRef.current) {
+        if (nostrConnectCanceledRef.current) {
           return;
         }
         console.warn("[useNostr] Nostr Connect failed:", err);
@@ -419,7 +439,7 @@ export function useNostr(): UseNostrReturn {
   );
 
   const cancelNostrConnect = useCallback(() => {
-    nostrConnectCancelledRef.current = true;
+    nostrConnectCanceledRef.current = true;
     setConnecting(false);
     setError(null);
   }, []);
@@ -430,6 +450,7 @@ export function useNostr(): UseNostrReturn {
     setError(null);
     setAuthMethod(null);
     setRelayCount(0);
+    setTemporaryRelayCount(0);
     setRelayUrls([]);
     setConnectedRelayUrls([]);
     if (typeof window !== "undefined") {
@@ -445,13 +466,16 @@ export function useNostr(): UseNostrReturn {
   useEffect(() => {
     if (!user) {
       setRelayCount(0);
+      setTemporaryRelayCount(0);
       return;
     }
     if (!authMethod) {
       setAuthMethod("nip07");
     }
     const updateCount = () => {
-      setRelayCount(getConnectedRelayCount());
+      const { core, temporary } = getConnectedRelayBreakdown();
+      setRelayCount(core);
+      setTemporaryRelayCount(temporary);
       setRelayUrls(getRelayUrls());
       setConnectedRelayUrls(getConnectedRelayUrls());
     };
@@ -467,6 +491,7 @@ export function useNostr(): UseNostrReturn {
     error,
     authMethod,
     relayCount,
+    temporaryRelayCount,
     relayUrls,
     connectedRelayUrls,
     nip46Progress,

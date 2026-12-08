@@ -7,7 +7,7 @@ const DEFAULT_DISABLE_GAMEPLAY_ZAPS = false;
 const SHARE_TO_NOSTR_DEFAULT_KEY = "wordswithzaps_share_to_nostr_default";
 const DEFAULT_SHARE_TO_NOSTR = true;
 const SHARE_METHOD_DEFAULT_KEY = "wordswithzaps_share_method_default";
-const DEFAULT_SHARE_METHOD: ShareMethod = "public";
+const DEFAULT_SHARE_METHOD: ShareMethod = "public-thread";
 const SAVE_SHARE_SETTING_KEY = "wordswithzaps_save_share_setting";
 const DEFAULT_SAVE_SHARE_SETTING = true;
 const ZAP_NUDGE_DEFAULT_AMOUNT_KEY = "wordswithzaps_zap_nudge_default_amount";
@@ -16,7 +16,12 @@ const PUBLISH_LEADERBOARD_KEY = "wordswithzaps_publish_leaderboard";
 const DEFAULT_PUBLISH_LEADERBOARD = true;
 
 type SettingsListener = () => void;
-export type ShareMethod = "public" | "public-reply" | "private" | "private-dm";
+export type ShareMethod =
+  | "public-thread"
+  | "public"
+  | "public-reply"
+  | "private"
+  | "private-dm";
 const listeners: Set<SettingsListener> = new Set();
 
 function migrateGameplayZapsSetting(): void {
@@ -98,10 +103,10 @@ export function getShareMethodDefault(): ShareMethod {
   try {
     const stored = localStorage.getItem(SHARE_METHOD_DEFAULT_KEY);
     if (
+      stored === "public-thread" ||
       stored === "public" ||
       stored === "public-reply" ||
-      stored === "private" ||
-      stored === "private-dm"
+      stored === "private"
     )
       return stored;
     return DEFAULT_SHARE_METHOD;

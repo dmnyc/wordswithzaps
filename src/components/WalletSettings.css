@@ -10,6 +10,7 @@
     justify-content: center;
     z-index: 1500;
     padding: 20px;
+    overscroll-behavior: contain;
 }
 
 .wallet-settings-modal {
@@ -20,6 +21,7 @@
     width: 100%;
     max-height: 90vh;
     overflow-y: auto;
+    overscroll-behavior: contain;
     position: relative;
 }
 
@@ -156,7 +158,8 @@
     flex-shrink: 0;
 }
 
-.wallet-item-actions .btn-icon {
+.wallet-item-actions .btn-icon,
+.ln-address-value .btn-icon {
     display: none;
 }
 
@@ -1060,6 +1063,7 @@
     .ln-address-value .btn-icon {
         display: inline;
         font-size: 14px;
+        line-height: 1;
     }
 
     .wallet-btn-small,
@@ -1378,4 +1382,306 @@
             0 0 16px rgba(255, 204, 0, 0.6),
             0 0 32px rgba(255, 204, 0, 0.2);
     }
+}
+
+/* USDB Stable Balance styles */
+.usdb-balance-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(104, 211, 145, 0.14);
+    border: 1px solid rgba(104, 211, 145, 0.3);
+    color: #68d391;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.usdb-symbol {
+    opacity: 0.85;
+}
+
+.usdb-unit {
+    font-size: 11px;
+    font-weight: 600;
+    opacity: 0.85;
+    margin-left: 2px;
+}
+
+.usdb-auto-badge {
+    margin-left: 4px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(104, 211, 145, 0.22);
+    color: #9ae6b4;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+}
+
+.stable-balance-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 14px 16px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+}
+
+.stable-balance-info {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.stable-balance-title {
+    color: #fff;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.stable-balance-desc {
+    color: #8a8a8a;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.stable-toggle-switch {
+    position: relative;
+    flex-shrink: 0;
+    width: 44px;
+    height: 24px;
+    border-radius: 999px;
+    border: none;
+    background: rgba(255, 255, 255, 0.16);
+    cursor: pointer;
+    padding: 2px;
+    transition: background 0.18s ease;
+}
+
+.stable-toggle-switch.active {
+    background: #38a169;
+}
+
+.stable-toggle-switch:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.stable-toggle-knob {
+    display: block;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #fff;
+    transition: transform 0.18s ease;
+}
+
+.stable-toggle-switch.active .stable-toggle-knob {
+    transform: translateX(20px);
+}
+
+.asset-tab-row {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 16px;
+}
+
+.asset-tab-btn {
+    flex: 1;
+    padding: 9px 12px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.05);
+    color: #9a9a9a;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.asset-tab-btn:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+}
+
+.asset-tab-btn.active {
+    background: rgba(255, 204, 0, 0.16);
+    border-color: #ffcc00;
+    color: #ffcc00;
+}
+
+.asset-tab-btn.usdb.active {
+    background: rgba(104, 211, 145, 0.16);
+    border-color: #68d391;
+    color: #68d391;
+}
+
+.usdb-receive-note {
+    margin: 0 0 12px;
+    color: #68d391;
+}
+
+.transaction-conversion-badge {
+    color: #68d391;
+    font-weight: 500;
+}
+
+/* NWC (Nostr Wallet Connect) styles */
+.wallet-item-icon.nwc,
+.wallet-option-icon.nwc {
+    background: rgba(255, 149, 0, 0.2);
+    color: #ff9500;
+}
+
+.wallet-item-icon.nwc svg {
+    width: 18px;
+    height: 18px;
+}
+
+.wallet-option-icon.nwc svg {
+    width: 22px;
+    height: 22px;
+}
+
+.nwc-heading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.nwc-heading-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: rgba(255, 149, 0, 0.2);
+    color: #ff9500;
+    flex-shrink: 0;
+}
+
+.nwc-heading-icon svg {
+    width: 18px;
+    height: 18px;
+}
+
+.nwc-backup-header-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.nwc-recheck-link {
+    background: none;
+    border: none;
+    color: #ffcc00;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    padding: 0;
+}
+
+.nwc-recheck-link:hover:not(:disabled) {
+    text-decoration: underline;
+}
+
+.nwc-recheck-link:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.nwc-backup-option {
+    align-items: center;
+    justify-content: space-between;
+}
+
+.nwc-backup-option-main {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1;
+}
+
+.nwc-backup-option-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: #fff;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.nwc-backup-option-meta {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.65);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.nwc-source-badge {
+    margin-left: 8px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(137, 127, 255, 0.24);
+    color: #d6d1ff;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.nwc-no-backups-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.nwc-uri-input {
+    font-family: monospace;
+    font-size: 12px;
+    margin-bottom: 6px;
+    word-break: break-all;
+}
+
+.nwc-uri-invalid {
+    color: #ff8f8f;
+    font-size: 12px;
+    margin: 4px 0 0;
+}
+
+.nwc-backup-status-note {
+    color: #68d391;
+    font-size: 12px;
+    margin: -4px 0 10px;
+}
+
+.nwc-uri-display {
+    background: rgba(0, 0, 0, 0.45);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px;
+    padding: 12px;
+    color: #e6e6e6;
+    font-family: monospace;
+    font-size: 12px;
+    line-height: 1.5;
+    word-break: break-all;
+    max-height: 160px;
+    overflow-y: auto;
+    margin-bottom: 14px;
+    user-select: all;
 }

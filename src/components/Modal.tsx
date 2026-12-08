@@ -1,5 +1,6 @@
 import { useEffect, useId } from "react";
 import type { ReactNode } from "react";
+import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
 import "./Modal.css";
 
 interface ModalProps {
@@ -24,6 +25,7 @@ export function Modal({
   footer,
 }: ModalProps) {
   const titleId = useId();
+  useBodyScrollLock(open);
 
   useEffect(() => {
     if (!open) return;
@@ -33,11 +35,8 @@ export function Modal({
       }
     };
     document.addEventListener("keydown", handleKeyDown);
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
-      document.body.style.overflow = previousOverflow;
     };
   }, [open, onClose]);
 

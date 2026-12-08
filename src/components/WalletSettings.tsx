@@ -1,5 +1,7 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useWallet } from "../hooks/useWallet";
+import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
+import UserAvatar from "./UserAvatar";
 import { WalletKind, type Transaction } from "../types/wallet";
 import {
   backupSparkToNostr,
@@ -9,20 +11,44 @@ import {
   type SparkBackupEntry,
 } from "../wallet/spark/backup";
 import {
+  backupNwcToNostr,
+  listNwcBackups,
+  checkOwnNwcBackupStatus,
+  deleteNwcBackupFromNostr,
+  loadNwcUri,
+  isValidNwcUri,
+  getActiveNwcUri,
+  type NwcBackupItem,
+} from "../wallet/nwc";
+import {
   getSparkLightningAddress,
   checkLightningAddressAvailable,
   registerLightningAddress,
   deleteLightningAddress,
   refreshSparkLightningAddress,
+  formatTokenAmount,
+  parseTokenAmount,
+  parseSparkPaymentInput,
+  USDB_DECIMALS,
+  type ParsedSparkInputSummary,
 } from "../wallet/spark";
 import { loadMnemonic } from "../wallet/spark/storage";
 import { getTransactionHistory } from "../wallet/walletManager";
 import { getCurrentUser } from "../nostr/client";
 import { fetchProfile, updateProfileLightningAddress } from "../nostr/profiles";
-import { SparkLogo, BitcoinConnectLogo } from "./icons/WalletIcons";
+import {
+  SparkLogo,
+  NwcLogo,
+  BitcoinConnectLogo,
+} from "./icons/WalletIcons";
 import { QRCodeSVG } from "qrcode.react";
 import { TbRefresh } from "react-icons/tb";
-import { sendPayment, createInvoice } from "../wallet/walletManager";
+import {
+  sendPayment,
+  createInvoice,
+  createUsdbInvoice,
+  getSparkReceiveAddress,
+} from "../wallet/walletManager";
 import "./WalletSettings.css";
 
 interface WalletSettingsProps {
@@ -34,6 +60,7 @@ type ViewState =
   | "main"
   | "spark-options"
   | "spark-restore-phrase"
+  | "nwc-options"
   | "backup"
   | "transactions"
   | "lightning-address"
@@ -72,16 +99,32 @@ function WalletOptionCard({
   );
 }
 
-
 type FundsSubView = "main" | "receive" | "send";
+type ReceiveAssetTab = "btc" | "usdb";
+type SendAssetChoice = "btc" | "usdb";
 
 const RECEIVE_PRESET_AMOUNTS = [1000, 5000, 10000, 21000];
+const RECEIVE_USDB_PRESETS = ["1", "5", "10", "25"];
+
+function hasPositiveRawAmount(raw?: string | null): boolean {
+  if (!raw || !/^-?\d+$/.test(raw)) return false;
+  try {
+    return BigInt(raw) > 0n;
+  } catch {
+    return false;
+  }
+}
 
 interface FundsViewProps {
   balance?: number;
+  usdbBalanceFormatted?: string | null;
+  usdbBalanceRaw?: string | null;
+  stableBalanceActive?: boolean;
+  isSparkWallet?: boolean;
   lightningAddress?: string | null;
   initialSubView?: FundsSubView;
   hideSend?: boolean;
+  hideReceive?: boolean;
   title?: string;
   onBack: () => void;
   onBalanceChange?: () => void;
@@ -90,9 +133,14 @@ interface FundsViewProps {
 
 function FundsView({
   balance,
+  usdbBalanceFormatted,
+  usdbBalanceRaw,
+  stableBalanceActive = false,
+  isSparkWallet = false,
   lightningAddress,
   initialSubView = "main",
   hideSend = false,
+  hideReceive = false,
   title = "Manage Funds",
   onBack,
   onBalanceChange,
@@ -103,24 +151,115 @@ function FundsView({
   const [error, setError] = useState<string | null>(null);
 
   // Receive state
+  const [receiveAsset, setReceiveAsset] = useState<ReceiveAssetTab>("btc");
   const [receiveAmount, setReceiveAmount] = useState("");
   const [selectedPreset, setSelectedPreset] = useState<
     number | "custom" | null
   >(null);
+  const [receiveUsdbAmount, setReceiveUsdbAmount] = useState("");
+  const [selectedUsdbPreset, setSelectedUsdbPreset] = useState<string | null>(
+    null,
+  );
   const [receiveDescription, setReceiveDescription] = useState("");
   const [invoice, setInvoice] = useState<string | null>(null);
+  const [invoiceLabel, setInvoiceLabel] = useState<string>("");
+  const [sparkAddress, setSparkAddress] = useState<string | null>(null);
+  const [sparkAddressLoading, setSparkAddressLoading] = useState(false);
+  const [sparkAddressError, setSparkAddressError] = useState<string | null>(
+    null,
+  );
+  const sparkAddressAttemptedRef = useRef(false);
+  const [sparkAddressCopied, setSparkAddressCopied] = useState(false);
   const [copied, setCopied] = useState(false);
   const [addressCopied, setAddressCopied] = useState(false);
 
   // Send state
   const [sendInput, setSendInput] = useState("");
   const [sendAmount, setSendAmount] = useState("");
+  const [sendAsset, setSendAsset] = useState<SendAssetChoice>("btc");
+  const [parsedSend, setParsedSend] = useState<ParsedSparkInputSummary | null>(
+    null,
+  );
 
-  // Detect if input looks like a lightning address (not an invoice)
+  const hasUsdb = hasPositiveRawAmount(usdbBalanceRaw);
+  const showUsdbRow = isSparkWallet && (stableBalanceActive || hasUsdb);
+
+  const loadSparkAddress = useCallback(() => {
+    setSparkAddressLoading(true);
+    setSparkAddressError(null);
+    getSparkReceiveAddress()
+      .then((addr) => {
+        setSparkAddress(addr);
+      })
+      .catch((err) => {
+        console.warn("[FundsView] Failed to load Spark address:", err);
+        setSparkAddressError("Spark address unavailable.");
+      })
+      .finally(() => setSparkAddressLoading(false));
+  }, []);
+
+  // Load Spark address once when switching to USDB receive tab (no retry loop on failure)
+  useEffect(() => {
+    if (
+      subView === "receive" &&
+      receiveAsset === "usdb" &&
+      isSparkWallet &&
+      !sparkAddress &&
+      !sparkAddressAttemptedRef.current
+    ) {
+      sparkAddressAttemptedRef.current = true;
+      loadSparkAddress();
+    }
+  }, [subView, receiveAsset, isSparkWallet, sparkAddress, loadSparkAddress]);
+
+  // Parse pasted destination via Breez SDK so Spark invoices (spark1... with embedded amount/token)
+  // are accurately distinguished from plain Spark addresses.
+  const trimmedSend = sendInput.trim();
+  useEffect(() => {
+    if (!isSparkWallet || !trimmedSend || subView !== "send") {
+      setParsedSend(null);
+      return;
+    }
+
+    let canceled = false;
+    const timer = setTimeout(() => {
+      parseSparkPaymentInput(trimmedSend)
+        .then((res) => {
+          if (!canceled) {
+            setParsedSend(res);
+          }
+        })
+        .catch(() => {
+          if (!canceled) {
+            setParsedSend(null);
+          }
+        });
+    }, 150);
+
+    return () => {
+      canceled = true;
+      clearTimeout(timer);
+    };
+  }, [isSparkWallet, trimmedSend, subView]);
+
+  // Detect destination type for Send form
   const isLightningAddress =
-    sendInput.trim() &&
-    !sendInput.trim().toLowerCase().startsWith("lnbc") &&
-    sendInput.includes("@");
+    parsedSend?.type === "lightningAddress" ||
+    parsedSend?.type === "lnurlPay" ||
+    (parsedSend === null &&
+      trimmedSend.length > 0 &&
+      !trimmedSend.toLowerCase().startsWith("lnbc") &&
+      trimmedSend.includes("@"));
+  const isSparkAddress =
+    isSparkWallet &&
+    trimmedSend.length > 0 &&
+    parsedSend?.type === "sparkAddress";
+  const isAmountlessSparkInvoice =
+    isSparkWallet &&
+    parsedSend?.type === "sparkInvoice" &&
+    !parsedSend.hasEmbeddedAmount;
+  const needsAmount =
+    isLightningAddress || isSparkAddress || isAmountlessSparkInvoice;
 
   const handleCreateInvoice = async () => {
     const amount = parseInt(receiveAmount, 10);
@@ -138,9 +277,42 @@ function FundsView({
         receiveDescription || undefined,
       );
       setInvoice(result.invoice);
+      setInvoiceLabel(`${amount.toLocaleString()} sats`);
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Failed to create invoice";
+      setError(message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCreateUsdbInvoice = async () => {
+    const cleaned = receiveUsdbAmount.trim();
+    let exactLabel: string;
+    try {
+      const units = parseTokenAmount(cleaned, USDB_DECIMALS);
+      exactLabel = `$${formatTokenAmount(units, USDB_DECIMALS, 2)} USDB`;
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Please enter a valid USDB amount",
+      );
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      const result = await createUsdbInvoice(
+        cleaned,
+        receiveDescription || undefined,
+      );
+      setInvoice(result.invoice);
+      setInvoiceLabel(exactLabel);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Failed to create USDB invoice";
       setError(message);
     } finally {
       setLoading(false);
@@ -159,18 +331,51 @@ function FundsView({
     }
   };
 
+  const handleCopySparkAddress = async () => {
+    if (!sparkAddress) return;
+    try {
+      await navigator.clipboard.writeText(sparkAddress);
+      setSparkAddressCopied(true);
+      setTimeout(() => setSparkAddressCopied(false), 2000);
+    } catch {
+      setError("Failed to copy to clipboard");
+    }
+  };
+
   const handleSendPayment = async () => {
-    if (!sendInput.trim()) {
-      setError("Please enter an invoice or lightning address");
+    if (!trimmedSend) {
+      setError("Please enter an invoice, Lightning address, or Spark address");
       return;
     }
 
-    // For lightning addresses, require an amount
+    const effectiveSendUsdb =
+      (isSparkAddress && sendAsset === "usdb") ||
+      (isAmountlessSparkInvoice && Boolean(parsedSend?.isUsdb));
+
     if (isLightningAddress) {
       const amount = parseInt(sendAmount, 10);
       if (isNaN(amount) || amount <= 0) {
         setError("Please enter an amount to send");
         return;
+      }
+    } else if (isSparkAddress || isAmountlessSparkInvoice) {
+      if (effectiveSendUsdb) {
+        try {
+          parseTokenAmount(sendAmount.trim(), USDB_DECIMALS);
+        } catch (err) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Please enter a valid USDB amount to send",
+          );
+          return;
+        }
+      } else {
+        const amount = parseInt(sendAmount, 10);
+        if (isNaN(amount) || amount <= 0) {
+          setError("Please enter an amount in sats to send");
+          return;
+        }
       }
     }
 
@@ -180,8 +385,12 @@ function FundsView({
     try {
       const metadata = isLightningAddress
         ? { amount: parseInt(sendAmount, 10) }
-        : undefined;
-      const result = await sendPayment(sendInput.trim(), metadata);
+        : isSparkAddress || isAmountlessSparkInvoice
+          ? effectiveSendUsdb
+            ? { usdbAmount: sendAmount.trim() }
+            : { amount: parseInt(sendAmount, 10) }
+          : undefined;
+      const result = await sendPayment(trimmedSend, metadata);
       if (result.success) {
         onToast?.("Payment sent!", "success");
         onBalanceChange?.();
@@ -201,11 +410,16 @@ function FundsView({
     setSubView("main");
     setError(null);
     setInvoice(null);
+    setInvoiceLabel("");
     setReceiveAmount("");
     setSelectedPreset(null);
+    setReceiveUsdbAmount("");
+    setSelectedUsdbPreset(null);
     setReceiveDescription("");
     setSendInput("");
     setSendAmount("");
+    setSendAsset("btc");
+    setParsedSend(null);
   };
 
   const handleCopyAddress = async () => {
@@ -229,6 +443,11 @@ function FundsView({
     setReceiveAmount("");
   };
 
+  const handleSelectUsdbPreset = (amount: string) => {
+    setSelectedUsdbPreset(amount);
+    setReceiveUsdbAmount(amount);
+  };
+
   return (
     <>
       {subView === "main" && (
@@ -247,16 +466,30 @@ function FundsView({
               {balance !== undefined ? balance.toLocaleString() : "—"}
               <span className="funds-balance-unit">sats</span>
             </span>
+            {showUsdbRow && (
+              <div className="usdb-balance-pill">
+                <span className="usdb-symbol">$</span>
+                <span className="usdb-amount">
+                  {usdbBalanceFormatted ?? "0.00"}
+                </span>
+                <span className="usdb-unit">USDB</span>
+                {stableBalanceActive && (
+                  <span className="usdb-auto-badge">Auto</span>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="funds-action-buttons">
-            <button
-              className="funds-action-btn receive"
-              onClick={() => setSubView("receive")}
-            >
-              <span className="funds-action-icon">↓</span>
-              Receive
-            </button>
+            {!hideReceive && (
+              <button
+                className="funds-action-btn receive"
+                onClick={() => setSubView("receive")}
+              >
+                <span className="funds-action-icon">↓</span>
+                Receive
+              </button>
+            )}
             {!hideSend && (
               <button
                 className="funds-action-btn send"
@@ -272,109 +505,267 @@ function FundsView({
 
       {subView === "receive" && (
         <>
-          <h2>Receive Sats</h2>
+          <h2>{receiveAsset === "usdb" ? "Receive USDB" : "Receive Sats"}</h2>
           {error && <div className="wallet-error">{error}</div>}
 
+          {!invoice && isSparkWallet && (
+            <div className="asset-tab-row">
+              <button
+                type="button"
+                className={`asset-tab-btn ${receiveAsset === "btc" ? "active" : ""}`}
+                onClick={() => {
+                  setReceiveAsset("btc");
+                  setError(null);
+                }}
+              >
+                Lightning (Sats)
+              </button>
+              <button
+                type="button"
+                className={`asset-tab-btn usdb ${receiveAsset === "usdb" ? "active" : ""}`}
+                onClick={() => {
+                  setReceiveAsset("usdb");
+                  setError(null);
+                }}
+              >
+                USDB (Spark)
+              </button>
+            </div>
+          )}
+
           {!invoice ? (
-            <>
-              {/* Lightning Address section */}
-              {lightningAddress && (
-                <div className="receive-section">
-                  <div className="receive-section-header">
-                    <span className="receive-section-title">
-                      Lightning Address
-                    </span>
-                    <span className="receive-section-hint">For any amount</span>
-                  </div>
-                  <div className="receive-qr-container">
-                    <QRCodeSVG
-                      value={`lightning:${lightningAddress}`}
-                      size={160}
-                      level="M"
-                      bgColor="#ffffff"
-                      fgColor="#000000"
-                      imageSettings={{
-                        src: "/favicon.svg",
-                        height: 32,
-                        width: 32,
-                        excavate: true,
-                      }}
-                    />
-                  </div>
-                  <div className="receive-address-display">
-                    <code className="receive-address-text">
-                      {lightningAddress}
-                    </code>
-                    <button
-                      className="wallet-btn-small"
-                      onClick={handleCopyAddress}
-                    >
-                      {addressCopied ? "Copied!" : "Copy"}
-                    </button>
-                  </div>
-                </div>
-              )}
+            receiveAsset === "btc" ? (
+              <>
+                {stableBalanceActive && (
+                  <p className="wallet-hint usdb-receive-note">
+                    Stable Balance is ON — incoming sats automatically convert
+                    to USDB.
+                  </p>
+                )}
 
-              {/* Invoice section */}
-              <div className="receive-section">
-                <div className="receive-section-header">
-                  <span className="receive-section-title">
-                    {lightningAddress ? "Or create invoice" : "Create Invoice"}
-                  </span>
-                  <span className="receive-section-hint">
-                    For specific amount
-                  </span>
-                </div>
-
-                {/* Preset amounts */}
-                <div className="receive-presets">
-                  {RECEIVE_PRESET_AMOUNTS.map((amount) => (
-                    <button
-                      key={amount}
-                      className={`receive-preset-btn ${selectedPreset === amount ? "active" : ""}`}
-                      onClick={() => handleSelectPreset(amount)}
-                      disabled={loading}
-                    >
-                      {amount.toLocaleString()}
-                    </button>
-                  ))}
-                  <button
-                    className={`receive-preset-btn ${selectedPreset === "custom" ? "active" : ""}`}
-                    onClick={handleCustomAmount}
-                    disabled={loading}
-                  >
-                    Custom
-                  </button>
-                </div>
-
-                {/* Custom amount input */}
-                {selectedPreset === "custom" && (
-                  <div className="receive-custom-input">
-                    <input
-                      type="number"
-                      className="wallet-input"
-                      placeholder="Enter amount in sats"
-                      value={receiveAmount}
-                      onChange={(e) =>
-                        setReceiveAmount(e.target.value.slice(0, 6))
-                      }
-                      disabled={loading}
-                      min="1"
-                      maxLength={6}
-                      autoFocus
-                    />
+                {/* Lightning Address section */}
+                {lightningAddress && (
+                  <div className="receive-section">
+                    <div className="receive-section-header">
+                      <span className="receive-section-title">
+                        Lightning Address
+                      </span>
+                      <span className="receive-section-hint">
+                        For any amount
+                      </span>
+                    </div>
+                    <div className="receive-qr-container">
+                      <QRCodeSVG
+                        value={`lightning:${lightningAddress}`}
+                        size={160}
+                        level="M"
+                        bgColor="#ffffff"
+                        fgColor="#000000"
+                        imageSettings={{
+                          src: "/favicon.svg",
+                          height: 32,
+                          width: 32,
+                          excavate: true,
+                        }}
+                      />
+                    </div>
+                    <div className="receive-address-display">
+                      <code className="receive-address-text">
+                        {lightningAddress}
+                      </code>
+                      <button
+                        className="wallet-btn-small"
+                        onClick={handleCopyAddress}
+                      >
+                        {addressCopied ? "Copied!" : "Copy"}
+                      </button>
+                    </div>
                   </div>
                 )}
 
-                <button
-                  className="wallet-btn primary receive-create-btn"
-                  onClick={handleCreateInvoice}
-                  disabled={loading || !receiveAmount}
-                >
-                  {loading ? "Creating..." : "Create Invoice"}
-                </button>
-              </div>
-            </>
+                {/* Invoice section */}
+                <div className="receive-section">
+                  <div className="receive-section-header">
+                    <span className="receive-section-title">
+                      {lightningAddress
+                        ? "Or create invoice"
+                        : "Create Invoice"}
+                    </span>
+                    <span className="receive-section-hint">
+                      For specific amount
+                    </span>
+                  </div>
+
+                  {/* Preset amounts */}
+                  <div className="receive-presets">
+                    {RECEIVE_PRESET_AMOUNTS.map((amount) => (
+                      <button
+                        key={amount}
+                        className={`receive-preset-btn ${selectedPreset === amount ? "active" : ""}`}
+                        onClick={() => handleSelectPreset(amount)}
+                        disabled={loading}
+                      >
+                        {amount.toLocaleString()}
+                      </button>
+                    ))}
+                    <button
+                      className={`receive-preset-btn ${selectedPreset === "custom" ? "active" : ""}`}
+                      onClick={handleCustomAmount}
+                      disabled={loading}
+                    >
+                      Custom
+                    </button>
+                  </div>
+
+                  {/* Custom amount input */}
+                  {selectedPreset === "custom" && (
+                    <div className="receive-custom-input">
+                      <input
+                        type="number"
+                        className="wallet-input"
+                        placeholder="Enter amount in sats"
+                        value={receiveAmount}
+                        onChange={(e) =>
+                          setReceiveAmount(e.target.value.slice(0, 6))
+                        }
+                        disabled={loading}
+                        min="1"
+                        maxLength={6}
+                        autoFocus
+                      />
+                    </div>
+                  )}
+
+                  <button
+                    className="wallet-btn primary receive-create-btn"
+                    onClick={handleCreateInvoice}
+                    disabled={loading || !receiveAmount}
+                  >
+                    {loading ? "Creating..." : "Create Invoice"}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                {/* Spark Address section (receives USDB & BTC directly) */}
+                <div className="receive-section">
+                  <div className="receive-section-header">
+                    <span className="receive-section-title">Spark Address</span>
+                    <span className="receive-section-hint">
+                      USDB or BTC · 0 fee
+                    </span>
+                  </div>
+                  {sparkAddressLoading ? (
+                    <p className="wallet-hint">Loading Spark address...</p>
+                  ) : sparkAddress ? (
+                    <>
+                      <div className="receive-qr-container">
+                        <QRCodeSVG
+                          value={sparkAddress}
+                          size={160}
+                          level="M"
+                          bgColor="#ffffff"
+                          fgColor="#000000"
+                          imageSettings={{
+                            src: "/favicon.svg",
+                            height: 32,
+                            width: 32,
+                            excavate: true,
+                          }}
+                        />
+                      </div>
+                      <div className="receive-address-display">
+                        <code className="receive-address-text">
+                          {sparkAddress.length > 34
+                            ? `${sparkAddress.slice(0, 18)}...${sparkAddress.slice(-12)}`
+                            : sparkAddress}
+                        </code>
+                        <button
+                          className="wallet-btn-small"
+                          onClick={handleCopySparkAddress}
+                        >
+                          {sparkAddressCopied ? "Copied!" : "Copy"}
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="receive-address-display">
+                      <span className="wallet-hint">
+                        {sparkAddressError || "Spark address unavailable."}
+                      </span>
+                      <button
+                        type="button"
+                        className="wallet-btn-small"
+                        onClick={loadSparkAddress}
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* USDB Spark Invoice section */}
+                <div className="receive-section">
+                  <div className="receive-section-header">
+                    <span className="receive-section-title">
+                      Create USDB Invoice
+                    </span>
+                    <span className="receive-section-hint">
+                      For specific USD amount
+                    </span>
+                  </div>
+
+                  <div className="receive-presets">
+                    {RECEIVE_USDB_PRESETS.map((amount) => (
+                      <button
+                        key={amount}
+                        className={`receive-preset-btn ${selectedUsdbPreset === amount ? "active" : ""}`}
+                        onClick={() => handleSelectUsdbPreset(amount)}
+                        disabled={loading}
+                      >
+                        ${amount}
+                      </button>
+                    ))}
+                    <button
+                      className={`receive-preset-btn ${selectedUsdbPreset === "custom" ? "active" : ""}`}
+                      onClick={() => {
+                        setSelectedUsdbPreset("custom");
+                        setReceiveUsdbAmount("");
+                      }}
+                      disabled={loading}
+                    >
+                      Custom
+                    </button>
+                  </div>
+
+                  {selectedUsdbPreset === "custom" && (
+                    <div className="receive-custom-input">
+                      <input
+                        type="number"
+                        step="0.01"
+                        className="wallet-input"
+                        placeholder="Enter amount in USDB (e.g. 2.50)"
+                        value={receiveUsdbAmount}
+                        onChange={(e) =>
+                          setReceiveUsdbAmount(e.target.value.slice(0, 12))
+                        }
+                        disabled={loading}
+                        min="0.01"
+                        autoFocus
+                      />
+                    </div>
+                  )}
+
+                  <button
+                    className="wallet-btn primary receive-create-btn"
+                    onClick={handleCreateUsdbInvoice}
+                    disabled={loading || !receiveUsdbAmount}
+                  >
+                    {loading ? "Creating..." : "Create USDB Invoice"}
+                  </button>
+                </div>
+              </>
+            )
           ) : (
             <>
               <div className="receive-qr-container">
@@ -408,8 +799,7 @@ function FundsView({
                 </div>
 
                 <p className="receive-invoice-hint">
-                  Scan QR code or copy invoice to receive{" "}
-                  {parseInt(receiveAmount, 10).toLocaleString()} sats
+                  Scan QR code or copy invoice to receive {invoiceLabel}
                 </p>
               </div>
             </>
@@ -419,44 +809,95 @@ function FundsView({
 
       {subView === "send" && (
         <>
-          <h2>Send Sats</h2>
+          <h2>Send Funds</h2>
           {error && <div className="wallet-error">{error}</div>}
 
           <div className="wallet-section">
             <label className="wallet-input-label">
-              Invoice or Lightning Address
+              {isSparkWallet
+                ? "Invoice, Lightning Address, or Spark Address"
+                : "Invoice or Lightning Address"}
             </label>
             <textarea
               className="wallet-input"
-              placeholder="lnbc... or user@wallet.com"
+              placeholder={
+                isSparkWallet
+                  ? "lnbc..., user@wallet.com, or spark1..."
+                  : "lnbc... or user@wallet.com"
+              }
               value={sendInput}
               onChange={(e) => setSendInput(e.target.value)}
               disabled={loading}
               rows={3}
             />
+            {parsedSend?.formattedAmount && (
+              <p className="wallet-hint" style={{ marginTop: "6px" }}>
+                Detected{" "}
+                {parsedSend.type === "sparkInvoice"
+                  ? parsedSend.isUsdb
+                    ? "USDB Spark invoice"
+                    : "Spark invoice"
+                  : "Lightning invoice"}
+                : <strong>{parsedSend.formattedAmount}</strong>
+              </p>
+            )}
           </div>
 
-          {/* Show amount input for lightning addresses */}
-          {isLightningAddress && (
+          {isSparkAddress && (
+            <div className="asset-tab-row" style={{ marginBottom: "14px" }}>
+              <button
+                type="button"
+                className={`asset-tab-btn ${sendAsset === "btc" ? "active" : ""}`}
+                onClick={() => {
+                  setSendAsset("btc");
+                  setSendAmount("");
+                }}
+              >
+                Send Sats
+              </button>
+              <button
+                type="button"
+                className={`asset-tab-btn usdb ${sendAsset === "usdb" ? "active" : ""}`}
+                onClick={() => {
+                  setSendAsset("usdb");
+                  setSendAmount("");
+                }}
+              >
+                Send USDB
+              </button>
+            </div>
+          )}
+
+          {/* Show amount input for lightning addresses or Spark addresses */}
+          {needsAmount && (
             <div className="wallet-section">
-              <label className="wallet-input-label">Amount (sats)</label>
+              <label className="wallet-input-label">
+                {isSparkAddress && sendAsset === "usdb"
+                  ? "Amount (USDB)"
+                  : "Amount (sats)"}
+              </label>
               <input
                 type="number"
+                step={isSparkAddress && sendAsset === "usdb" ? "0.01" : "1"}
                 className="wallet-input"
-                placeholder="Enter amount"
+                placeholder={
+                  isSparkAddress && sendAsset === "usdb"
+                    ? "Enter amount in USDB (e.g. 5.00)"
+                    : "Enter amount in sats"
+                }
                 value={sendAmount}
-                onChange={(e) => setSendAmount(e.target.value.slice(0, 6))}
+                onChange={(e) => setSendAmount(e.target.value.slice(0, 12))}
                 disabled={loading}
-                min="1"
-                maxLength={6}
+                min={isSparkAddress && sendAsset === "usdb" ? "0.01" : "1"}
               />
             </div>
           )}
 
-          {!isLightningAddress && (
+          {!needsAmount && (
             <p className="wallet-hint">
-              Paste a Lightning invoice (lnbc...) or enter a Lightning address
-              (user@domain.com)
+              {isSparkWallet
+                ? "Paste a Lightning invoice (lnbc...), Lightning address, or Spark address/invoice (BTC or USDB)."
+                : "Paste a Lightning invoice (lnbc...) or enter a Lightning address (user@domain.com)"}
             </p>
           )}
 
@@ -473,8 +914,8 @@ function FundsView({
               onClick={handleSendPayment}
               disabled={
                 loading ||
-                !sendInput.trim() ||
-                (isLightningAddress ? !sendAmount.trim() : false)
+                !trimmedSend ||
+                (needsAmount ? !sendAmount.trim() : false)
               }
             >
               {loading ? "Sending..." : "Send Payment"}
@@ -487,12 +928,20 @@ function FundsView({
 }
 
 export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
+  useBodyScrollLock(true);
   const {
     wallets,
     activeWallet,
     createSparkWallet,
     importSparkWallet,
+    reconnectSparkWallet,
     hasSparkWallet,
+    setStableBalance,
+    connectNwcWallet,
+    reconnectNwcWallet,
+    hasNwcWallet,
+    nwcCapabilities,
+    nwcLightningAddress,
     bitcoinConnectConnected,
     bitcoinConnectCapabilities,
     bitcoinConnectLightningAddress,
@@ -505,6 +954,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
 
   const [view, setView] = useState<ViewState>("main");
   const [sparkMnemonic, setSparkMnemonic] = useState("");
+  const [nwcUriInput, setNwcUriInput] = useState("");
   const [backupConfirmed, setBackupConfirmed] = useState(() => {
     const currentUser = getCurrentUser();
     if (!currentUser?.pubkey) return false;
@@ -512,10 +962,40 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   });
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [togglingStableBalance, setTogglingStableBalance] = useState(false);
   const [loadingAction, setLoadingAction] = useState<string | null>(null);
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
   const [checkingBackup, setCheckingBackup] = useState(false);
   const [sparkBackups, setSparkBackups] = useState<SparkBackupEntry[]>([]);
+  const [checkingNwcBackups, setCheckingNwcBackups] = useState(false);
+  const [nwcBackups, setNwcBackups] = useState<NwcBackupItem[]>([]);
+  const [ownNwcBackupStatus, setOwnNwcBackupStatus] = useState<{
+    checked: boolean;
+    exists: boolean;
+    createdAt?: number;
+  }>({ checked: false, exists: false });
+
+  const handleToggleStableBalance = async () => {
+    const nextEnabled = !state.stableBalanceActive;
+    try {
+      setTogglingStableBalance(true);
+      setError(null);
+      const isActive = await setStableBalance(nextEnabled);
+      onToast?.(
+        isActive
+          ? "USDB Stable Balance enabled"
+          : "USDB Stable Balance disabled (converting to sats)",
+        "success",
+      );
+    } catch (e) {
+      const message =
+        e instanceof Error ? e.message : "Failed to update Stable Balance";
+      setError(message);
+      onToast?.(message, "error");
+    } finally {
+      setTogglingStableBalance(false);
+    }
+  };
 
   // Transaction history state
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -536,11 +1016,16 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   const [clearFromBrowser, setClearFromBrowser] = useState(true);
 
   // Backup deletion confirmation state
-  const [backupToDelete, setBackupToDelete] = useState<"spark" | null>(null);
+  const [backupToDelete, setBackupToDelete] = useState<"spark" | "nwc" | null>(
+    null,
+  );
 
   // View credentials state
   const [showMnemonic, setShowMnemonic] = useState(false);
   const [viewMnemonic, setViewMnemonic] = useState<string | null>(null);
+  const [showNwcUri, setShowNwcUri] = useState(false);
+  const [viewNwcUri, setViewNwcUri] = useState<string | null>(null);
+  const [nwcUriCopied, setNwcUriCopied] = useState(false);
   // Lightning address state
   const [sparkLnAddress, setSparkLnAddress] = useState<string | null>(
     getSparkLightningAddress,
@@ -597,11 +1082,11 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
     }
     if (pubkeys.size === 0) return;
 
-    let cancelled = false;
+    let canceled = false;
     for (const pubkey of pubkeys) {
       fetchProfile(pubkey)
         .then((profile) => {
-          if (cancelled) return;
+          if (canceled) return;
           setZapProfiles((prev) => {
             const next = new Map(prev);
             next.set(pubkey, {
@@ -616,7 +1101,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
         });
     }
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [transactions]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -637,6 +1122,53 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       }
     }
   }, [view]);
+
+  const scanNwcBackups = useCallback(async () => {
+    const currentUser = getCurrentUser();
+    if (!currentUser?.pubkey) {
+      setNwcBackups([]);
+      setCheckingNwcBackups(false);
+      return;
+    }
+    setCheckingNwcBackups(true);
+    setNwcBackups([]);
+    try {
+      const backups = await listNwcBackups(currentUser.pubkey);
+      setNwcBackups(backups);
+    } catch {
+      setNwcBackups([]);
+    } finally {
+      setCheckingNwcBackups(false);
+    }
+  }, []);
+
+  // Check for compatible NWC backups (Words With Zaps, Sidecar, zap.cooking, Amethyst, Wisp)
+  useEffect(() => {
+    if (view === "nwc-options") {
+      void scanNwcBackups();
+    }
+  }, [view, scanNwcBackups]);
+
+  // Check Words With Zaps' own NWC backup status when entering Manage Backups
+  useEffect(() => {
+    if (
+      view === "backup" &&
+      (hasNwcWallet || activeWallet?.kind === WalletKind.NWC)
+    ) {
+      const currentUser = getCurrentUser();
+      if (currentUser?.pubkey) {
+        checkOwnNwcBackupStatus(currentUser.pubkey)
+          .then((res) =>
+            setOwnNwcBackupStatus({
+              checked: true,
+              exists: res.exists,
+              createdAt: res.createdAt,
+            }),
+          )
+          .catch(() => setOwnNwcBackupStatus({ checked: true, exists: false }));
+      }
+    }
+  }, [view, hasNwcWallet, activeWallet?.kind]);
 
   // Load lightning addresses when entering lightning-address or funds view
   useEffect(() => {
@@ -745,11 +1277,39 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
 
     try {
       setLoading(true);
+      setError(null);
       await backupSparkToNostr(currentUser.pubkey);
       setBackupStatus("Spark backup saved to Nostr");
       markBackupConfirmed();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Backup failed");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleBackupNwc = async () => {
+    const currentUser = getCurrentUser();
+    if (!currentUser?.pubkey) {
+      setError("Must be logged in to backup");
+      return;
+    }
+
+    try {
+      setLoading(true);
+      setError(null);
+      const evt = await backupNwcToNostr(currentUser.pubkey);
+      setOwnNwcBackupStatus({
+        checked: true,
+        exists: true,
+        createdAt: evt.created_at || Math.floor(Date.now() / 1000),
+      });
+      setBackupStatus(
+        "NWC backup saved to Nostr (encrypted with NIP-44)",
+      );
+      onToast?.("NWC backup saved to Nostr", "success");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "NWC backup failed");
     } finally {
       setLoading(false);
     }
@@ -767,8 +1327,15 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
 
     try {
       setLoading(true);
-      await deleteSparkBackupFromNostr(currentUser.pubkey);
-      setBackupStatus("Spark backup deleted from Nostr");
+      setError(null);
+      if (backupToDelete === "spark") {
+        await deleteSparkBackupFromNostr(currentUser.pubkey);
+        setBackupStatus("Spark backup deleted from Nostr");
+      } else if (backupToDelete === "nwc") {
+        await deleteNwcBackupFromNostr(currentUser.pubkey);
+        setOwnNwcBackupStatus({ checked: true, exists: false });
+        setBackupStatus("Words With Zaps NWC backup deleted from Nostr");
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Delete failed");
     } finally {
@@ -801,6 +1368,81 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
     }
   };
 
+  const handleReconnectSpark = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      await reconnectSparkWallet();
+      setView("main");
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "Failed to reconnect Spark wallet",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleConnectNwcUri = async () => {
+    const trimmed = nwcUriInput.trim();
+    if (!trimmed) return;
+
+    try {
+      setLoading(true);
+      setLoadingAction("connecting-nwc");
+      setError(null);
+      await connectNwcWallet(trimmed);
+      setNwcUriInput("");
+      setBackupStatus("NWC wallet connected");
+      onToast?.("NWC wallet connected", "success");
+      setView("main");
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "Failed to connect NWC wallet",
+      );
+    } finally {
+      setLoading(false);
+      setLoadingAction(null);
+    }
+  };
+
+  const handleRestoreNwcBackup = async (backup: NwcBackupItem) => {
+    try {
+      setLoading(true);
+      setLoadingAction(`restoring-nwc:${backup.id}`);
+      setError(null);
+      await connectNwcWallet(backup.uri, { name: backup.walletName });
+      setBackupStatus(`NWC wallet restored from ${backup.sourceApp}`);
+      onToast?.(`Restored NWC wallet from ${backup.sourceApp}`, "success");
+      setView("main");
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "Failed to restore NWC wallet",
+      );
+    } finally {
+      setLoading(false);
+      setLoadingAction(null);
+    }
+  };
+
+  const handleReconnectNwc = async () => {
+    try {
+      setLoading(true);
+      setLoadingAction("reconnecting-nwc");
+      setError(null);
+      await reconnectNwcWallet();
+      onToast?.("NWC wallet reconnected", "success");
+      setView("main");
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "Failed to reconnect NWC wallet",
+      );
+    } finally {
+      setLoading(false);
+      setLoadingAction(null);
+    }
+  };
+
   const handleConfirmRemoveWallet = async () => {
     if (!walletToRemove) return;
 
@@ -810,12 +1452,8 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       // Handle external wallets
       if (walletToRemove.id === "bitcoin-connect") {
         await disconnectBitcoinConnect();
-      } else if (clearFromBrowser) {
-        // Full disconnect - removes from browser storage
-        await disconnect(walletToRemove.id);
       } else {
-        // Just disconnect session but keep mnemonic in browser
-        await disconnect(walletToRemove.id);
+        await disconnect(walletToRemove.id, { clearFromBrowser });
       }
 
       setWalletToRemove(null);
@@ -853,6 +1491,39 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       setError(
         e instanceof Error ? e.message : "Failed to load recovery phrase",
       );
+    }
+  };
+
+  const handleViewNwcUri = async () => {
+    const currentUser = getCurrentUser();
+    try {
+      const uri =
+        getActiveNwcUri() ||
+        (currentUser?.pubkey ? await loadNwcUri(currentUser.pubkey) : null);
+      if (uri) {
+        setViewNwcUri(uri);
+        setNwcUriCopied(false);
+        setShowNwcUri(true);
+      } else {
+        setError("Could not load NWC connection string");
+      }
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : "Failed to load NWC connection string",
+      );
+    }
+  };
+
+  const handleCopyNwcUri = async () => {
+    if (!viewNwcUri) return;
+    try {
+      await navigator.clipboard.writeText(viewNwcUri);
+      setNwcUriCopied(true);
+      setTimeout(() => setNwcUriCopied(false), 2000);
+    } catch {
+      setError("Failed to copy to clipboard");
     }
   };
 
@@ -912,6 +1583,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   const getActiveWalletLightningAddress = (): string | null => {
     if (!activeWallet) return null;
     if (activeWallet.kind === WalletKind.SPARK) return sparkLnAddress;
+    if (activeWallet.kind === WalletKind.NWC) return nwcLightningAddress;
     return null;
   };
 
@@ -929,7 +1601,9 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
             <strong>{walletToRemove.name}</strong>?
           </p>
 
-          {!isExternalWallet && walletToRemove.kind === WalletKind.SPARK && (
+          {!isExternalWallet &&
+            (walletToRemove.kind === WalletKind.SPARK ||
+              walletToRemove.kind === WalletKind.NWC) && (
             <label className="wallet-checkbox-label">
               <input
                 type="checkbox"
@@ -1017,23 +1691,49 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                       ? (state.balance ?? 0).toLocaleString()
                       : "..."}
                   </span>
+                  {activeWallet?.kind === WalletKind.SPARK &&
+                    (state.stableBalanceActive ||
+                      hasPositiveRawAmount(state.usdbBalanceRaw)) && (
+                      <div className="usdb-balance-pill">
+                        <span className="usdb-symbol">$</span>
+                        <span className="usdb-amount">
+                          {state.usdbBalanceFormatted ?? "0.00"}
+                        </span>
+                        <span className="usdb-unit">USDB</span>
+                        {state.stableBalanceActive && (
+                          <span className="usdb-auto-badge">Auto</span>
+                        )}
+                      </div>
+                    )}
                 </div>
                 {/* Action buttons row.
                     Spark: full Manage Funds + History + Refresh.
-                    Bitcoin Connect: only show buttons the connected NWC
+                    NWC / Bitcoin Connect: only show buttons the connected
                     wallet supports (capabilities feature-detected via
-                    NIP-47 get_info). Hide the row entirely when nothing
-                    is supported and there's no active wallet. */}
+                    NIP-47 get_info / kind 13194). */}
                 {(() => {
                   const isBC = !activeWallet && bitcoinConnectConnected;
+                  const isNwc = activeWallet?.kind === WalletKind.NWC;
+                  const isSpark = activeWallet?.kind === WalletKind.SPARK;
                   const showFunds =
-                    !!activeWallet ||
+                    isSpark ||
+                    (isNwc && (nwcCapabilities.receive || nwcCapabilities.pay)) ||
                     (isBC && bitcoinConnectCapabilities.receive);
                   const showHistory =
-                    !!activeWallet ||
+                    isSpark ||
+                    (isNwc && nwcCapabilities.history) ||
                     (isBC && bitcoinConnectCapabilities.history);
-                  const showRefresh = !!activeWallet || isBC;
+                  const showRefresh = isSpark || isNwc || isBC;
                   if (!showFunds && !showHistory && !showRefresh) return null;
+                  const fundsLabel = isBC
+                    ? "Top Up"
+                    : isNwc
+                      ? nwcCapabilities.pay && nwcCapabilities.receive
+                        ? "Manage Funds"
+                        : nwcCapabilities.receive
+                          ? "Top Up"
+                          : "Send"
+                      : "Manage Funds";
                   return (
                     <div className="balance-actions-row">
                       {showFunds && (
@@ -1041,11 +1741,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                           className="balance-action-btn"
                           onClick={() => setView("funds")}
                         >
-                          {/* For Spark, the funds view does Send + Receive ("Manage Funds").
-                              For Bitcoin Connect users, sending typically happens in
-                              their own wallet UI; we mainly use this to top up.
-                              Use "Top Up" copy for clarity in the BC case. */}
-                          {isBC ? "Top Up" : "Manage Funds"}
+                          {fundsLabel}
                         </button>
                       )}
                       {showHistory && (
@@ -1085,37 +1781,48 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               <div className="wallet-section">
                 <h3>Connected Wallet</h3>
                 <div className="wallet-list">
-                  {/* Embedded wallets (Spark) */}
-                  {wallets.map((wallet) => (
-                    <div
-                      key={wallet.id}
-                      className={`wallet-item ${wallet.active ? "active" : ""}`}
-                    >
-                      <div className="wallet-item-icon spark">
-                        <SparkLogo />
-                      </div>
-                      <div className="wallet-item-info">
-                        <span className="wallet-item-name">{wallet.name}</span>
-                        <span className="wallet-item-type">Self-custodial</span>
-                      </div>
-                      <div className="wallet-item-actions">
-                        <button
-                          className="wallet-btn-small danger"
-                          onClick={() =>
-                            setWalletToRemove({
-                              id: wallet.id,
-                              name: wallet.name,
-                              kind: wallet.kind,
-                            })
-                          }
-                          title="Remove wallet"
+                  {/* Embedded / managed wallets (Spark & NWC) */}
+                  {wallets.map((wallet) => {
+                    const isNwc = wallet.kind === WalletKind.NWC;
+                    return (
+                      <div
+                        key={wallet.id}
+                        className={`wallet-item ${wallet.active ? "active" : ""}`}
+                      >
+                        <div
+                          className={`wallet-item-icon ${isNwc ? "nwc" : "spark"}`}
                         >
-                          <span className="btn-label">Remove</span>
-                          <span className="btn-icon">&times;</span>
-                        </button>
+                          {isNwc ? <NwcLogo /> : <SparkLogo />}
+                        </div>
+                        <div className="wallet-item-info">
+                          <span className="wallet-item-name">
+                            {wallet.name}
+                          </span>
+                          <span className="wallet-item-type">
+                            {isNwc
+                              ? wallet.data?.lud16 || "NWC"
+                              : "Non-custodial"}
+                          </span>
+                        </div>
+                        <div className="wallet-item-actions">
+                          <button
+                            className="wallet-btn-small danger"
+                            onClick={() =>
+                              setWalletToRemove({
+                                id: wallet.id,
+                                name: wallet.name,
+                                kind: wallet.kind,
+                              })
+                            }
+                            title="Remove wallet"
+                          >
+                            <span className="btn-label">Remove</span>
+                            <span className="btn-icon">&times;</span>
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                   {/* Bitcoin Connect external wallet */}
                   {bitcoinConnectConnected && (
                     <div className="wallet-item active">
@@ -1150,47 +1857,103 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               </div>
             )}
 
+            {/* Stable Balance (USDB) - show when Spark wallet connected */}
+            {activeWallet?.kind === WalletKind.SPARK &&
+              !bitcoinConnectConnected && (
+                <div className="wallet-section">
+                  <h3>Stable Balance (USDB)</h3>
+                  <div className="stable-balance-card">
+                    <div className="stable-balance-info">
+                      <span className="stable-balance-title">
+                        Auto-convert to USDB
+                      </span>
+                      <span className="stable-balance-desc">
+                        Hold incoming payments as USD-pegged USDB on Spark.
+                        Zaps convert back to sats automatically.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={Boolean(state.stableBalanceActive)}
+                      className={`stable-toggle-switch ${state.stableBalanceActive ? "active" : ""}`}
+                      onClick={handleToggleStableBalance}
+                      disabled={togglingStableBalance || loading}
+                      title={
+                        state.stableBalanceActive
+                          ? "Disable USDB Stable Balance"
+                          : "Enable USDB Stable Balance"
+                      }
+                    >
+                      <span className="stable-toggle-knob" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
             {/* Lightning Address - show when Spark wallet connected */}
-            {hasSparkWallet && !bitcoinConnectConnected && (
-              <div className="wallet-section">
-                <h3>Lightning Address</h3>
-                <button
-                  className={`wallet-btn secondary${!sparkLnAddress ? " glow-pulse" : ""}`}
-                  onClick={() => setView("lightning-address")}
-                  style={{ width: "100%" }}
-                >
-                  Manage Lightning Address
-                </button>
-              </div>
-            )}
+            {activeWallet?.kind === WalletKind.SPARK &&
+              !bitcoinConnectConnected && (
+                <div className="wallet-section">
+                  <h3>Lightning Address</h3>
+                  <button
+                    className={`wallet-btn secondary${!sparkLnAddress ? " glow-pulse" : ""}`}
+                    onClick={() => setView("lightning-address")}
+                    style={{ width: "100%" }}
+                  >
+                    Manage Lightning Address
+                  </button>
+                </div>
+              )}
 
             {/* Add Wallet */}
-            {!bitcoinConnectConnected && !hasSparkWallet && (
+            {!bitcoinConnectConnected && wallets.length === 0 && (
               <div className="wallet-section">
                 <h3>Add Wallet</h3>
                 <div className="wallet-options">
                   <WalletOptionCard
                     icon={<SparkLogo />}
                     iconClass="spark"
-                    title="Self-Custodial Wallet"
-                    subtitle="Breez SDK + Spark"
-                    onClick={() => setView("spark-options")}
+                    title={
+                      hasSparkWallet
+                        ? "Reconnect Non-Custodial Wallet"
+                        : "Non-Custodial Wallet"
+                    }
+                    subtitle={
+                      hasSparkWallet
+                        ? "Saved in browser (Spark)"
+                        : "Breez SDK + Spark"
+                    }
+                    onClick={
+                      hasSparkWallet
+                        ? handleReconnectSpark
+                        : () => setView("spark-options")
+                    }
+                  />
+                  <WalletOptionCard
+                    icon={<NwcLogo />}
+                    iconClass="nwc"
+                    title="Nostr Wallet Connect"
+                    subtitle="Paste or restore a saved wallet string"
+                    onClick={() => {
+                      setError(null);
+                      setBackupStatus(null);
+                      setView("nwc-options");
+                    }}
                   />
                   {/* External wallet option - only show if no embedded wallet */}
-                  {wallets.length === 0 && (
-                    <WalletOptionCard
-                      icon={<BitcoinConnectLogo />}
-                      iconClass="bitcoin-connect"
-                      title="Bitcoin Connect"
-                      subtitle="External wallet"
-                      onClick={connectBitcoinConnect}
-                    />
-                  )}
+                  <WalletOptionCard
+                    icon={<BitcoinConnectLogo />}
+                    iconClass="bitcoin-connect"
+                    title="Bitcoin Connect"
+                    subtitle="External wallet"
+                    onClick={connectBitcoinConnect}
+                  />
                 </div>
               </div>
             )}
 
-            {/* Backup - hide when external wallets are connected */}
+            {/* Backup - hide when external Bitcoin Connect wallet is connected */}
             {!bitcoinConnectConnected && (
               <div className="wallet-section">
                 <h3>Backup & Restore</h3>
@@ -1216,7 +1979,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
 
         {view === "spark-options" && (
           <>
-            <h2>Self-Custodial Wallet</h2>
+            <h2>Non-Custodial Wallet</h2>
             {error && <div className="wallet-error">{error}</div>}
             <p className="wallet-hint">
               Create a new Lightning wallet or restore an existing one.
@@ -1309,6 +2072,174 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
           </>
         )}
 
+        {view === "nwc-options" && (
+          <>
+            <h2 className="nwc-heading">
+              <span className="nwc-heading-icon">
+                <NwcLogo />
+              </span>
+              Nostr Wallet Connect
+            </h2>
+            {error && <div className="wallet-error">{error}</div>}
+            <p className="wallet-hint" style={{ marginBottom: "14px" }}>
+              Connect any Nostr Wallet Connect (NIP-47) wallet, or restore a
+              compatible Nostr backup saved by Words With Zaps, Sidecar,
+              zap.cooking, Amethyst, or Wisp.
+            </p>
+
+            <div className="spark-options-list">
+              {hasNwcWallet && (
+                <>
+                  <button
+                    className="spark-option-btn primary"
+                    onClick={handleReconnectNwc}
+                    disabled={loading}
+                  >
+                    {loadingAction === "reconnecting-nwc"
+                      ? "Reconnecting..."
+                      : "Reconnect Saved NWC Wallet"}
+                  </button>
+                  <div className="wallet-section-divider">
+                    <span>or</span>
+                  </div>
+                </>
+              )}
+
+              {checkingNwcBackups && (
+                <button className="spark-option-btn" disabled>
+                  Restore from Nostr Backup
+                  <span className="backup-checking-badge">Checking...</span>
+                </button>
+              )}
+
+              {!checkingNwcBackups && nwcBackups.length > 0 && (
+                <>
+                  <div className="nwc-backup-header-row">
+                    <p className="wallet-section-label">
+                      Restore from Nostr
+                    </p>
+                    <button
+                      type="button"
+                      className="nwc-recheck-link"
+                      onClick={() => void scanNwcBackups()}
+                      disabled={loading}
+                    >
+                      Refresh
+                    </button>
+                  </div>
+                  {nwcBackups.map((backup) => {
+                    const isRestoring =
+                      loadingAction === `restoring-nwc:${backup.id}`;
+                    const appBadge =
+                      backup.alsoInApps.length > 0
+                        ? `${backup.sourceApp} +${backup.alsoInApps.length}`
+                        : backup.sourceApp;
+                    return (
+                      <button
+                        key={backup.id}
+                        className="spark-option-btn highlight nwc-backup-option"
+                        onClick={() => handleRestoreNwcBackup(backup)}
+                        disabled={loading}
+                      >
+                        <span className="nwc-backup-option-main">
+                          <span className="nwc-backup-option-name">
+                            {isRestoring
+                              ? "Connecting..."
+                              : backup.walletName}
+                          </span>
+                          <span className="nwc-backup-option-meta">
+                            {backup.relayHost &&
+                            backup.relayHost !== backup.walletName
+                              ? `${backup.relayHost} · `
+                              : ""}
+                            {new Date(
+                              backup.createdAt * 1000,
+                            ).toLocaleDateString()}
+                          </span>
+                        </span>
+                        <span className="nwc-source-badge">{appBadge}</span>
+                      </button>
+                    );
+                  })}
+                  <div className="wallet-section-divider">
+                    <span>or paste connection string</span>
+                  </div>
+                </>
+              )}
+
+              {!checkingNwcBackups && nwcBackups.length === 0 && (
+                <div className="nwc-no-backups-row">
+                  <span className="wallet-hint" style={{ margin: 0 }}>
+                    No compatible NWC backups found on your relays.
+                  </span>
+                  <button
+                    type="button"
+                    className="nwc-recheck-link"
+                    onClick={() => void scanNwcBackups()}
+                    disabled={loading}
+                  >
+                    Check again
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="wallet-section" style={{ marginBottom: "16px" }}>
+              <label className="wallet-input-label">
+                NWC Connection String
+              </label>
+              <textarea
+                className="wallet-input nwc-uri-input"
+                placeholder="nostr+walletconnect://..."
+                value={nwcUriInput}
+                onChange={(e) => {
+                  setNwcUriInput(e.target.value);
+                  if (error) setError(null);
+                }}
+                rows={3}
+                disabled={loading}
+                spellCheck={false}
+                autoCorrect="off"
+                autoCapitalize="off"
+              />
+              {nwcUriInput.trim().length > 0 &&
+                !isValidNwcUri(nwcUriInput) && (
+                  <p className="nwc-uri-invalid">
+                    Must be a valid nostr+walletconnect:// URI with pubkey,
+                    relay, and secret.
+                  </p>
+                )}
+            </div>
+
+            <div className="wallet-actions">
+              <button
+                className="wallet-btn secondary"
+                onClick={() => {
+                  setView("main");
+                  setError(null);
+                  setNwcUriInput("");
+                }}
+                disabled={loading}
+              >
+                Back
+              </button>
+              <button
+                className="wallet-btn primary"
+                onClick={handleConnectNwcUri}
+                disabled={
+                  !nwcUriInput.trim() ||
+                  !isValidNwcUri(nwcUriInput) ||
+                  loading
+                }
+              >
+                {loadingAction === "connecting-nwc"
+                  ? "Connecting..."
+                  : "Connect Wallet"}
+              </button>
+            </div>
+          </>
+        )}
+
         {view === "backup" && (
           <>
             <h2>Manage Backups</h2>
@@ -1318,7 +2249,8 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
             )}
 
             <p className="wallet-hint" style={{ marginBottom: "16px" }}>
-              Backups are encrypted with your Nostr key and stored on relays.
+              Backups are encrypted with your Nostr key (NIP-44) and stored on
+              relays.
             </p>
 
             {hasSparkWallet && (
@@ -1352,13 +2284,66 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               </div>
             )}
 
+            {(hasNwcWallet || activeWallet?.kind === WalletKind.NWC) && (
+              <div className="wallet-section">
+                <h3>NWC Wallet</h3>
+                {ownNwcBackupStatus.checked && ownNwcBackupStatus.exists && (
+                  <p className="nwc-backup-status-note">
+                    ✓ Backed up to Nostr
+                    {ownNwcBackupStatus.createdAt
+                      ? ` on ${new Date(ownNwcBackupStatus.createdAt * 1000).toLocaleDateString()}`
+                      : ""}
+                  </p>
+                )}
+                <div className="backup-actions-column">
+                  <button
+                    className="wallet-btn secondary"
+                    onClick={handleViewNwcUri}
+                    disabled={loading}
+                  >
+                    View Connection String
+                  </button>
+                  <div className="backup-actions">
+                    <button
+                      className="wallet-btn secondary"
+                      onClick={handleBackupNwc}
+                      disabled={loading}
+                    >
+                      {loading ? "Saving..." : "Backup to Nostr"}
+                    </button>
+                    <button
+                      className="wallet-btn danger"
+                      onClick={() => setBackupToDelete("nwc")}
+                      disabled={
+                        loading ||
+                        (ownNwcBackupStatus.checked &&
+                          !ownNwcBackupStatus.exists)
+                      }
+                    >
+                      Delete Backup
+                    </button>
+                  </div>
+                </div>
+                <p className="wallet-hint" style={{ marginTop: "10px" }}>
+                  Saved under Words With Zaps&apos; NIP-78 tag so it never
+                  overwrites backups from Sidecar, zap.cooking, or Amethyst.
+                </p>
+              </div>
+            )}
+
             {/* Backup deletion confirmation */}
             {backupToDelete && (
               <div className="backup-confirm-overlay">
                 <div className="backup-confirm-modal">
-                  <p>Delete Spark wallet backup from Nostr relays?</p>
+                  <p>
+                    {backupToDelete === "nwc"
+                      ? "Delete Words With Zaps NWC backup from Nostr relays?"
+                      : "Delete Spark wallet backup from Nostr relays?"}
+                  </p>
                   <p className="wallet-hint">
-                    You can create a new backup anytime.
+                    {backupToDelete === "nwc"
+                      ? "Only Words With Zaps' backup will be removed. Backups created by Sidecar, zap.cooking, or Amethyst are untouched."
+                      : "You can create a new backup anytime."}
                   </p>
                   <div className="wallet-actions" style={{ marginTop: "16px" }}>
                     <button
@@ -1374,6 +2359,43 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                       disabled={loading}
                     >
                       {loading ? "Deleting..." : "Delete"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* View NWC URI modal */}
+            {showNwcUri && viewNwcUri && (
+              <div className="backup-confirm-overlay">
+                <div className="mnemonic-modal">
+                  <h2>NWC Connection String</h2>
+                  <div className="nwc-uri-display">{viewNwcUri}</div>
+                  <div className="mnemonic-warnings">
+                    <p>Keep this connection string secret.</p>
+                    <p>Anyone with this URI can spend from this NWC wallet.</p>
+                  </div>
+                  <div
+                    className="wallet-actions"
+                    style={{ marginTop: "12px", justifyContent: "stretch" }}
+                  >
+                    <button
+                      className="wallet-btn secondary"
+                      onClick={handleCopyNwcUri}
+                      style={{ flex: 1 }}
+                    >
+                      {nwcUriCopied ? "Copied!" : "Copy URI"}
+                    </button>
+                    <button
+                      className="wallet-btn primary"
+                      onClick={() => {
+                        setShowNwcUri(false);
+                        setViewNwcUri(null);
+                        setNwcUriCopied(false);
+                      }}
+                      style={{ flex: 1 }}
+                    >
+                      Close
                     </button>
                   </div>
                 </div>
@@ -1421,9 +2443,26 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               </div>
             )}
 
-            {!hasSparkWallet && (
-              <p className="wallet-hint">No wallets to manage backups for.</p>
-            )}
+            {!hasSparkWallet &&
+              !hasNwcWallet &&
+              activeWallet?.kind !== WalletKind.NWC && (
+                <div className="backup-actions-column">
+                  <p className="wallet-hint" style={{ marginBottom: "8px" }}>
+                    No local wallet connected yet. You can restore a compatible
+                    wallet backup from Nostr relays:
+                  </p>
+                  <button
+                    className="wallet-btn secondary"
+                    onClick={() => {
+                      setError(null);
+                      setBackupStatus(null);
+                      setView("nwc-options");
+                    }}
+                  >
+                    Restore NWC Backup from Nostr
+                  </button>
+                </div>
+              )}
           </>
         )}
 
@@ -1464,10 +2503,9 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                         }
                       >
                         <div className="transaction-icon">
-                          {zapProfile?.picture ? (
-                            <img
+                          {zapProfile ? (
+                            <UserAvatar
                               src={zapProfile.picture}
-                              alt=""
                               className="tx-avatar"
                             />
                           ) : tx.type === "incoming" ? (
@@ -1487,6 +2525,12 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                           </span>
                           <span className="transaction-date">
                             {new Date(tx.timestamp * 1000).toLocaleString()}
+                            {tx.conversionNote && (
+                              <span className="transaction-conversion-badge">
+                                {" "}
+                                · {tx.conversionNote}
+                              </span>
+                            )}
                           </span>
                         </div>
                         <div className="transaction-amount">
@@ -1498,7 +2542,9 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                             }
                           >
                             {tx.type === "incoming" ? "+" : "-"}
-                            {tx.amountSats.toLocaleString()} sats
+                            {tx.asset === "token" && tx.tokenAmountFormatted
+                              ? `${tx.tokenTicker === "USDB" ? "$" : ""}${tx.tokenAmountFormatted} ${tx.tokenTicker || "TOKEN"}`
+                              : `${tx.amountSats.toLocaleString()} sats`}
                           </span>
                           {tx.feesSats !== undefined && tx.feesSats > 0 && (
                             <span className="transaction-fee">
@@ -1568,9 +2614,12 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                           onClick={() => setLnAddressToDelete(true)}
                           disabled={loading}
                           title="Delete address"
+                          aria-label="Delete address"
                         >
                           <span className="btn-label">Delete</span>
-                          <span className="btn-icon">&times;</span>
+                          <span className="btn-icon" aria-hidden="true">
+                            &times;
+                          </span>
                         </button>
                       )}
                     </div>
@@ -1709,34 +2758,49 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
           </>
         )}
 
-        {view === "funds" && (
-          <FundsView
-            balance={state.balance}
-            // Spark exposes its in-app Lightning Address; Bitcoin Connect
-            // surfaces the wallet's lud16 from the NIP-47 get_info response
-            // (when the wallet provides one).
-            lightningAddress={
-              !activeWallet && bitcoinConnectConnected
-                ? bitcoinConnectLightningAddress
-                : getActiveWalletLightningAddress()
-            }
-            // Bitcoin Connect users land directly on Receive (this is a top-up
-            // flow) and don't need the in-app Send view since their own wallet
-            // UI handles outgoing payments.
-            initialSubView={
-              !activeWallet && bitcoinConnectConnected ? "receive" : "main"
-            }
-            hideSend={!activeWallet && bitcoinConnectConnected}
-            title={
-              !activeWallet && bitcoinConnectConnected
-                ? "Top Up"
-                : "Manage Funds"
-            }
-            onBack={() => setView("main")}
-            onBalanceChange={() => refreshBalance(true)}
-            onToast={onToast}
-          />
-        )}
+        {view === "funds" && (() => {
+          const isBC = !activeWallet && bitcoinConnectConnected;
+          const isNwc = activeWallet?.kind === WalletKind.NWC;
+          const hideSend = isBC || (isNwc && !nwcCapabilities.pay);
+          const hideReceive = isNwc && !nwcCapabilities.receive;
+          const initialSubView: FundsSubView =
+            isBC || (isNwc && !nwcCapabilities.pay && nwcCapabilities.receive)
+              ? "receive"
+              : isNwc && nwcCapabilities.pay && !nwcCapabilities.receive
+                ? "send"
+                : "main";
+          const fundsTitle = isBC
+            ? "Top Up"
+            : isNwc
+              ? nwcCapabilities.pay && nwcCapabilities.receive
+                ? "Manage Funds"
+                : nwcCapabilities.receive
+                  ? "Top Up"
+                  : "Send"
+              : "Manage Funds";
+
+          return (
+            <FundsView
+              balance={state.balance}
+              usdbBalanceFormatted={state.usdbBalanceFormatted}
+              usdbBalanceRaw={state.usdbBalanceRaw}
+              stableBalanceActive={Boolean(state.stableBalanceActive)}
+              isSparkWallet={activeWallet?.kind === WalletKind.SPARK}
+              lightningAddress={
+                isBC
+                  ? bitcoinConnectLightningAddress
+                  : getActiveWalletLightningAddress()
+              }
+              initialSubView={initialSubView}
+              hideSend={hideSend}
+              hideReceive={hideReceive}
+              title={fundsTitle}
+              onBack={() => setView("main")}
+              onBalanceChange={() => refreshBalance(true)}
+              onToast={onToast}
+            />
+          );
+        })()}
       </div>
     </div>
   );

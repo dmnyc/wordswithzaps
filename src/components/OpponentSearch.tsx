@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { NostrProfile } from "../types/nostr";
 import { normalizePubkey, searchProfiles } from "../nostr/profiles";
 import { ZTileLoader } from "./ZTileLoader";
+import UserAvatar from "./UserAvatar";
 import "./OpponentSearch.css";
 
 interface OpponentSearchProps {
@@ -27,6 +28,8 @@ export function OpponentSearch({
   const normalizedPubkey = normalizePubkey(trimmedValue);
 
   useEffect(() => {
+    let canceled = false;
+
     if (trimmedValue.length < 3) {
       setResults([]);
       setShowDropdown(false);
@@ -43,17 +46,22 @@ export function OpponentSearch({
       setShowDropdown(true);
       try {
         const profiles = await searchProfiles(trimmedValue, 20);
+        if (canceled) return;
         setResults(profiles);
         setSelectedIndex(0);
       } catch (error) {
+        if (canceled) return;
         console.error("Opponent search failed:", error);
         setResults([]);
       } finally {
-        setLoading(false);
+        if (!canceled) {
+          setLoading(false);
+        }
       }
     }, 300);
 
     return () => {
+      canceled = true;
       if (searchTimeoutRef.current) {
         clearTimeout(searchTimeoutRef.current);
       }
@@ -190,21 +198,11 @@ export function OpponentSearch({
                 }`}
                 onClick={() => handleSelect(profile)}
               >
-                {profile.picture ? (
-                  <img
-                    src={profile.picture}
-                    alt={getDisplayName(profile)}
-                    className="opponent-search-avatar"
-                    onError={(event) => {
-                      (event.target as HTMLImageElement).src =
-                        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23999999' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4z'/%3E%3Cpath d='M4 20c0-4 3.6-6 8-6s8 2 8 6'/%3E%3C/svg%3E";
-                    }}
-                  />
-                ) : (
-                  <div className="opponent-search-avatar fallback">
-                    {getDisplayName(profile).charAt(0).toUpperCase()}
-                  </div>
-                )}
+                <UserAvatar
+                  src={profile.picture}
+                  alt={getDisplayName(profile)}
+                  className="opponent-search-avatar"
+                />
 
                 <div className="opponent-search-meta">
                   <div className="opponent-search-name">

@@ -1,7 +1,21 @@
-import { useState, useCallback, useEffect, useRef } from "react";
-import type { NDKUser } from "@nostr-dev-kit/ndk";
+import { useState, useCallback, useEffect, useRef, useMemo } from "react";
+import { NDKPrivateKeySigner, type NDKUser } from "@nostr-dev-kit/ndk";
 import { QRCodeSVG } from "qrcode.react";
-import { decode } from "nostr-tools/nip19";
+import {
+  classifyPrivateKeyInput,
+  decodePrivateKeyInput,
+  encryptToNcryptsec,
+} from "../nostr/keys";
+import {
+  publishNewAccountProfile,
+  publishNip65RelayList,
+} from "../nostr/client";
+import {
+  STARTER_MAX,
+  STARTER_MIN,
+  starterPoolOrderedFor,
+  starterRelaysFor,
+} from "../nostr/relayPolicy";
 import type { Nip46Progress, NostrConnectSession } from "../hooks/useNostr";
 import {
   BoltIcon,
@@ -10,7 +24,9 @@ import {
   CameraIcon,
   ClipboardIcon,
   UserIcon,
+  RelayIcon,
 } from "./icons/LoginIcons";
+import { UserAvatar } from "./UserAvatar";
 import { ZTileLoader } from "./ZTileLoader";
 import "./LoginScreen.css";
 
@@ -23,11 +39,13 @@ type LoginView =
   | "nip46-bunker"
   | "nsec-login"
   | "create-keys"
-  | "create-profile";
+  | "create-profile"
+  | "create-relays";
 
 interface GeneratedKeys {
   nsec: string;
   npub: string;
+  pubkey: string;
   secretKeyHex: string;
 }
 
@@ -66,9 +84,23 @@ export function LoginScreen({
   );
   const [showPrivateKey, setShowPrivateKey] = useState(false);
   const [backupDownloaded, setBackupDownloaded] = useState(false);
+  const [backupPassword, setBackupPassword] = useState("");
+  const [encryptedBackupKey, setEncryptedBackupKey] = useState<string | null>(
+    null,
+  );
+  const [isEncryptingBackup, setIsEncryptingBackup] = useState(false);
+  const [backupError, setBackupError] = useState<string | null>(null);
+  const [showRawNsecOption, setShowRawNsecOption] = useState(false);
   const [displayName, setDisplayName] = useState("");
+  const [selectedRelays, setSelectedRelays] = useState<string[]>([]);
+  const [isPublishingRelays, setIsPublishingRelays] = useState(false);
+  const [relayPublishError, setRelayPublishError] = useState<string | null>(
+    null,
+  );
   const [bunkerUri, setBunkerUri] = useState("");
   const [nsecInput, setNsecInput] = useState("");
+  const [ncryptPassword, setNcryptPassword] = useState("");
+  const [isDecrypting, setIsDecrypting] = useState(false);
   const [nsecError, setNsecError] = useState<string | null>(null);
   const [nip46Waiting, setNip46Waiting] = useState(false);
   const [nip46Timeout, setNip46Timeout] = useState(40);
@@ -78,6 +110,12 @@ export function LoginScreen({
   const nostrConnectSessionRef = useRef<NostrConnectSession | null>(null);
   const timeoutRef = useRef<number | null>(null);
   const qrTimeoutRef = useRef<number | null>(null);
+
+  const privateKeyKind = classifyPrivateKeyInput(nsecInput);
+  const starterPoolOrder = useMemo(
+    () => (generatedKeys ? starterPoolOrderedFor(generatedKeys.pubkey) : []),
+    [generatedKeys],
+  );
 
   // Clean up timeouts on unmount
   useEffect(() => {
@@ -103,6 +141,14 @@ export function LoginScreen({
   const handleCreateAccount = useCallback(() => {
     const keys = generateKeypair();
     setGeneratedKeys(keys);
+    setSelectedRelays(starterRelaysFor(keys.pubkey));
+    setRelayPublishError(null);
+    setIsPublishingRelays(false);
+    setBackupPassword("");
+    setEncryptedBackupKey(null);
+    setBackupError(null);
+    setShowRawNsecOption(false);
+    setBackupDownloaded(false);
     setView("create-keys");
   }, [generateKeypair]);
 
@@ -111,51 +157,96 @@ export function LoginScreen({
     if (!trimmed) return;
     setNsecError(null);
 
-    // Detect common wrong key types
-    if (trimmed.startsWith("npub1")) {
-      setNsecError("That's a public key (npub). You need your private key (nsec).");
-      return;
-    }
-    if (trimmed.startsWith("nprofile1") || trimmed.startsWith("nevent1") || trimmed.startsWith("naddr1") || trimmed.startsWith("note1")) {
-      setNsecError("That's not a private key. You need an nsec1... key.");
-      return;
-    }
-    if (!trimmed.startsWith("nsec1")) {
-      setNsecError("Invalid key format. Must start with nsec1...");
+    const kind = classifyPrivateKeyInput(trimmed);
+    if (kind === "ncryptsec" && !ncryptPassword) {
+      setNsecError("Please enter the password for your ncryptsec key.");
       return;
     }
 
     try {
-      const { type, data } = decode(trimmed);
-      if (type !== "nsec") {
-        setNsecError("Invalid key format. Must be an nsec1... private key.");
-        return;
+      if (kind === "ncryptsec") {
+        setIsDecrypting(true);
+        // Yield a frame so "Unlocking..." renders before synchronous scrypt runs
+        await new Promise((resolve) => setTimeout(resolve, 20));
       }
-      // data is Uint8Array, connectWithPrivateKey expects hex string
-      const hexKey = Array.from(data)
-        .map((b) => b.toString(16).padStart(2, "0"))
-        .join("");
-      await connectWithPrivateKey(hexKey);
+
+      const { secretKeyHex } = decodePrivateKeyInput(trimmed, ncryptPassword);
+      setIsDecrypting(false);
+      await connectWithPrivateKey(secretKeyHex);
       onConnected();
-    } catch {
-      setNsecError("Invalid nsec key. Please check and try again.");
+    } catch (err) {
+      setIsDecrypting(false);
+      setNsecError(
+        err instanceof Error
+          ? err.message
+          : "Invalid private key. Please check and try again.",
+      );
     }
-  }, [nsecInput, connectWithPrivateKey, onConnected]);
+  }, [nsecInput, ncryptPassword, connectWithPrivateKey, onConnected]);
+
+  const downloadEncryptedBackupFile = useCallback(async () => {
+    if (!generatedKeys) return;
+    setBackupError(null);
+
+    if (!backupPassword) {
+      setBackupError(
+        "Enter a password to encrypt your key as ncryptsec (recommended).",
+      );
+      return;
+    }
+
+    setIsEncryptingBackup(true);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const ncryptsec = encryptToNcryptsec(
+        generatedKeys.secretKeyHex,
+        backupPassword,
+      );
+      setEncryptedBackupKey(ncryptsec);
+
+      const date = new Date().toISOString().split("T")[0];
+      const content = `Words With Zaps - Encrypted Nostr Keys Backup (NIP-49)
+Generated: ${new Date().toLocaleString()}
+
+ENCRYPTED PRIVATE KEY (ncryptsec — requires your password to unlock):
+${ncryptsec}
+
+PUBLIC KEY (safe to share):
+${generatedKeys.npub}
+
+Keep this file and remember your password. Anyone with both can access your account.`;
+
+      const blob = new Blob([content], { type: "text/plain" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `wordswithzaps-ncryptsec-${date}.txt`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setBackupDownloaded(true);
+    } catch (err) {
+      setBackupError(
+        err instanceof Error ? err.message : "Failed to encrypt key backup.",
+      );
+    } finally {
+      setIsEncryptingBackup(false);
+    }
+  }, [generatedKeys, backupPassword]);
 
   const downloadBackupFile = useCallback(() => {
     if (!generatedKeys) return;
 
     const date = new Date().toISOString().split("T")[0];
-    const content = `Words With Zaps - Nostr Keys Backup
+    const content = `Words With Zaps - Nostr Keys Backup (UNENCRYPTED)
 Generated: ${new Date().toLocaleString()}
 
-PRIVATE KEY (keep secret!):
+PRIVATE KEY (keep secret! Unencrypted nsec):
 ${generatedKeys.nsec}
 
 PUBLIC KEY (safe to share):
 ${generatedKeys.npub}
 
-WARNING: Never share your private key. Store this file securely.`;
+WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypted ncryptsec.`;
 
     const blob = new Blob([content], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
@@ -171,16 +262,97 @@ WARNING: Never share your private key. Store this file securely.`;
     setView("create-profile");
   }, []);
 
-  const handleFinishCreate = useCallback(async () => {
-    if (!generatedKeys) return;
+  const handleProfileSkip = useCallback(() => {
+    setDisplayName("");
+    setRelayPublishError(null);
+    setView("create-relays");
+  }, []);
+
+  const handleProfileContinue = useCallback(() => {
+    setRelayPublishError(null);
+    setView("create-relays");
+  }, []);
+
+  const handleToggleStarterRelay = useCallback((url: string) => {
+    setRelayPublishError(null);
+    setSelectedRelays((prev) => {
+      if (prev.includes(url)) {
+        return prev.filter((u) => u !== url);
+      }
+      if (prev.length >= STARTER_MAX) {
+        return prev;
+      }
+      return [...prev, url];
+    });
+  }, []);
+
+  const handlePublishAndFinishCreate = useCallback(async () => {
+    if (!generatedKeys || isPublishingRelays) return;
+    if (selectedRelays.length < STARTER_MIN) {
+      setRelayPublishError("Keep at least two relays.");
+      return;
+    }
+
+    setIsPublishingRelays(true);
+    setRelayPublishError(null);
+
+    try {
+      const signer = new NDKPrivateKeySigner(generatedKeys.secretKeyHex);
+      await publishNip65RelayList(
+        selectedRelays.map((url) => ({ url, read: true, write: true })),
+        {
+          skipExistenceCheck: true,
+          signer,
+          pubkey: generatedKeys.pubkey,
+          minRelays: STARTER_MIN,
+          maxRelays: STARTER_MAX,
+        },
+      );
+
+      const trimmedName = displayName.trim();
+      if (trimmedName) {
+        try {
+          await publishNewAccountProfile(trimmedName, {
+            signer,
+            additionalRelays: selectedRelays,
+          });
+        } catch (profileErr) {
+          console.warn(
+            "[LoginScreen] Failed to publish initial profile metadata:",
+            profileErr,
+          );
+        }
+      }
+
+      await connectWithPrivateKey(generatedKeys.secretKeyHex);
+      onConnected();
+    } catch (err) {
+      setRelayPublishError(
+        err instanceof Error
+          ? err.message
+          : "Failed to publish relay list. Try again or continue later.",
+      );
+    } finally {
+      setIsPublishingRelays(false);
+    }
+  }, [
+    generatedKeys,
+    isPublishingRelays,
+    selectedRelays,
+    displayName,
+    connectWithPrivateKey,
+    onConnected,
+  ]);
+
+  const handleSkipRelayPublish = useCallback(async () => {
+    if (!generatedKeys || isPublishingRelays) return;
     try {
       await connectWithPrivateKey(generatedKeys.secretKeyHex);
-      // TODO: If displayName is set, update profile
       onConnected();
     } catch {
       // Error handled by hook
     }
-  }, [generatedKeys, connectWithPrivateKey, onConnected]);
+  }, [generatedKeys, isPublishingRelays, connectWithPrivateKey, onConnected]);
 
   const handleBunkerConnect = useCallback(async () => {
     if (!bunkerUri.trim()) return;
@@ -234,7 +406,7 @@ WARNING: Never share your private key. Store this file securely.`;
           onConnected();
         })
         .catch(() => {
-          // Error handled by hook or cancelled
+          // Error handled by hook or canceled
         });
     } catch {
       // Error handled by hook
@@ -272,9 +444,18 @@ WARNING: Never share your private key. Store this file securely.`;
     setGeneratedKeys(null);
     setShowPrivateKey(false);
     setBackupDownloaded(false);
+    setBackupPassword("");
+    setEncryptedBackupKey(null);
+    setBackupError(null);
+    setShowRawNsecOption(false);
     setDisplayName("");
+    setSelectedRelays([]);
+    setIsPublishingRelays(false);
+    setRelayPublishError(null);
     setBunkerUri("");
     setNsecInput("");
+    setNcryptPassword("");
+    setIsDecrypting(false);
     setNsecError(null);
     setNip46Waiting(false);
     setNostrConnectUri(null);
@@ -382,7 +563,9 @@ WARNING: Never share your private key. Store this file securely.`;
               </div>
               <div className="login-option-content">
                 <div className="login-option-title">Private Key</div>
-                <div className="login-option-desc">Enter nsec or create new keys</div>
+                <div className="login-option-desc">
+                  Use ncryptsec (recommended) or create keys
+                </div>
               </div>
             </button>
           </div>
@@ -584,7 +767,7 @@ WARNING: Never share your private key. Store this file securely.`;
           </div>
         )}
 
-        {/* Sign in with nsec or create new keys */}
+        {/* Sign in with ncryptsec (recommended) or nsec (discouraged), or create new keys */}
         {view === "nsec-login" && (
           <div className="login-expanded">
             <div className="login-expanded-header">
@@ -597,28 +780,85 @@ WARNING: Never share your private key. Store this file securely.`;
             {nsecError && <div className="login-error">{nsecError}</div>}
 
             <input
-              type="password"
+              type={privateKeyKind === "ncryptsec" ? "text" : "password"}
               className="login-input"
-              placeholder="nsec1..."
+              placeholder="ncryptsec1... (recommended)"
               value={nsecInput}
-              onChange={(e) => { setNsecInput(e.target.value); setNsecError(null); }}
+              onChange={(e) => {
+                setNsecInput(e.target.value);
+                setNsecError(null);
+              }}
+              autoComplete="off"
+              spellCheck={false}
             />
 
+            {privateKeyKind === "ncryptsec" && (
+              <>
+                <div className="login-encrypted-note">
+                  Encrypted key (NIP-49) detected — enter your password to
+                  unlock.
+                </div>
+                <input
+                  type="password"
+                  className="login-input"
+                  placeholder="Enter ncryptsec password"
+                  value={ncryptPassword}
+                  onChange={(e) => {
+                    setNcryptPassword(e.target.value);
+                    setNsecError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && ncryptPassword) {
+                      handleNsecLogin();
+                    }
+                  }}
+                  autoFocus
+                />
+              </>
+            )}
+
+            {privateKeyKind === "nsec" && (
+              <div className="login-security-note">
+                <strong>Unencrypted nsec keys are discouraged.</strong> Raw{" "}
+                <code>nsec</code> keys have no password protection if exposed.
+                For better security, use a browser extension (NIP-07), remote
+                signer (NIP-46), or an encrypted <code>ncryptsec1...</code> key
+                instead.
+              </div>
+            )}
+
             <div className="login-btn-row">
-              <button className="login-btn-secondary" onClick={resetToMain}>
+              <button
+                className="login-btn-secondary"
+                onClick={resetToMain}
+                disabled={isDecrypting || isConnecting}
+              >
                 Cancel
               </button>
               <button
                 className="login-btn"
                 onClick={handleNsecLogin}
-                disabled={!nsecInput.trim() || isConnecting}
+                disabled={
+                  !nsecInput.trim() ||
+                  (privateKeyKind === "ncryptsec" && !ncryptPassword) ||
+                  isDecrypting ||
+                  isConnecting
+                }
               >
-                {isConnecting ? "Connecting..." : "Sign In"}
+                {isDecrypting
+                  ? "Unlocking..."
+                  : isConnecting
+                    ? "Connecting..."
+                    : privateKeyKind === "nsec"
+                      ? "Sign In Anyway"
+                      : "Sign In"}
               </button>
             </div>
 
             <p className="login-hint">
-              Your key stays on this device and is never sent to any server
+              Use an encrypted <code>ncryptsec1...</code> key (NIP-49). Raw{" "}
+              <code>nsec1...</code> keys are discouraged. Your key stays on
+              this device and is never sent to any server.
             </p>
 
             <div className="login-divider">
@@ -628,6 +868,7 @@ WARNING: Never share your private key. Store this file securely.`;
             <button
               className="login-btn-create"
               onClick={handleCreateAccount}
+              disabled={isDecrypting || isConnecting}
             >
               Create New Account
             </button>
@@ -644,30 +885,7 @@ WARNING: Never share your private key. Store this file securely.`;
               <div className="login-option-title">Your New Keys</div>
             </div>
 
-            <div className="login-key-section">
-              <div className="login-key-label">
-                <span>Private Key</span>
-                <button
-                  className="login-key-toggle"
-                  onClick={() => setShowPrivateKey(!showPrivateKey)}
-                >
-                  {showPrivateKey ? "Hide" : "Show"}
-                </button>
-              </div>
-              <div
-                className={`login-key-box ${showPrivateKey ? "" : "masked"}`}
-              >
-                {showPrivateKey
-                  ? generatedKeys.nsec
-                  : "••••••••••••••••••••••••••••••••••••••••••••••••"}
-                <button
-                  className="login-key-copy"
-                  onClick={() => copyToClipboard(generatedKeys.nsec, "nsec")}
-                >
-                  {copied === "nsec" ? "✓" : "Copy"}
-                </button>
-              </div>
-            </div>
+            {backupError && <div className="login-error">{backupError}</div>}
 
             <div className="login-key-section">
               <div className="login-key-label">
@@ -684,18 +902,105 @@ WARNING: Never share your private key. Store this file securely.`;
               </div>
             </div>
 
-            <div className="login-backup-section">
+            {/* Recommended: Encrypted ncryptsec backup */}
+            <div className="login-key-section">
+              <div className="login-key-label">
+                <span>Encrypted Backup (ncryptsec · Recommended)</span>
+              </div>
+              <input
+                type="password"
+                className="login-input login-input-compact"
+                placeholder="Choose a password to encrypt your key"
+                value={backupPassword}
+                onChange={(e) => {
+                  setBackupPassword(e.target.value);
+                  setBackupError(null);
+                }}
+                disabled={isEncryptingBackup}
+              />
+              {encryptedBackupKey && (
+                <div className="login-key-box" style={{ marginBottom: "10px" }}>
+                  {encryptedBackupKey}
+                  <button
+                    className="login-key-copy"
+                    onClick={() =>
+                      copyToClipboard(encryptedBackupKey, "ncryptsec")
+                    }
+                  >
+                    {copied === "ncryptsec" ? "✓" : "Copy"}
+                  </button>
+                </div>
+              )}
               <button
-                className={`login-backup-btn ${backupDownloaded ? "downloaded" : ""}`}
-                onClick={downloadBackupFile}
+                className={`login-backup-btn ${backupDownloaded && encryptedBackupKey ? "downloaded" : ""}`}
+                onClick={downloadEncryptedBackupFile}
+                disabled={!backupPassword || isEncryptingBackup}
               >
-                {backupDownloaded
-                  ? "✓ Backup Downloaded"
-                  : "Download Backup File"}
+                {isEncryptingBackup
+                  ? "Encrypting..."
+                  : backupDownloaded && encryptedBackupKey
+                    ? "✓ Encrypted Backup Downloaded"
+                    : "Encrypt & Download ncryptsec Backup"}
               </button>
             </div>
 
-            <div className="login-btn-row">
+            {/* Discouraged: Unencrypted nsec fallback */}
+            <div className="login-raw-nsec-fallback">
+              {!showRawNsecOption ? (
+                <button
+                  type="button"
+                  className="login-other-options-link"
+                  onClick={() => setShowRawNsecOption(true)}
+                >
+                  Use unencrypted nsec instead (not recommended)
+                </button>
+              ) : (
+                <div className="login-raw-nsec-panel">
+                  <div className="login-security-note">
+                    <strong>Unencrypted nsec is discouraged.</strong> Anyone who
+                    sees this key controls your account.
+                  </div>
+                  <div className="login-key-section">
+                    <div className="login-key-label">
+                      <span>Raw Private Key (nsec)</span>
+                      <button
+                        className="login-key-toggle"
+                        onClick={() => setShowPrivateKey(!showPrivateKey)}
+                      >
+                        {showPrivateKey ? "Hide" : "Show"}
+                      </button>
+                    </div>
+                    <div
+                      className={`login-key-box ${showPrivateKey ? "" : "masked"}`}
+                    >
+                      {showPrivateKey
+                        ? generatedKeys.nsec
+                        : "••••••••••••••••••••••••••••••••••••••••••••••••"}
+                      <button
+                        className="login-key-copy"
+                        onClick={() =>
+                          copyToClipboard(generatedKeys.nsec, "nsec")
+                        }
+                      >
+                        {copied === "nsec" ? "✓" : "Copy"}
+                      </button>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="login-btn-secondary"
+                    style={{ width: "100%" }}
+                    onClick={downloadBackupFile}
+                  >
+                    {backupDownloaded && !encryptedBackupKey
+                      ? "✓ Unencrypted Backup Downloaded"
+                      : "Download Unencrypted nsec"}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="login-btn-row" style={{ marginTop: "16px" }}>
               <button className="login-btn-secondary" onClick={resetToMain}>
                 Cancel
               </button>
@@ -726,22 +1031,134 @@ WARNING: Never share your private key. Store this file securely.`;
               placeholder="Display name (optional)"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  handleProfileContinue();
+                }
+              }}
             />
 
             <div className="login-btn-row">
               <button
                 className="login-btn-secondary"
-                onClick={handleFinishCreate}
-                disabled={isConnecting}
+                onClick={handleProfileSkip}
               >
                 Skip
               </button>
+              <button className="login-btn" onClick={handleProfileContinue}>
+                Continue
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Create Account - Publish Relay List (NIP-65) Step */}
+        {view === "create-relays" && generatedKeys && (
+          <div className="login-expanded">
+            <div className="login-expanded-header">
+              <span className="login-suboption-icon icon-green">
+                <RelayIcon />
+              </span>
+              <div className="login-option-title">
+                {displayName.trim()
+                  ? "Publish Profile & Relays"
+                  : "Publish Your Relay List"}
+              </div>
+            </div>
+
+            {relayPublishError && (
+              <div className="login-error">{relayPublishError}</div>
+            )}
+
+            {displayName.trim() && (
+              <div className="login-profile-preview">
+                <UserAvatar
+                  alt={displayName.trim()}
+                  className="login-profile-preview-avatar"
+                />
+                <div className="login-profile-preview-info">
+                  <div className="login-profile-preview-name">
+                    {displayName.trim()}
+                  </div>
+                  <div className="login-profile-preview-sub">
+                    Public profile (kind:0)
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <p className="login-relay-desc">
+              Published as your public NIP-65 relay list so opponents and other
+              Nostr apps can find you.
+            </p>
+
+            <div className="login-relay-list" role="group" aria-label="Recommended relays">
+              {starterPoolOrder.map((relayUrl) => {
+                const checked = selectedRelays.includes(relayUrl);
+                const disabled =
+                  isPublishingRelays ||
+                  isConnecting ||
+                  (!checked && selectedRelays.length >= STARTER_MAX);
+                return (
+                  <label
+                    key={relayUrl}
+                    className={`login-relay-item${checked ? " selected" : ""}${disabled && !checked ? " disabled" : ""}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={disabled}
+                      onChange={() => handleToggleStarterRelay(relayUrl)}
+                    />
+                    <span className="login-relay-url" dir="ltr" title={relayUrl}>
+                      {relayUrl.replace(/^wss:\/\//, "")}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+
+            <p
+              className={`login-relay-need${selectedRelays.length < STARTER_MIN ? " warn" : ""}`}
+            >
+              {selectedRelays.length < STARTER_MIN
+                ? "Keep at least two relays."
+                : `Choose ${STARTER_MIN}–${STARTER_MAX} relays (${selectedRelays.length} selected).`}
+            </p>
+
+            <div className="login-btn-row">
+              <button
+                className="login-btn-secondary"
+                onClick={() => setView("create-profile")}
+                disabled={isPublishingRelays || isConnecting}
+              >
+                Back
+              </button>
               <button
                 className="login-btn"
-                onClick={handleFinishCreate}
-                disabled={isConnecting}
+                onClick={handlePublishAndFinishCreate}
+                disabled={
+                  selectedRelays.length < STARTER_MIN ||
+                  isPublishingRelays ||
+                  isConnecting
+                }
               >
-                {isConnecting ? "Creating..." : "Continue"}
+                {isPublishingRelays
+                  ? "Publishing..."
+                  : isConnecting
+                    ? "Connecting..."
+                    : "Publish"}
+              </button>
+            </div>
+
+            <div className="login-relay-skip-row">
+              <button
+                type="button"
+                className="login-other-options-link"
+                onClick={handleSkipRelayPublish}
+                disabled={isPublishingRelays || isConnecting}
+              >
+                I&apos;ll do this later
               </button>
             </div>
           </div>
