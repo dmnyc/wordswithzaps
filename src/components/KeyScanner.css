@@ -1,0 +1,53 @@
+.key-scanner {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.key-scanner-frame {
+    position: relative;
+    overflow: hidden;
+    border-radius: 10px;
+    background: #000;
+    aspect-ratio: 4 / 3;
+}
+
+.key-scanner-video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+/* A square guide in the middle of the view */
+.key-scanner-target {
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: 58%;
+    aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    border: 2px solid rgba(255, 204, 0, 0.85);
+    border-radius: 10px;
+    box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.35);
+    pointer-events: none;
+}
+
+.key-scanner-status {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: #9a9a9a;
+    text-align: center;
+    text-wrap: pretty;
+}
+
+.key-scanner-status.error {
+    color: #ff8f8f;
+}
+
+.key-scanner-cancel {
+    width: 100%;
+    padding: 10px 16px;
+    font-size: 14px;
+}

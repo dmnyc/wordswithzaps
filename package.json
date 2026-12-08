@@ -1,6 +1,6 @@
 {
   "name": "wordswithzaps",
-  "version": "1.7.9",
+  "version": "1.8.0",
   "description": "P2P crossword game on Nostr with Lightning payments",
   "type": "module",
   "scripts": {
@@ -35,7 +35,9 @@
     "@nostr-dev-kit/ndk": "^3.0.3",
     "bip39": "^3.1.0",
     "buffer": "^6.0.3",
+    "jsqr": "^1.4.0",
     "nostr-tools": "^2.26.1",
+    "qrcode-generator": "^2.0.4",
     "qrcode.react": "^4.2.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

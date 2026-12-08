@@ -448,36 +448,19 @@
     font-size: 13px;
 }
 
-.profile-raw-backup-link {
-    align-self: flex-start;
-    background: none;
-    border: none;
-    color: #666;
-    font-size: 12px;
-    cursor: pointer;
-    padding: 2px 0;
-    text-decoration: underline;
-    text-underline-offset: 3px;
+.profile-key-backup .profile-form-hint {
+    margin-top: -6px;
+    line-height: 1.45;
 }
 
-.profile-raw-backup-link:hover {
-    color: #9a9a9a;
+.profile-key-backup .profile-btn.profile-key-backup-sheet {
+    padding: 10px 16px;
+    margin-bottom: 10px;
 }
 
-.profile-raw-backup-box {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 10px 12px;
-    border-radius: 8px;
-    background: rgba(249, 115, 22, 0.08);
-    border: 1px solid rgba(249, 115, 22, 0.25);
-}
-
-.profile-raw-backup-warning {
-    color: #f97316;
-    font-size: 12px;
-    line-height: 1.4;
+.profile-key-backup > .profile-input {
+    padding: 8px 12px;
+    font-size: 13px;
 }
 
 /* Hidden file input */

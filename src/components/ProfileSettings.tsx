@@ -49,8 +49,10 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [backupPassword, setBackupPassword] = useState("");
-  const [encryptingBackup, setEncryptingBackup] = useState(false);
-  const [showRawBackup, setShowRawBackup] = useState(false);
+  const [backupPasswordConfirm, setBackupPasswordConfirm] = useState("");
+  const [savingSheet, setSavingSheet] = useState<"sheet" | "encrypted" | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [uploadingPicture, setUploadingPicture] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
@@ -219,79 +221,64 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
     [onClose],
   );
 
-  const downloadEncryptedKeyBackup = useCallback(async () => {
-    const signer = getNDK().signer;
-    if (!(signer instanceof NDKPrivateKeySigner)) return;
-    const privKeyHex = signer.privateKey;
-    if (!privKeyHex || !user?.npub) return;
-    if (!backupPassword) {
-      onToast?.("Enter a password to encrypt your key backup", "error");
-      return;
-    }
+  /**
+   * Builds and saves a key backup sheet (PDF). The PDF writer loads on first
+   * use. Plain by default; with `password`, the encrypted (ncryptsec) sheet.
+   */
+  const saveKeySheet = useCallback(
+    async (password?: string) => {
+      const signer = getNDK().signer;
+      if (!(signer instanceof NDKPrivateKeySigner)) return;
+      const privKeyHex = signer.privateKey;
+      if (!privKeyHex || !user?.npub) return;
 
-    setEncryptingBackup(true);
-    try {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      const ncryptsec = encryptToNcryptsec(privKeyHex, backupPassword);
-      const date = new Date().toISOString().split("T")[0];
-      const content = `Words With Zaps - Encrypted Nostr Keys Backup (NIP-49)
-Generated: ${new Date().toLocaleString()}
+      if (password !== undefined) {
+        if (password.length < 8) {
+          onToast?.("Use a password with at least 8 characters", "error");
+          return;
+        }
+        if (password !== backupPasswordConfirm) {
+          onToast?.("The passwords don't match", "error");
+          return;
+        }
+      }
 
-ENCRYPTED PRIVATE KEY (ncryptsec — requires your password to unlock):
-${ncryptsec}
-
-PUBLIC KEY (safe to share):
-${user.npub}
-
-Keep this file and remember your password. Anyone with both can access your account.`;
-
-      const blob = new Blob([content], { type: "text/plain" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `wordswithzaps-ncryptsec-${date}.txt`;
-      a.click();
-      URL.revokeObjectURL(url);
-      setBackupPassword("");
-      onToast?.("Encrypted ncryptsec backup downloaded", "success");
-    } catch (err) {
-      onToast?.(
-        err instanceof Error ? err.message : "Failed to encrypt key backup",
-        "error",
-      );
-    } finally {
-      setEncryptingBackup(false);
-    }
-  }, [user?.npub, backupPassword, onToast]);
-
-  const downloadKeyBackup = useCallback(() => {
-    const signer = getNDK().signer;
-    if (!(signer instanceof NDKPrivateKeySigner)) return;
-    const privKeyHex = signer.privateKey;
-    if (!privKeyHex || !user?.npub) return;
-
-    const nsec = nip19.nsecEncode(hexToBytes(privKeyHex));
-    const date = new Date().toISOString().split("T")[0];
-    const content = `Words With Zaps - Nostr Keys Backup (UNENCRYPTED)
-Generated: ${new Date().toLocaleString()}
-
-PRIVATE KEY (keep secret! Unencrypted nsec):
-${nsec}
-
-PUBLIC KEY (safe to share):
-${user.npub}
-
-WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypted ncryptsec.`;
-
-    const blob = new Blob([content], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `wordswithzaps-keys-${date}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
-    onToast?.("Unencrypted nsec backup downloaded", "info");
-  }, [user?.npub, onToast]);
+      setSavingSheet(password !== undefined ? "encrypted" : "sheet");
+      try {
+        // Let "Encrypting..." render before the slow, synchronous scrypt runs.
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        const { buildBackupSheet, backupSheetFilename, saveBlob } = await import(
+          "../utils/backupSheet"
+        );
+        const encrypted = password !== undefined;
+        const blob = buildBackupSheet({
+          npub: user.npub,
+          name: formState.displayName || formState.name,
+          ...(encrypted
+            ? { ncryptsec: encryptToNcryptsec(privKeyHex, password) }
+            : { nsec: nip19.nsecEncode(hexToBytes(privKeyHex)) }),
+        });
+        if (await saveBlob(blob, backupSheetFilename(user.npub, encrypted))) {
+          if (encrypted) {
+            setBackupPassword("");
+            setBackupPasswordConfirm("");
+          }
+          onToast?.(
+            encrypted ? "Encrypted backup sheet saved" : "Backup sheet saved",
+            "success",
+          );
+        }
+      } catch (err) {
+        onToast?.(
+          err instanceof Error ? err.message : "Couldn't create the backup sheet",
+          "error",
+        );
+      } finally {
+        setSavingSheet(null);
+      }
+    },
+    [user?.npub, formState.displayName, formState.name, backupPasswordConfirm, onToast],
+  );
 
   const displayNameForPreview =
     formState.displayName || formState.name || "You";
@@ -562,50 +549,64 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
             {/* Key backup for private-key users */}
             {isNsecUser && (
               <div className="profile-key-backup">
-                <span className="profile-key-backup-label">
-                  Encrypted Key Backup (ncryptsec · Recommended)
+                <span className="profile-key-backup-label">Back up your key</span>
+                <span className="profile-form-hint">
+                  Your key is saved only in this browser. A backup sheet is
+                  one page with your key and a QR code; anyone who has it can
+                  sign in as you.
                 </span>
+                <button
+                  className="profile-btn primary profile-key-backup-sheet"
+                  onClick={() => saveKeySheet()}
+                  disabled={savingSheet !== null}
+                  type="button"
+                >
+                  {savingSheet === "sheet"
+                    ? "Preparing..."
+                    : "Download backup sheet (PDF)"}
+                </button>
+
+                <span className="profile-key-backup-label">
+                  Encrypted sheet (ncryptsec)
+                </span>
+                <span className="profile-form-hint">
+                  Locked with a password, which isn&apos;t printed on the
+                  sheet. You&apos;ll need both to sign in.
+                </span>
+                <input
+                  type="password"
+                  className="profile-input"
+                  placeholder="Choose a password (8+ characters)"
+                  autoComplete="new-password"
+                  value={backupPassword}
+                  onChange={(e) => setBackupPassword(e.target.value)}
+                  disabled={savingSheet !== null}
+                />
                 <div className="profile-key-backup-row">
                   <input
                     type="password"
                     className="profile-input"
-                    placeholder="Password to encrypt backup"
-                    value={backupPassword}
-                    onChange={(e) => setBackupPassword(e.target.value)}
-                    disabled={encryptingBackup}
+                    placeholder="Type it again"
+                    autoComplete="new-password"
+                    value={backupPasswordConfirm}
+                    onChange={(e) => setBackupPasswordConfirm(e.target.value)}
+                    disabled={savingSheet !== null}
                   />
                   <button
-                    className="profile-btn primary"
-                    onClick={downloadEncryptedKeyBackup}
-                    disabled={!backupPassword || encryptingBackup}
+                    className="profile-btn secondary"
+                    onClick={() => saveKeySheet(backupPassword)}
+                    disabled={
+                      !backupPassword ||
+                      !backupPasswordConfirm ||
+                      savingSheet !== null
+                    }
                     type="button"
                   >
-                    {encryptingBackup ? "Encrypting..." : "Download ncryptsec"}
+                    {savingSheet === "encrypted"
+                      ? "Encrypting..."
+                      : "Download encrypted sheet"}
                   </button>
                 </div>
-                {!showRawBackup ? (
-                  <button
-                    className="profile-raw-backup-link"
-                    onClick={() => setShowRawBackup(true)}
-                    type="button"
-                  >
-                    Export unencrypted nsec instead (not recommended)
-                  </button>
-                ) : (
-                  <div className="profile-raw-backup-box">
-                    <span className="profile-raw-backup-warning">
-                      Unencrypted nsec backups are discouraged — anyone who sees
-                      the file can control your account.
-                    </span>
-                    <button
-                      className="profile-btn secondary"
-                      onClick={downloadKeyBackup}
-                      type="button"
-                    >
-                      Download unencrypted nsec
-                    </button>
-                  </div>
-                )}
               </div>
             )}
 
