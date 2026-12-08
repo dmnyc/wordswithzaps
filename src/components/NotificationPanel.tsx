@@ -8,11 +8,14 @@ import type { Notification } from "../stores/notificationStore";
 import { MessageIcon } from "./icons/NotificationIcons";
 import UserAvatar from "./UserAvatar";
 import "./NotificationPanel.css";
+import SlidingTabs from "./motion/SlidingTabs";
+import Shimmer from "./motion/Shimmer";
 
 const MAX_PREVIEW = 50;
 type TabFilter = "all" | "zaps" | "messages";
 
 interface NotificationPanelProps {
+  className?: string;
   onClose: () => void;
   onOpenMessages?: (pubkey?: string) => void;
 }
@@ -40,6 +43,7 @@ function getTypeIcon(type: Notification["type"]): string {
 }
 
 export default function NotificationPanel({
+  className,
   onClose,
   onOpenMessages,
 }: NotificationPanelProps) {
@@ -123,29 +127,23 @@ export default function NotificationPanel({
   const dmCount = notifications.filter((n) => n.type === "dm").length;
 
   return (
-    <div className="notification-panel">
+    <div
+      className={`notification-panel${className ? ` ${className}` : ""}`}
+      data-origin="top-right"
+    >
       <div className="notification-panel-header">
         <span className="notification-panel-title">Notifications</span>
-        <div className="notification-tabs">
-          <button
-            className={`notification-tab ${activeTab === "all" ? "active" : ""}`}
-            onClick={() => setActiveTab("all")}
-          >
-            All
-          </button>
-          <button
-            className={`notification-tab ${activeTab === "zaps" ? "active" : ""}`}
-            onClick={() => setActiveTab("zaps")}
-          >
-            Zaps{zapCount > 0 ? ` (${zapCount})` : ""}
-          </button>
-          <button
-            className={`notification-tab ${activeTab === "messages" ? "active" : ""}`}
-            onClick={() => setActiveTab("messages")}
-          >
-            DMs{dmCount > 0 ? ` (${dmCount})` : ""}
-          </button>
-        </div>
+        <SlidingTabs<TabFilter>
+          className="notification-tabs"
+          tabClassName="notification-tab"
+          active={activeTab}
+          onChange={setActiveTab}
+          tabs={[
+            { id: "all", label: "All" },
+            { id: "zaps", label: `Zaps${zapCount > 0 ? ` (${zapCount})` : ""}` },
+            { id: "messages", label: `DMs${dmCount > 0 ? ` (${dmCount})` : ""}` },
+          ]}
+        />
       </div>
 
       {displayed.length === 0 ? (
@@ -154,7 +152,7 @@ export default function NotificationPanel({
             ? "No zaps yet"
             : activeTab === "messages"
               ? loadingDMs
-                ? "Loading messages..."
+                ? <Shimmer text="Loading messages..." />
                 : "No messages yet"
               : "No notifications yet"}
         </div>

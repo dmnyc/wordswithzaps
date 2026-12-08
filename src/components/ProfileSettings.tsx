@@ -11,6 +11,7 @@ import { CameraIcon } from "./icons/LoginIcons";
 import { ZTileLoader } from "./ZTileLoader";
 import UserAvatar from "./UserAvatar";
 import "./ProfileSettings.css";
+import Shimmer from "./motion/Shimmer";
 
 interface ProfileSettingsProps {
   onClose: () => void;
@@ -296,8 +297,8 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
     formState.displayName || formState.name || "You";
 
   return (
-    <div className="profile-settings-overlay" onClick={handleOverlayClick}>
-      <div className="profile-settings-modal">
+    <div className="profile-settings-overlay t-overlay-in" onClick={handleOverlayClick}>
+      <div className="profile-settings-modal t-overlay-panel-in">
         <button className="profile-settings-close" onClick={onClose}>
           &times;
         </button>
@@ -310,7 +311,7 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
           <div
             style={{ textAlign: "center", padding: "40px", color: "#7a7a7a" }}
           >
-            Loading profile...
+            <Shimmer text="Loading profile..." />
           </div>
         ) : (
           <>

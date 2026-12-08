@@ -21,8 +21,6 @@ export function ExchangeTilesModal({
   onCancel,
   onConfirm,
 }: ExchangeTilesModalProps) {
-  if (!open) return null;
-
   const selectionCount = exchangeSelection.length;
 
   return (

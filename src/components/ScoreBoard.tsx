@@ -4,6 +4,7 @@ import { fetchProfile } from "../nostr/profiles";
 import type { NostrProfile } from "../types/nostr";
 import PlayerProfileModal from "./PlayerProfileModal";
 import "./ScoreBoard.css";
+import PopNumber from "./motion/PopNumber";
 
 interface Player {
   pubkey: string;
@@ -116,7 +117,7 @@ export function ScoreBoard({
           >
             {getDisplayName(player1.pubkey)}
           </button>
-          <span className="player-points">{player1.score}</span>
+          <PopNumber className="player-points" value={player1.score} />
         </div>
 
         {/* Tiles in center - visible on both desktop and mobile */}
@@ -144,7 +145,7 @@ export function ScoreBoard({
           >
             {getDisplayName(player2.pubkey)}
           </button>
-          <span className="player-points">{player2.score}</span>
+          <PopNumber className="player-points" value={player2.score} />
         </div>
 
         {/* Actions - desktop only */}

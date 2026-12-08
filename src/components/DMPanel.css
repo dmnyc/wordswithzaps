@@ -8,6 +8,13 @@
     padding: 12px !important;
 }
 
+/* Wraps the current view (list / thread / search) so it can slide in. */
+.dm-view {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
 .dm-panel-modal .wwz-modal-header {
     margin-bottom: 4px;
 }

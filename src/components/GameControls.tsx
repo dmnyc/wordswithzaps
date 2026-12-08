@@ -1,4 +1,5 @@
 import "./GameControls.css";
+import SwapText from "./motion/SwapText";
 
 interface GameControlsProps {
   canPlay: boolean;
@@ -67,13 +68,17 @@ export function GameControls({
             onClick={onPlay}
             disabled={!canPlay || isLoading}
           >
-            {isLoading
-              ? "Playing..."
-              : gameOver
-                ? "Game Over"
-                : isMyTurn
-                  ? "Play Turn"
-                  : "Waiting…"}
+            <SwapText
+              text={
+                isLoading
+                  ? "Playing..."
+                  : gameOver
+                    ? "Game Over"
+                    : isMyTurn
+                      ? "Play Turn"
+                      : "Waiting…"
+              }
+            />
           </button>
         </div>
       </div>

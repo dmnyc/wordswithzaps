@@ -44,6 +44,7 @@ import { computeGameEndStats, type GameEndStats } from "../utils/gameStats";
 import DevTools from "./DevTools";
 import TileBagInspector from "./TileBagInspector";
 import "./GameView.css";
+import Shimmer from "./motion/Shimmer";
 
 interface GameViewProps {
   gameId: string;
@@ -1245,6 +1246,12 @@ export function GameView({
     }
     return null;
   }, [confirmAction, isMyTurn]);
+  // Keep the last dialog's content on screen while it animates out.
+  const [lastConfirm, setLastConfirm] = useState(confirmConfig);
+  useEffect(() => {
+    if (confirmConfig) setLastConfirm(confirmConfig);
+  }, [confirmConfig]);
+  const shownConfirm = confirmConfig ?? lastConfirm;
 
   const handleConfirmAction = useCallback(async () => {
     if (!confirmAction) return;
@@ -1438,7 +1445,7 @@ export function GameView({
     return (
       <div className="game-view loading">
         {!error && <ZTileLoader />}
-        <p>{error ? "Couldn't load game" : "Loading game..."}</p>
+        <p>{error ? "Couldn't load game" : <Shimmer text="Loading game..." />}</p>
         {error && <p className="error">{error}</p>}
         {error && (
           <div style={{ display: "flex", gap: "0.75rem", marginTop: "0.75rem" }}>
@@ -1636,14 +1643,14 @@ export function GameView({
         />
       )}
 
-      {confirmConfig && (
+      {shownConfirm && (
         <Modal
           open={Boolean(confirmConfig)}
-          title={confirmConfig.title}
+          title={shownConfirm.title}
           onClose={handleCloseConfirm}
           footer={
             <div className="wwz-modal-actions">
-              {confirmConfig.showCancel && (
+              {shownConfirm.showCancel && (
                 <button
                   className="wwz-modal-btn"
                   type="button"
@@ -1654,17 +1661,17 @@ export function GameView({
                 </button>
               )}
               <button
-                className={`wwz-modal-btn ${confirmConfig.tone}`}
+                className={`wwz-modal-btn ${shownConfirm.tone}`}
                 type="button"
                 onClick={handleConfirmAction}
                 disabled={confirmBusy}
               >
-                {confirmBusy ? "Working..." : confirmConfig.confirmLabel}
+                {confirmBusy ? "Working..." : shownConfirm.confirmLabel}
               </button>
             </div>
           }
         >
-          <p>{confirmConfig.message}</p>
+          <p>{shownConfirm.message}</p>
         </Modal>
       )}
 

@@ -29,6 +29,7 @@ import {
 import { UserAvatar } from "./UserAvatar";
 import { ZTileLoader } from "./ZTileLoader";
 import "./LoginScreen.css";
+import Shimmer from "./motion/Shimmer";
 
 const ENABLE_NOSTRCONNECT_QR = true;
 
@@ -489,7 +490,9 @@ WARNING: This key is NOT encrypted. Store it securely or re-export as an encrypt
             ) : (
               <div className="login-connecting-state">
                 <ZTileLoader />
-                <p>Connecting...</p>
+                <p>
+                  <Shimmer text="Connecting..." />
+                </p>
               </div>
             )}
             <button className="login-btn" onClick={onConnected}>

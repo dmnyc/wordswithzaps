@@ -11,6 +11,7 @@ import MentionInput from "./MentionInput";
 import { ArrowLeftIcon, SendIcon, PlusIcon } from "./icons/NotificationIcons";
 import UserAvatar from "./UserAvatar";
 import "./DMPanel.css";
+import Shimmer from "./motion/Shimmer";
 
 interface DMPanelProps {
   open: boolean;
@@ -41,23 +42,37 @@ export default function DMPanel({
   const [loadingThread, setLoadingThread] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Handle initial pubkey navigation
-  useEffect(() => {
-    if (open && initialPubkey) {
-      setActivePubkey(initialPubkey);
-      setView("thread");
+  // On open (or a new target while open), start at the requested conversation
+  // or the list. This is reset on open rather than on close so the closing
+  // animation keeps showing what was on screen. It's done during render, not
+  // in an effect, so the mark-read and history effects never run against the
+  // conversation from last time.
+  const openTarget = open ? (initialPubkey ?? "") : null;
+  const [lastOpenTarget, setLastOpenTarget] = useState<string | null>(null);
+  if (openTarget !== lastOpenTarget) {
+    setLastOpenTarget(openTarget);
+    if (openTarget !== null) {
+      if (initialPubkey) {
+        setActivePubkey(initialPubkey);
+        setView("thread");
+      } else {
+        setView("list");
+        setActivePubkey(null);
+      }
     }
-  }, [open, initialPubkey]);
+  }
 
-  // Reset view on close
+  // Clear the draft on close
   useEffect(() => {
     if (!open) {
-      setView("list");
-      setActivePubkey(null);
       setComposeText("");
       inFlight.current.clear();
     }
   }, [open]);
+
+  // Views slide in from the right going deeper (list → thread / search)
+  // and from the left coming back.
+  const viewDir = view === "list" ? "back" : "forward";
 
   const currentUser = getCurrentUser();
   const myPubkey = currentUser?.pubkey || "";
@@ -130,10 +145,10 @@ export default function DMPanel({
 
   // Mark conversation read when viewing thread
   useEffect(() => {
-    if (view === "thread" && activePubkey) {
+    if (open && view === "thread" && activePubkey) {
       markConversationRead(activePubkey);
     }
-  }, [view, activePubkey, markConversationRead]);
+  }, [open, view, activePubkey, markConversationRead]);
 
   // Scroll to bottom when messages change
   const messages = activePubkey ? getMessages(activePubkey) : [];
@@ -255,8 +270,6 @@ export default function DMPanel({
     return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
 
-  if (!open) return null;
-
   return (
     <Modal
       open={open}
@@ -270,6 +283,7 @@ export default function DMPanel({
       }
       className="dm-panel-modal"
     >
+      <div key={view} className="dm-view t-page-enter" data-dir={viewDir}>
       {/* Contact Search View */}
       {view === "search" && (
         <ContactSearch
@@ -291,9 +305,11 @@ export default function DMPanel({
 
           {conversations.length === 0 ? (
             <div className="dm-empty-state">
-              {loadingHistory
-                ? "Loading conversations..."
-                : "No conversations yet — start one!"}
+              {loadingHistory ? (
+                <Shimmer text="Loading conversations..." />
+              ) : (
+                "No conversations yet — start one!"
+              )}
             </div>
           ) : (
             conversations.map((convo) => {
@@ -355,9 +371,11 @@ export default function DMPanel({
               <div className="dm-thread-messages">
                 {messages.length === 0 && (
                   <div className="dm-empty-state">
-                    {loadingThread
-                      ? "Loading messages..."
-                      : "Send a message to start the conversation"}
+                    {loadingThread ? (
+                      <Shimmer text="Loading messages..." />
+                    ) : (
+                      "Send a message to start the conversation"
+                    )}
                   </div>
                 )}
                 {messages.map((msg) => {
@@ -417,6 +435,7 @@ export default function DMPanel({
             </div>
           );
         })()}
+      </div>
     </Modal>
   );
 }

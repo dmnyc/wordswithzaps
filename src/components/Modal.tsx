@@ -1,6 +1,7 @@
 import { useEffect, useId } from "react";
 import type { ReactNode } from "react";
 import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
+import { presenceClass, usePresence } from "../hooks/usePresence";
 import "./Modal.css";
 
 interface ModalProps {
@@ -40,19 +41,22 @@ export function Modal({
     };
   }, [open, onClose]);
 
-  if (!open) return null;
+  // Stays mounted briefly after closing so it can animate out.
+  const { mounted, state } = usePresence(open, 150);
+  if (!mounted) return null;
+  const motion = presenceClass(state);
 
   return (
     <div
-      className="wwz-modal-overlay"
+      className={`wwz-modal-overlay t-modal-backdrop ${motion}`}
       onClick={(event) => {
-        if (event.target === event.currentTarget) {
+        if (open && event.target === event.currentTarget) {
           onClose();
         }
       }}
     >
       <div
-        className={`wwz-modal${className ? ` ${className}` : ""}`}
+        className={`wwz-modal t-modal ${motion}${className ? ` ${className}` : ""}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
@@ -73,6 +77,7 @@ export function Modal({
             className="wwz-modal-close"
             type="button"
             onClick={onClose}
+            disabled={!open}
             aria-label="Close"
           >
             &times;

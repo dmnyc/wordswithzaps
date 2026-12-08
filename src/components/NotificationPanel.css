@@ -41,7 +41,7 @@
     font-weight: 600;
     cursor: pointer;
     border-bottom: 2px solid transparent;
-    transition: all 0.15s;
+    transition: color var(--duration-quick) var(--ease-out);
 }
 
 .notification-tab:hover {
@@ -50,7 +50,11 @@
 
 .notification-tab.active {
     color: #ffcc00;
-    border-bottom-color: #ffcc00;
+}
+
+/* The sliding underline (from SlidingTabs) replaces the active border. */
+.notification-tabs .t-tabs-line-indicator {
+    color: #ffcc00;
 }
 
 .notification-panel-empty {
