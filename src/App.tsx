@@ -636,6 +636,7 @@ function App() {
             relayCount={relayCount}
             temporaryRelayCount={temporaryRelayCount}
             onOpenRelayList={handleOpenRelayList}
+            onOpenGame={handleGameStart}
           />
           <Lobby
             onGameStart={handleGameStart}
@@ -670,8 +671,10 @@ function App() {
             relayCount={relayCount}
             temporaryRelayCount={temporaryRelayCount}
             onOpenRelayList={handleOpenRelayList}
+            onOpenGame={handleGameStart}
           />
           <GameView
+            key={gameSession.gameId}
             gameId={gameSession.gameId}
             opponentPubkey={gameSession.opponentPubkey}
             onToast={showToast}

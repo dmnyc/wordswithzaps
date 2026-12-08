@@ -47,6 +47,7 @@ interface NavBarProps {
    * game board is visible (used on the game screen).
    */
   collapsible?: boolean;
+  onOpenGame?: (gameId: string, opponentPubkey: string) => void;
 }
 
 const NAV_COLLAPSED_KEY = "wwz_game_nav_collapsed";
@@ -93,6 +94,7 @@ export function NavBar({
   temporaryRelayCount,
   onOpenRelayList,
   collapsible = false,
+  onOpenGame,
 }: NavBarProps) {
   const [collapsedPref, setCollapsedPref] = useState(readNavCollapsed);
   const collapsed = collapsible && collapsedPref;
@@ -352,7 +354,7 @@ export function NavBar({
           </div>
         )}
 
-        <NotificationBell />
+        <NotificationBell onOpenGame={onOpenGame} />
 
         <button
           className="user-button"

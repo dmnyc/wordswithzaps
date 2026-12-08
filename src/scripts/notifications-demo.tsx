@@ -1,8 +1,10 @@
 /**
  * Dev-only playground for the notifications panel. Open with
  * ?demo=notifications on the dev server; add &open=1 to open the panel on
- * load (handy for screenshots). Uses the real NavBar and panel with fake zaps
- * and cached fake profiles; nothing touches relays.
+ * load (handy for screenshots). Uses the real NavBar and panel with fake zaps,
+ * game thread posts and cached fake profiles. Opening a game only logs it;
+ * posting a reply really publishes, so leave the composer alone unless you
+ * mean it.
  *
  * Resize to a phone width (480px or less) to see the full-screen sheet.
  */
@@ -40,17 +42,40 @@ let nextId = 0;
 // StrictMode runs effects twice in dev; only auto-open once.
 let autoOpened = false;
 
+const POSTS = [
+  { name: "Plebeian", content: "Your move! I left you a triple word lane, use it wisely 😏", hoursAgo: 0.5 },
+  { name: "Plebeian", content: "GG, that was close. Check https://wordswithzaps.top for the rematch", hoursAgo: 30 },
+  { name: "Tico 🇨🇷", content: "Pura vida! Nice opener #wordswithzaps", hoursAgo: 3 },
+  { name: "Wordsmith", content: "How did you even see QUIXOTIC there", hoursAgo: 50 },
+] as const;
+
 function sampleNotifications(): Notification[] {
   const now = Math.floor(Date.now() / 1000);
-  return PLAYERS.map((p, i) => ({
+  const zaps: Notification[] = PLAYERS.map((p, i) => ({
     id: `demo-${nextId++}`,
     type: "zap",
     fromPubkey: pubkeyFor(p.name),
     amount: p.amount,
     content: "content" in p ? p.content : undefined,
+    gameId: `demo-game-${p.name}`,
     createdAt: now - (i + 1) * 5400,
     read: i > 2,
   }));
+  const posts: Notification[] = POSTS.map((p, i) => {
+    const eventId = (nextId++).toString(16).padStart(64, "e");
+    return {
+      id: `thread_${eventId}`,
+      type: "thread",
+      fromPubkey: pubkeyFor(p.name),
+      content: p.content,
+      gameId: `demo-game-${p.name}`,
+      eventId,
+      tags: [["e", "f".repeat(64), "", "root", pubkeyFor(p.name)]],
+      createdAt: now - Math.round(p.hoursAgo * 3600),
+      read: i > 0,
+    };
+  });
+  return [...zaps, ...posts];
 }
 
 // The store persists to localStorage, which the real app shares on localhost.
@@ -107,11 +132,12 @@ export default function NotificationsDemo() {
         walletType="spark"
         connectionMethod="nip07"
         relayCount={5}
+        onOpenGame={(gameId, pubkey) => console.info("[demo] open game", gameId, pubkey)}
       />
       <div style={{ padding: 24, color: "#ccc", display: "grid", gap: 12, maxWidth: 520 }}>
         <h1 style={{ margin: 0, fontSize: 20 }}>Notifications demo</h1>
         <p style={{ margin: 0 }}>
-          Real NavBar and panel with fake zaps. Use the bell, or the buttons
+          Real NavBar and panel with fake zaps and game posts. Use the bell, or the buttons
           below. At 480px wide or less the panel opens as a full-screen sheet.
         </p>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

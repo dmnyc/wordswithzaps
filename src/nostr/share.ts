@@ -8,6 +8,15 @@ import {
   publishEvent,
 } from "./client";
 import { GAME_D_TAG_PREFIX, GAME_KIND } from "../types/nostr";
+import {
+  buildThreadReplyTags,
+  gameAddressOf,
+  gameIdFromAddress,
+  hashtagTags,
+  isRelayHint,
+  rootOf,
+  type ThreadEventRef,
+} from "./threadReply";
 
 export type ShareMode =
   | "none"
@@ -201,26 +210,34 @@ export function buildGameThreadTags(options: {
     author?: string;
     relayHint?: string;
   } | null;
+  /** The poster, who is never p-tagged in their own post. */
+  selfPubkey?: string;
+  /** The post's text, for its hashtags. */
+  text?: string;
 }): string[][] {
-  const { gameAddress, recipientPubkey, thread, explicitReplyTo } = options;
+  const { gameAddress, recipientPubkey, thread, explicitReplyTo, selfPubkey, text } =
+    options;
   const tags: string[][] = [];
   const pSet = new Set<string>();
+  const self = selfPubkey?.toLowerCase();
 
   const addPubkey = (pk?: string) => {
-    if (pk && HEX_64_RE.test(pk)) {
+    if (pk && HEX_64_RE.test(pk) && pk.toLowerCase() !== self) {
       pSet.add(pk.toLowerCase());
     }
   };
+  // Relay hints are plain wss:// URLs or nothing.
+  const hintOf = (url?: string) => (isRelayHint(url) ? url : "");
 
   if (explicitReplyTo) {
-    const eTag = ["e", explicitReplyTo.eventId, explicitReplyTo.relayHint || "", "root"];
+    const eTag = ["e", explicitReplyTo.eventId, hintOf(explicitReplyTo.relayHint), "root"];
     if (explicitReplyTo.author && HEX_64_RE.test(explicitReplyTo.author)) {
       eTag.push(explicitReplyTo.author.toLowerCase());
     }
     tags.push(eTag);
     addPubkey(explicitReplyTo.author);
   } else if (thread) {
-    const relayHint = thread.relayHint || "";
+    const relayHint = hintOf(thread.relayHint);
     const rootTag = ["e", thread.rootEventId, relayHint, "root"];
     if (thread.rootAuthor && HEX_64_RE.test(thread.rootAuthor)) {
       rootTag.push(thread.rootAuthor.toLowerCase());
@@ -248,6 +265,9 @@ export function buildGameThreadTags(options: {
   }
 
   tags.push(["t", "wordswithzaps"]);
+  for (const t of hashtagTags(text || "")) {
+    if (t[1] !== "wordswithzaps") tags.push(t);
+  }
   tags.push(["client", "Words With Zaps"]);
 
   return tags;
@@ -382,9 +402,15 @@ export async function publishShareMessage(options: {
   replyTo?: string;
   gameContext?: GameThreadContext;
   gameThread?: GameThreadState | null;
-}): Promise<{ eventId?: string; thread?: GameThreadState | null }> {
+}): Promise<{
+  eventId?: string;
+  thread?: GameThreadState | null;
+  /** Relays that accepted the post. */
+  relays?: string[];
+}> {
   const { text, shareMode, recipientPubkey, replyTo, gameContext, gameThread } =
     options;
+  const selfPubkey = getCurrentUser()?.pubkey;
 
   const recipientReadRelays = recipientPubkey
     ? await fetchUserReadRelays(recipientPubkey).catch(() => [])
@@ -405,6 +431,8 @@ export async function publishShareMessage(options: {
       gameAddress,
       recipientPubkey,
       thread: activeThread,
+      selfPubkey,
+      text,
     });
     const event = createEvent(1, text, tags);
     const confirmedRelays = await publishEvent(event, {
@@ -441,7 +469,11 @@ export async function publishShareMessage(options: {
       }
     }
 
-    return { eventId: event.id, thread: updatedThread };
+    return {
+      eventId: event.id,
+      thread: updatedThread,
+      relays: Array.from(confirmedRelays).map((r) => r.url),
+    };
   }
 
   if (shareMode === "public") {
@@ -449,6 +481,8 @@ export async function publishShareMessage(options: {
       gameAddress,
       recipientPubkey,
       thread: null,
+      selfPubkey,
+      text,
     });
     const event = createEvent(1, text, tags);
     const confirmedRelays = await publishEvent(event, {
@@ -470,7 +504,10 @@ export async function publishShareMessage(options: {
       });
     }
 
-    return { eventId: event.id };
+    return {
+      eventId: event.id,
+      relays: Array.from(confirmedRelays).map((r) => r.url),
+    };
   }
 
   if (shareMode === "public-reply") {
@@ -479,6 +516,8 @@ export async function publishShareMessage(options: {
       gameAddress,
       recipientPubkey,
       explicitReplyTo: target,
+      selfPubkey,
+      text,
     });
     const replyEvent = createEvent(1, text, tags);
     const confirmedRelays = await publishEvent(replyEvent, {
@@ -501,8 +540,185 @@ export async function publishShareMessage(options: {
       });
     }
 
-    return { eventId: replyEvent.id };
+    return {
+      eventId: replyEvent.id,
+      relays: Array.from(confirmedRelays).map((r) => r.url),
+    };
   }
 
   return {};
+}
+
+export interface GameThreadPost {
+  id: string;
+  pubkey: string;
+  content: string;
+  created_at: number;
+  tags: string[][];
+}
+
+/**
+ * Load every post in a game's public thread: the players' own `a`-tagged game
+ * posts, the root post (which may be an external note the game replied to),
+ * and replies from anyone to that root. Sorted oldest first.
+ */
+export async function fetchGameThreadPosts(
+  context: GameThreadContext,
+  thread: GameThreadState | null,
+): Promise<{ posts: GameThreadPost[]; thread: GameThreadState | null }> {
+  const gameAddress = getGameThreadAddress(context.gameId, context.playerOne);
+  const authors = Array.from(
+    new Set([context.playerOne, context.playerTwo].filter(Boolean) as string[]),
+  );
+  const discovery = await getDiscoveryRelayUrls(authors).catch(() => []);
+  const relayUrls = thread?.relayHint
+    ? [...discovery, thread.relayHint]
+    : discovery;
+  const opts = { relayUrls, timeoutMs: 6000 };
+
+  const gamePostsPromise = fetchEvents(
+    { kinds: [1], authors, "#a": [gameAddress], limit: 100 },
+    opts,
+  );
+  const fetchRootAndReplies = async (rootId: string) =>
+    Promise.all([
+      fetchEvents({ ids: [rootId], limit: 1 }, opts),
+      fetchEvents({ kinds: [1], "#e": [rootId], limit: 200 }, opts),
+    ]).then(([root, replies]) => [...root, ...replies]);
+
+  const [gamePosts, threadPosts] = await Promise.all([
+    gamePostsPromise,
+    thread?.rootEventId
+      ? fetchRootAndReplies(thread.rootEventId)
+      : Promise.resolve([]),
+  ]);
+
+  // The thread root may only be known once the game posts are in.
+  let resolved = mergeThreadStates(
+    thread,
+    resolveGameThreadFromEvents(
+      gamePosts.map((ev) => ({
+        id: ev.id,
+        pubkey: ev.pubkey,
+        created_at: ev.created_at,
+        tags: ev.tags,
+      })),
+    ),
+  );
+  let extra: typeof threadPosts = [];
+  if (resolved?.rootEventId && resolved.rootEventId !== thread?.rootEventId) {
+    extra = await fetchRootAndReplies(resolved.rootEventId);
+  }
+
+  const byId = new Map<string, GameThreadPost>();
+  for (const ev of [...gamePosts, ...threadPosts, ...extra]) {
+    if (!ev.id || ev.kind !== 1 || byId.has(ev.id)) continue;
+    byId.set(ev.id, {
+      id: ev.id,
+      pubkey: ev.pubkey,
+      content: ev.content,
+      created_at: ev.created_at ?? 0,
+      tags: ev.tags,
+    });
+  }
+  const posts = Array.from(byId.values()).sort(
+    (a, b) => a.created_at - b.created_at,
+  );
+
+  if (resolved && context.gameId) {
+    // Keep the cached "last post" current so new replies chain correctly.
+    // Only the players' posts count, so a stranger's reply never becomes the
+    // parent (and a tagged recipient) of the next turn post.
+    const playerPosts = posts.filter((p) => authors.includes(p.pubkey));
+    const last = playerPosts[playerPosts.length - 1];
+    if (last && last.created_at >= resolved.lastCreatedAt) {
+      resolved = {
+        ...resolved,
+        lastEventId: last.id,
+        lastAuthor: last.pubkey,
+        lastCreatedAt: last.created_at,
+        postCount: Math.max(resolved.postCount, posts.length),
+      };
+    }
+    saveGameThreadCache(context.gameId, resolved);
+  }
+
+  return { posts, thread: resolved };
+}
+
+/**
+ * The game a thread root belongs to, from the threads this device has seen
+ * (each game's thread is cached under its game id).
+ */
+export function findGameIdForThreadRoot(rootEventId: string): string | undefined {
+  const target = rootEventId.toLowerCase();
+  for (const [gameId, state] of _threadCache) {
+    if (state.rootEventId.toLowerCase() === target) return gameId;
+  }
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith(THREAD_STORAGE_PREFIX)) continue;
+      const gameId = key.slice(THREAD_STORAGE_PREFIX.length);
+      const state = getCachedGameThread(gameId);
+      if (state?.rootEventId.toLowerCase() === target) return gameId;
+    }
+  } catch {
+    // storage unavailable
+  }
+  return undefined;
+}
+
+/**
+ * Reply to one post in a game thread (or any post that mentions the player):
+ * NIP-10 tags with hints and authors, the game's `a` tag when known, and
+ * everyone in the conversation but the replier p-tagged. Keeps the game's
+ * thread cache current so the next turn post continues the same thread.
+ */
+export async function publishThreadReply(options: {
+  text: string;
+  parent: ThreadEventRef;
+  gameId?: string;
+  gameAddress?: string;
+}): Promise<{ eventId?: string; relays: string[] }> {
+  const { text, parent } = options;
+  const self = getCurrentUser()?.pubkey;
+  const gameAddress = options.gameAddress ?? gameAddressOf(parent.tags);
+  const gameId =
+    options.gameId ?? gameIdFromAddress(gameAddress) ?? findGameIdForThreadRoot(rootOf(parent).id);
+  const cached = gameId ? getCachedGameThread(gameId) : null;
+  const tags = buildThreadReplyTags({
+    parent,
+    selfPubkey: self,
+    text,
+    gameAddress,
+    relayHintFor: () => cached?.relayHint,
+  });
+
+  const recipients = Array.from(
+    new Set(tags.filter((t) => t[0] === "p").map((t) => t[1])),
+  );
+  const readRelays = (
+    await Promise.all(recipients.slice(0, 5).map((pk) => fetchUserReadRelays(pk).catch(() => [])))
+  ).flat();
+
+  const event = createEvent(1, text, tags);
+  const confirmed = await publishEvent(event, { additionalRelays: readRelays });
+  const relays = Array.from(confirmed).map((r) => r.url);
+
+  if (event.id && gameId) {
+    const root = rootOf(parent);
+    const createdAt = event.created_at || Math.floor(Date.now() / 1000);
+    saveGameThreadCache(gameId, {
+      rootEventId: cached?.rootEventId || root.id,
+      rootAuthor: cached?.rootAuthor || root.pubkey || parent.pubkey,
+      lastEventId: event.id,
+      lastAuthor: event.pubkey || self || "",
+      lastCreatedAt: createdAt,
+      postCount: (cached?.postCount || 0) + 1,
+      relayHint: cached?.relayHint || (isRelayHint(relays[0]) ? relays[0] : undefined),
+    });
+  }
+
+  return { eventId: event.id, relays };
 }

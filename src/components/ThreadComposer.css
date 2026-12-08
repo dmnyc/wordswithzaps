@@ -1,0 +1,135 @@
+.thread-composer-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.tc-context {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-muted, #9a9a9a);
+}
+
+.tc-context-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tc-context-cancel {
+    border: none;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text, #f5f5f5);
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.tc-input {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 44px;
+    max-height: 180px;
+    resize: none;
+    overflow-y: auto;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: var(--bg-soft, #141414);
+    color: var(--text, #f5f5f5);
+    font: inherit;
+    /* 16px keeps iOS from zooming on focus */
+    font-size: 16px;
+    line-height: 1.4;
+    padding: 9px 12px;
+}
+
+.tc-input:focus {
+    outline: none;
+    border-color: rgba(255, 204, 0, 0.5);
+}
+
+.tc-input:disabled {
+    opacity: 0.7;
+}
+
+.tc-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.tc-status {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--text-muted, #9a9a9a);
+}
+
+.tc-hint {
+    opacity: 0.8;
+}
+
+.tc-ok {
+    color: #68d391;
+}
+
+.tc-warn {
+    color: #f6c453;
+}
+
+.tc-error {
+    color: #ff8b8b;
+}
+
+.tc-link {
+    border: none;
+    background: none;
+    padding: 0;
+    color: var(--accent, #ffcc00);
+    font: inherit;
+    cursor: pointer;
+    text-decoration: underline;
+}
+
+.tc-counter {
+    font-size: 11px;
+    color: var(--text-muted, #9a9a9a);
+    font-variant-numeric: tabular-nums;
+}
+
+.tc-counter.full {
+    color: #ff8b8b;
+}
+
+.tc-btn {
+    flex: none;
+    border: none;
+    border-radius: 8px;
+    padding: 7px 16px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.tc-btn.primary {
+    background: linear-gradient(180deg, #ffcc00, #e6b800);
+    color: #0b0b0b;
+}
+
+.tc-btn.primary:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.tc-btn.secondary {
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--text, #f5f5f5);
+}
