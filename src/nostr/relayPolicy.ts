@@ -1,4 +1,5 @@
 import type { Nip65RelayEntry } from "../types/nostr";
+import { isAllowedRelayUrl } from "../utils/secureUrl";
 
 /**
  * Curated pool of open, free relays a brand-new key can write to, offered when
@@ -63,11 +64,12 @@ export function normalizeStarterRelayUrl(url: string): string {
 }
 
 /**
- * Validate whether a normalized URL is a syntactically valid ws:// or wss:// relay URL.
+ * Validate whether a normalized URL is a relay the app may connect to: a
+ * syntactically valid wss:// URL on a public host (local relays in dev only).
  */
 export function isValidRelayUrl(url: string): boolean {
   const normalized = normalizeStarterRelayUrl(url);
-  if (!normalized.startsWith("wss://") && !normalized.startsWith("ws://")) {
+  if (!isAllowedRelayUrl(normalized)) {
     return false;
   }
   try {

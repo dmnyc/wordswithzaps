@@ -115,7 +115,7 @@ describe("Relay configuration & NIP-65 parsing", () => {
       ["r", "wss://space-marker.io", "   "],
       ["r", "wss://split.relay.io/", " Read "],
       ["r", "WSS://SPLIT.RELAY.IO", "write"],
-      ["r", "ws://local.relay:8080/", "read"],
+      ["r", "ws://local.relay:8080/", "read"], // plain ws:// to a public host is insecure
     ];
 
     const parsed = parseNip65RelayList(tags);
@@ -124,7 +124,6 @@ describe("Relay configuration & NIP-65 parsing", () => {
       "wss://empty-marker.io",
       "wss://space-marker.io",
       "wss://split.relay.io",
-      "ws://local.relay:8080",
     ]);
     expect(parsed.write).toEqual([
       "wss://empty-marker.io",
@@ -135,7 +134,6 @@ describe("Relay configuration & NIP-65 parsing", () => {
       "wss://empty-marker.io",
       "wss://space-marker.io",
       "wss://split.relay.io",
-      "ws://local.relay:8080",
     ]);
   });
 

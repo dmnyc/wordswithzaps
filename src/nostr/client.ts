@@ -11,6 +11,7 @@ import NDK, {
   type NDKSigner,
   type NostrEvent,
 } from "@nostr-dev-kit/ndk";
+import { isAllowedRelayUrl } from "../utils/secureUrl";
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import { nip19 } from "nostr-tools";
 import {
@@ -182,7 +183,7 @@ export function mergeRelayUrls(
 
     for (const relay of relays) {
       const normalized = normalizeRelayUrl(relay);
-      if (normalized.startsWith("wss://") || normalized.startsWith("ws://")) {
+      if (isAllowedRelayUrl(normalized)) {
         relaySet.add(normalized);
       }
     }
@@ -215,6 +216,9 @@ export async function initializeNDK(
     // loadUserRelays). NDK's default would also add every relay in the user's
     // list AND the browser extension's own relay list, uncapped.
     autoConnectUserRelays: false,
+    // Last line of defense for relays NDK picks on its own (outbox model,
+    // relay hints): never open insecure or private-network sockets.
+    relayConnectionFilter: (url) => isAllowedRelayUrl(url),
   });
   markCoreRelays(relays);
   watchTabVisibility();
@@ -706,7 +710,7 @@ export function parseNip65RelayList(tags: string[][]): UserRelayList {
   for (const tag of tags) {
     if (tag[0] !== "r" || !tag[1]) continue;
     const normalized = normalizeRelayUrl(tag[1]);
-    if (!normalized.startsWith("wss://") && !normalized.startsWith("ws://")) {
+    if (!isAllowedRelayUrl(normalized)) {
       continue;
     }
 
@@ -815,7 +819,7 @@ export function getExpandedRelayList(
   for (const relay of userRelays) {
     if (relaySet.size >= maxRelays) break;
     const normalized = normalizeRelayUrl(relay);
-    if (normalized.startsWith("wss://") || normalized.startsWith("ws://")) {
+    if (isAllowedRelayUrl(normalized)) {
       relaySet.add(normalized);
     }
   }
