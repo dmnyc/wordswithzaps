@@ -106,6 +106,9 @@ export function attachTouchDrag(
   let dragging = false;
   let ghost: HTMLElement | null = null;
   let highlighted: Highlight | null = null;
+  // Outline of the target square drawn above the lifted tile, which would
+  // otherwise cover the square's own highlight.
+  let marker: HTMLElement | null = null;
   let active: TouchDragOptions | null = null;
   let suppressClickUntil = 0;
 
@@ -126,6 +129,22 @@ export function attachTouchDrag(
     highlighted?.el.classList.remove(...highlighted.classes);
     next?.el.classList.add(...next.classes);
     highlighted = next;
+
+    if (next?.el.hasAttribute("data-cell")) {
+      const r = next.el.getBoundingClientRect();
+      if (!marker) {
+        marker = document.createElement("div");
+        marker.className = "tile-drop-marker";
+        marker.setAttribute("aria-hidden", "true");
+        document.body.appendChild(marker);
+      }
+      marker.style.transform = `translate(${r.left}px, ${r.top}px)`;
+      marker.style.width = `${r.width}px`;
+      marker.style.height = `${r.height}px`;
+    } else {
+      marker?.remove();
+      marker = null;
+    }
   };
 
   // Aim with the lifted tile, except over the rack: there the lifted tile sits

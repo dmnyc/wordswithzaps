@@ -213,3 +213,19 @@
         0 8px 18px rgba(0, 0, 0, 0.45),
         inset 0 1px 0 rgba(255, 255, 255, 0.4);
 }
+
+/* Outline of the square a touch-dragged tile will drop on, drawn above the
+   lifted tile so the target stays visible. */
+.tile-drop-marker {
+    position: fixed;
+    left: 0;
+    top: 0;
+    box-sizing: border-box;
+    border: 2px solid #ffcc00;
+    border-radius: 3px;
+    box-shadow:
+        0 0 8px rgba(255, 204, 0, 0.8),
+        inset 0 0 6px rgba(255, 204, 0, 0.5);
+    z-index: 2001;
+    pointer-events: none;
+}
