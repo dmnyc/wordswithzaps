@@ -23,8 +23,8 @@ import {
   getCoreRelayUrls,
   getNDK,
   initializeNDK,
+  limitRelayUrls,
   normalizeRelayUrl,
-  pinRelays,
 } from "../../src/nostr/client";
 
 type PoolInternals = {
@@ -39,12 +39,6 @@ async function waitFor(check: () => boolean, timeoutMs = 5000): Promise<void> {
   }
 }
 
-function poolHas(url: string): boolean {
-  return Array.from(getNDK().pool.relays.values()).some(
-    (r) => normalizeRelayUrl(r.url) === normalizeRelayUrl(url),
-  );
-}
-
 function hasRemovalTimer(url: string): boolean {
   const timers = (getNDK().pool as unknown as PoolInternals).temporaryRelayTimers;
   return Array.from(timers.keys()).some(
@@ -56,17 +50,15 @@ describe("relay pool: core vs temporary relays", () => {
   const core = new DummyNostrRelay();
   const userRelay = new DummyNostrRelay();
   const opponent = new DummyNostrRelay();
-  const partner = new DummyNostrRelay();
   let urls: Record<string, string> = {};
 
   beforeAll(async () => {
-    const [c, u, o, p] = await Promise.all([
+    const [c, u, o] = await Promise.all([
       core.start(),
       userRelay.start(),
       opponent.start(),
-      partner.start(),
     ]);
-    urls = { core: c, user: u, opponent: o, partner: p };
+    urls = { core: c, user: u, opponent: o };
     dummyRelays.splice(0, dummyRelays.length, c);
     await initializeNDK({ relays: [c], autoConnect: true });
     await ensureNDK();
@@ -74,7 +66,7 @@ describe("relay pool: core vs temporary relays", () => {
 
   afterAll(async () => {
     disconnect();
-    await Promise.all([core.close(), userRelay.close(), opponent.close(), partner.close()]);
+    await Promise.all([core.close(), userRelay.close(), opponent.close()]);
   });
 
   it("does not let NDK add the user's or the extension's relays on its own", () => {
@@ -96,26 +88,13 @@ describe("relay pool: core vs temporary relays", () => {
     expect(hasRemovalTimer(urls.opponent)).toBe(true);
   });
 
-  it("pinRelays keeps a temporary relay from expiring and release removes it", async () => {
-    // Added the way a DM partner subscription adds relays: as a temporary.
-    NDKRelaySet.fromRelayUrls([urls.partner], getNDK(), true);
-    expect(hasRemovalTimer(urls.partner)).toBe(true);
-
-    const release = pinRelays([urls.partner]);
-    expect(hasRemovalTimer(urls.partner)).toBe(false);
-    expect(poolHas(urls.partner)).toBe(true);
-
-    // Still counted as temporary: it isn't one of the user's relays.
-    await waitFor(() => getConnectedRelayBreakdown().temporary >= 1);
-
-    release();
-    expect(poolHas(urls.partner)).toBe(false);
-  });
-
-  it("never removes a core relay when a pin on it is released", () => {
-    const release = pinRelays([urls.user]);
-    release();
-    expect(poolHas(urls.user)).toBe(true);
+  it("limitRelayUrls keeps pool and core relays but caps new temporary ones", () => {
+    const extras = Array.from({ length: 20 }, (_, i) => `wss://extra-${i}.example.com`);
+    const limited = limitRelayUrls([urls.core, urls.user, ...extras]);
+    expect(limited).toContain(normalizeRelayUrl(urls.core));
+    expect(limited).toContain(normalizeRelayUrl(urls.user));
+    // At most 8 relays that aren't already in the pool or the user's own.
+    expect(limited.filter((u) => u.includes("extra-")).length).toBe(8);
   });
 
   it("adding a relay to the user's list rescues it from temporary expiry", async () => {

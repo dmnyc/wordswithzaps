@@ -7,17 +7,13 @@ import {
   getDiscoveryRelayUrls,
   publishEvent,
 } from "./client";
-import { encryptDirectMessage } from "./encryption";
-import { sendNip17DM } from "./dm";
 import { GAME_D_TAG_PREFIX, GAME_KIND } from "../types/nostr";
 
 export type ShareMode =
   | "none"
   | "public-thread"
   | "public"
-  | "public-reply"
-  | "private"
-  | "private-dm";
+  | "public-reply";
 
 export interface GameThreadContext {
   gameId: string;
@@ -381,9 +377,7 @@ export async function publishShareMessage(options: {
   shareMode:
     | "public-thread"
     | "public"
-    | "public-reply"
-    | "private"
-    | "private-dm";
+    | "public-reply";
   recipientPubkey: string;
   replyTo?: string;
   gameContext?: GameThreadContext;
@@ -508,24 +502,6 @@ export async function publishShareMessage(options: {
     }
 
     return { eventId: replyEvent.id };
-  }
-
-  if (shareMode === "private-dm") {
-    if (!recipientPubkey) {
-      throw new Error("Opponent pubkey not available for DM.");
-    }
-    await sendNip17DM(recipientPubkey, text);
-    return {};
-  }
-
-  if (shareMode === "private") {
-    if (!recipientPubkey) {
-      throw new Error("Opponent pubkey not available for DM.");
-    }
-    const encrypted = await encryptDirectMessage(recipientPubkey, text);
-    const event = createEvent(4, encrypted, [["p", recipientPubkey]]);
-    await publishEvent(event, { additionalRelays: recipientReadRelays });
-    return { eventId: event.id };
   }
 
   return {};

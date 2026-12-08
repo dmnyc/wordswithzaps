@@ -224,32 +224,6 @@ a.player-profile-meta-item:hover {
     cursor: not-allowed;
 }
 
-/* Message button */
-.player-profile-message-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    padding: 10px 16px;
-    background: rgba(255, 255, 255, 0.08);
-    color: #eaeaea;
-    border: none;
-    border-radius: 8px;
-    font-size: 14px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: background 0.15s ease;
-}
-
-.player-profile-message-btn:hover {
-    background: rgba(255, 255, 255, 0.14);
-}
-
-.player-profile-message-btn .message-icon {
-    width: 16px;
-    height: 16px;
-}
-
 .player-profile-zap-btn .zap-icon {
     width: 16px;
     height: 16px;
@@ -281,10 +255,9 @@ a.player-profile-meta-item:hover {
     height: 16px;
 }
 
-/* Mobile: expand zap & message buttons to fill width, drop Jumble link to its own row */
+/* Mobile: expand the zap button to fill width, drop Jumble link to its own row */
 @media (max-width: 400px) {
-    .player-profile-zap-btn,
-    .player-profile-message-btn {
+    .player-profile-zap-btn {
         flex: 1;
     }
     .player-profile-link {

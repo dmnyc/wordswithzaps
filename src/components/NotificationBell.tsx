@@ -6,13 +6,7 @@ import { presenceClass, usePresence } from "../hooks/usePresence";
 import "./NotificationBell.css";
 import NotificationBadge from "./motion/NotificationBadge";
 
-interface NotificationBellProps {
-  onOpenMessages?: (pubkey?: string) => void;
-}
-
-export default function NotificationBell({
-  onOpenMessages,
-}: NotificationBellProps) {
+export default function NotificationBell() {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const { totalUnread } = useNotifications();
@@ -49,10 +43,6 @@ export default function NotificationBell({
         <NotificationPanel
           className={`t-dropdown ${presenceClass(panel.state)}`}
           onClose={() => setOpen(false)}
-          onOpenMessages={(pubkey) => {
-            setOpen(false);
-            onOpenMessages?.(pubkey);
-          }}
         />
       )}
     </div>

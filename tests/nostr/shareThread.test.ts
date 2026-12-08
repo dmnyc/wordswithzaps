@@ -22,10 +22,6 @@ vi.mock("../../src/nostr/encryption", () => ({
   encryptDirectMessage: vi.fn().mockResolvedValue("ciphertext"),
 }));
 
-vi.mock("../../src/nostr/dm", () => ({
-  sendNip17DM: vi.fn().mockResolvedValue(undefined),
-}));
-
 import {
   buildGameThreadTags,
   clearGameThreadCache,

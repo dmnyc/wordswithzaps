@@ -17,9 +17,7 @@ export interface UserSettings {
   shareMethodDefault:
     | "public-thread"
     | "public"
-    | "public-reply"
-    | "private"
-    | "private-dm";
+    | "public-reply";
   saveShareSetting: boolean;
   zapNudgeDefaultAmount: number;
   balanceHidden: boolean;
@@ -226,9 +224,7 @@ function getLocalSettings(): UserSettings {
         (localStorage.getItem("wordswithzaps_share_method_default") as
           | "public-thread"
           | "public"
-          | "public-reply"
-          | "private"
-          | "private-dm") || "public-thread",
+          | "public-reply") || "public-thread",
       saveShareSetting:
         localStorage.getItem("wordswithzaps_save_share_setting") !== "false",
       zapNudgeDefaultAmount:

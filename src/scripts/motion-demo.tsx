@@ -7,13 +7,12 @@ import NavBar from "../components/NavBar";
 import ScoreBoard from "../components/ScoreBoard";
 import GameControls from "../components/GameControls";
 import Modal from "../components/Modal";
+import ZapNudgeModal from "../components/ZapNudgeModal";
 import AppToast from "../components/motion/AppToast";
 import { usePresence } from "../hooks/usePresence";
 import NotificationBadge from "../components/motion/NotificationBadge";
-import SlidingTabs from "../components/motion/SlidingTabs";
 import Shimmer from "../components/motion/Shimmer";
 import { BellFilledIcon, BellIcon } from "../components/icons/NotificationIcons";
-import "../components/NotificationPanel.css";
 
 const ME = "a".repeat(64);
 const OPPONENT = "b".repeat(64);
@@ -27,8 +26,8 @@ export default function MotionDemo() {
   const [modalOpen, setModalOpen] = useState(false);
   const [balance, setBalance] = useState(21000);
   const [unread, setUnread] = useState(0);
-  const [tab, setTab] = useState<"all" | "zaps" | "messages">("all");
-  const [dmView, setDmView] = useState<"list" | "thread">("list");
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareHasThread, setShareHasThread] = useState(false);
 
   const [toast, setToast] = useState<{ id: number; message: string; tone: Tone } | null>(null);
   const [lastToast, setLastToast] = useState<typeof toast>(null);
@@ -155,45 +154,7 @@ export default function MotionDemo() {
         </section>
 
         <section className="motion-demo-card">
-          <h3>8. Notification tabs</h3>
-          <SlidingTabs
-            className="notification-tabs"
-            tabClassName="notification-tab"
-            active={tab}
-            onChange={setTab}
-            tabs={[
-              { id: "all", label: "All" },
-              { id: "zaps", label: "Zaps (3)" },
-              { id: "messages", label: "DMs (12)" },
-            ]}
-          />
-        </section>
-
-        <section className="motion-demo-card">
-          <h3>9. DM list ↔ conversation</h3>
-          <div
-            key={dmView}
-            className="t-page-enter motion-demo-dm"
-            data-dir={dmView === "list" ? "back" : "forward"}
-          >
-            {dmView === "list" ? (
-              <>
-                <strong>Messages</strong>
-                <button onClick={() => setDmView("thread")}>alice · "gg! rematch?" →</button>
-                <button onClick={() => setDmView("thread")}>bob · "nice bingo" →</button>
-              </>
-            ) : (
-              <>
-                <button onClick={() => setDmView("list")}>← Back</button>
-                <div className="motion-demo-bubble">gg! rematch?</div>
-                <div className="motion-demo-bubble mine">You're on ⚡</div>
-              </>
-            )}
-          </div>
-        </section>
-
-        <section className="motion-demo-card">
-          <h3>10. Wallet balance</h3>
+          <h3>8. Wallet balance</h3>
           <div className="motion-demo-row">
             <button onClick={() => setBalance((b) => b + 210)}>Receive 210 sats</button>
             <button onClick={() => setBalance((b) => Math.max(0, b - 1000))}>
@@ -204,7 +165,29 @@ export default function MotionDemo() {
         </section>
 
         <section className="motion-demo-card">
-          <h3>11. Loading shimmer</h3>
+          <h3>9. Post-move share</h3>
+          <div className="motion-demo-row">
+            <button
+              onClick={() => {
+                setShareHasThread(false);
+                setShareOpen(true);
+              }}
+            >
+              First move (starts thread)
+            </button>
+            <button
+              onClick={() => {
+                setShareHasThread(true);
+                setShareOpen(true);
+              }}
+            >
+              Later move (replies in thread)
+            </button>
+          </div>
+        </section>
+
+        <section className="motion-demo-card">
+          <h3>10. Loading shimmer</h3>
           <p>
             <Shimmer text="Loading game..." />
           </p>
@@ -228,6 +211,30 @@ export default function MotionDemo() {
       >
         <p>Scales in with the backdrop fading behind it. Close with the button, ×, Escape, or a click outside.</p>
       </Modal>
+
+      {shareOpen && (
+        <ZapNudgeModal
+          open={shareOpen}
+          word="TOXIN"
+          points={41}
+          myScore={41}
+          opponentScore={0}
+          opponentLabel="nodesy"
+          walletConnected
+          zapsDisabled={false}
+          sharePreviewText={`I'm challenging @nodesy to play #WordsWithZaps.\n\nI just played TOXIN for 41 points.\n\nJoin or start a new game here:\n\nhttps://www.wordswithzaps.top/?gameId=6bf81bf9-219d-4e13-a900-dafc75dae915&p=${ME}`}
+          gameThread={
+            shareHasThread
+              ? ({ rootId: "x".repeat(64), postCount: 3 } as unknown as import("../nostr/share").GameThreadState)
+              : null
+          }
+          onConfirm={({ shareMode, zapAmount }) => {
+            setShareOpen(false);
+            showToast(`Demo: share=${shareMode}, zap=${zapAmount}`, "info");
+          }}
+          onClose={() => setShareOpen(false)}
+        />
+      )}
 
       {toastPresence.mounted && shownToast && (
         <AppToast
@@ -275,7 +282,7 @@ export default function MotionDemo() {
         }
         .motion-demo-card h3 { font-size: 14px; color: var(--text); }
         .motion-demo-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-        .motion-demo-row > button, .motion-demo-dm button {
+        .motion-demo-row > button {
           padding: 8px 12px;
           border-radius: 8px;
           border: 1px solid rgba(255,255,255,0.1);
@@ -284,15 +291,6 @@ export default function MotionDemo() {
           cursor: pointer;
           text-align: left;
         }
-        .motion-demo-dm { display: flex; flex-direction: column; gap: 8px; min-height: 130px; }
-        .motion-demo-bubble {
-          align-self: flex-start;
-          background: var(--panel-elevated);
-          color: var(--text);
-          padding: 6px 12px;
-          border-radius: 12px;
-        }
-        .motion-demo-bubble.mine { align-self: flex-end; background: rgba(255,204,0,0.18); color: #ffcc00; }
       `}</style>
     </div>
   );

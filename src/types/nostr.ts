@@ -92,8 +92,6 @@ export const METADATA_RELAYS = [
 // NIP-65 relay list kind
 export const RELAY_LIST_KIND = 10002;
 
-// NIP-17 DM relay preferences kind
-export const DM_RELAY_KIND = 10050;
 
 // Gamestr leaderboard (kind 30762)
 export const GAMESTR_KIND = 30762;

@@ -217,6 +217,7 @@ export async function initializeNDK(
     autoConnectUserRelays: false,
   });
   markCoreRelays(relays);
+  watchTabVisibility();
 
   if (options.autoConnect !== false) {
     // Connect in background - don't block on relay connections
@@ -858,7 +859,7 @@ export async function getDiscoveryRelayUrls(
 // ── Core vs. temporary relays ─────────────────────────────────────────────
 //
 // "Core" relays are the ones the app deliberately keeps for the session: the
-// defaults, the user's capped NIP-65 list, and their DM inbox relays. Everything
+// defaults, and the user's capped NIP-65 list. Everything
 // else in NDK's pool is temporary (opponents' inboxes, metadata indexers,
 // outbox-model author relays) and comes and goes.
 
@@ -872,7 +873,7 @@ export function markCoreRelays(urls: string[]): void {
   }
 }
 
-/** The user's own relays for this session (defaults, NIP-65, DM inbox). */
+/** The user's own relays for this session (defaults, NIP-65). */
 export function getCoreRelayUrls(): string[] {
   return Array.from(coreRelayUrls).sort();
 }
@@ -883,6 +884,73 @@ function findPoolRelay(ndk: NDK, url: string): NDKRelay | undefined {
     if (normalizeRelayUrl(relay.url) === target) return relay;
   }
   return undefined;
+}
+
+// Ceiling for the whole relay pool. The user's own relays always get in; other
+// relays (opponents' inboxes, indexers, lookups) only fill what's left, and any
+// one request may add at most a few new ones. Each relay is a WebSocket, and
+// Chrome shares its socket limits across every tab and extension (signers
+// included), so an oversized pool can starve other apps.
+const MAX_POOL_RELAYS = 30;
+const MAX_NEW_TEMPORARY_PER_REQUEST = 8;
+
+/**
+ * Trim a relay list so it can't push the pool past its limits. Relays already
+ * in the pool and the user's own relays are always kept.
+ */
+export function limitRelayUrls(urls: string[]): string[] {
+  const merged = mergeRelayUrls(urls);
+  if (!ndkInstance) return merged;
+  const inPool = new Set(
+    Array.from(ndkInstance.pool.relays.values()).map((r) =>
+      normalizeRelayUrl(r.url),
+    ),
+  );
+  let budget = Math.min(
+    MAX_NEW_TEMPORARY_PER_REQUEST,
+    Math.max(0, MAX_POOL_RELAYS - inPool.size),
+  );
+  return merged.filter((url) => {
+    if (inPool.has(url) || coreRelayUrls.has(url)) return true;
+    if (budget > 0) {
+      budget--;
+      return true;
+    }
+    return false;
+  });
+}
+
+const BACKGROUND_TRIM_DELAY_MS = 60_000;
+let backgroundTrimTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Drop every relay that isn't one of the user's own. */
+function dropTemporaryRelays(): void {
+  if (!ndkInstance) return;
+  for (const relay of Array.from(ndkInstance.pool.relays.values())) {
+    if (!coreRelayUrls.has(normalizeRelayUrl(relay.url))) {
+      ndkInstance.pool.removeRelay(relay.url);
+    }
+  }
+}
+
+/**
+ * While the tab is in the background, keep only the user's own relays: after a
+ * minute hidden, temporary relays are closed. They're added back on demand.
+ */
+function watchTabVisibility(): void {
+  if (typeof document === "undefined") return;
+  document.addEventListener("visibilitychange", () => {
+    if (backgroundTrimTimer) {
+      clearTimeout(backgroundTrimTimer);
+      backgroundTrimTimer = null;
+    }
+    if (document.visibilityState === "hidden") {
+      backgroundTrimTimer = setTimeout(
+        dropTemporaryRelays,
+        BACKGROUND_TRIM_DELAY_MS,
+      );
+    }
+  });
 }
 
 /**
@@ -900,45 +968,6 @@ function cancelTemporaryRemoval(ndk: NDK, relay: NDKRelay): void {
     clearTimeout(timer);
     timers?.delete(relay.url);
   }
-}
-
-const pinnedRelayCounts = new Map<string, number>();
-
-/**
- * Keep relays connected for as long as a long-lived subscription needs them
- * (e.g. DM partners' relays). Returns a release function; when the last pin on
- * a non-core relay is released, it is removed from the pool.
- */
-export function pinRelays(urls: string[]): () => void {
-  const ndk = getNDK();
-  const pinned = mergeRelayUrls(urls);
-  for (const url of pinned) {
-    let relay = findPoolRelay(ndk, url);
-    if (!relay) {
-      relay = ndk.pool.getRelay(url, true, false);
-    } else {
-      cancelTemporaryRemoval(ndk, relay);
-      if (!isRelayConnected(relay)) relay.connect().catch(() => {});
-    }
-    pinnedRelayCounts.set(url, (pinnedRelayCounts.get(url) ?? 0) + 1);
-  }
-
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    for (const url of pinned) {
-      const remaining = (pinnedRelayCounts.get(url) ?? 1) - 1;
-      if (remaining > 0) {
-        pinnedRelayCounts.set(url, remaining);
-        continue;
-      }
-      pinnedRelayCounts.delete(url);
-      if (coreRelayUrls.has(url)) continue;
-      const relay = ndkInstance ? findPoolRelay(ndkInstance, url) : undefined;
-      if (relay) ndkInstance?.pool.removeRelay(relay.url);
-    }
-  };
 }
 
 export async function addRelaysToPool(relays: string[]): Promise<void> {
@@ -1029,7 +1058,7 @@ export function getConnectedRelayCount(): number {
 
 /**
  * Connected relays split into the user's own (core) and temporary ones
- * (opponents' inboxes, indexers, DM partners' relays, outbox lookups).
+ * (opponents' inboxes, indexers, outbox lookups).
  */
 export function getConnectedRelayBreakdown(): {
   core: number;
@@ -1114,7 +1143,7 @@ export function subscribeToEvents(
   const ndk = getNDK();
   const relaySet =
     options.relayUrls && options.relayUrls.length > 0
-      ? NDKRelaySet.fromRelayUrls(mergeRelayUrls(options.relayUrls), ndk, true)
+      ? NDKRelaySet.fromRelayUrls(limitRelayUrls(options.relayUrls), ndk, true)
       : undefined;
 
   const subscription = ndk.subscribe(filter, {
@@ -1179,7 +1208,7 @@ export async function fetchEvents(
 
   const relaySet =
     normalizedUrls.length > 0
-      ? NDKRelaySet.fromRelayUrls(normalizedUrls, ndk, true)
+      ? NDKRelaySet.fromRelayUrls(limitRelayUrls(normalizedUrls), ndk, true)
       : undefined;
 
   if (relaySet) {
@@ -1361,7 +1390,7 @@ export async function publishEvent(
     DEFAULT_RELAYS,
     additionalRelays,
   );
-  const relaySet = NDKRelaySet.fromRelayUrls(allRelayUrls, ndk, true);
+  const relaySet = NDKRelaySet.fromRelayUrls(limitRelayUrls(allRelayUrls), ndk, true);
 
   // Give newly-added opponent / inbox relays a chance to finish connecting before publishing
   if (additionalRelays && additionalRelays.length > 0) {
@@ -1440,7 +1469,7 @@ export async function checkNip65RelayListStatus(
       DEFAULT_RELAYS,
       METADATA_RELAYS,
     );
-    const relaySet = NDKRelaySet.fromRelayUrls(relayUrls, ndk, true);
+    const relaySet = NDKRelaySet.fromRelayUrls(limitRelayUrls(relayUrls), ndk, true);
 
     await waitForRelaySetReady(relaySet, Math.min(3000, timeoutMs));
 

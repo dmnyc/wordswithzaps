@@ -47,9 +47,9 @@ export interface UseNostrReturn {
   isConnecting: boolean;
   error: string | null;
   authMethod: AuthMethod;
-  /** Connected relays that are the user's own (defaults, NIP-65, DM inbox). */
+  /** Connected relays that are the user's own (defaults, NIP-65). */
   relayCount: number;
-  /** Connected temporary relays (opponents' inboxes, indexers, DM partners). */
+  /** Connected temporary relays (opponents' inboxes, indexers). */
   temporaryRelayCount: number;
   relayUrls: string[];
   connectedRelayUrls: string[];

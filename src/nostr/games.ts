@@ -5,6 +5,7 @@ import {
   getDiscoveryRelayUrls,
   getNDK,
   getRelayUrls,
+  limitRelayUrls,
   mergeRelayUrls,
 } from "./client";
 import { NDKRelaySet } from "@nostr-dev-kit/ndk";
@@ -535,7 +536,7 @@ export async function rebroadcastGame(gameId: string): Promise<number> {
   );
 
   // Create temporary relay set and give newly-added relays time to connect before publishing
-  const relaySet = NDKRelaySet.fromRelayUrls(allRelayUrls, ndk, true);
+  const relaySet = NDKRelaySet.fromRelayUrls(limitRelayUrls(allRelayUrls), ndk, true);
   await new Promise((resolve) => setTimeout(resolve, 1500));
   console.log(
     `[rebroadcast] Publishing to ${allRelayUrls.length} relays (${playerRelays.length} from players)`,
