@@ -34,7 +34,6 @@ import GameOverModal from "./GameOverModal";
 import AchievementModal from "./AchievementModal";
 import GameRulesModal from "./GameRulesModal";
 import Modal from "./Modal";
-import ZapAnimation from "./ZapAnimation";
 import { ZTileLoader } from "./ZTileLoader";
 import { detectAchievement, type Achievement } from "../utils/achievements";
 import { nip19 } from "nostr-tools";
@@ -144,7 +143,6 @@ export function GameView({
   );
   const [showVictoryCelebration, setShowVictoryCelebration] = useState(false);
   const [wordScorePop, setWordScorePop] = useState<WordScorePop | null>(null);
-  const [showZapAnimation, setShowZapAnimation] = useState(false);
   const [devBonusTiles, setDevBonusTiles] = useState<
     Record<string, string> | undefined
   >();
@@ -619,14 +617,11 @@ export function GameView({
     }, WORD_SCORE_POP_DURATION_MS);
   }, []);
 
+  // The zap animation is shown once by App, which also checks the user's
+  // zap animation setting.
   const triggerZapAnimation = useCallback(() => {
-    setShowZapAnimation(true);
     onZapSent?.();
   }, [onZapSent]);
-
-  const handleZapAnimationComplete = useCallback(() => {
-    setShowZapAnimation(false);
-  }, []);
 
   const handlePlay = useCallback(async () => {
     if (!validation?.valid) return;
@@ -1795,9 +1790,6 @@ export function GameView({
         onClose={() => setShowRulesModal(false)}
       />
 
-      {showZapAnimation && (
-        <ZapAnimation onComplete={handleZapAnimationComplete} />
-      )}
 
       <DevTools
         onTriggerVictory={handleDevTriggerVictory}

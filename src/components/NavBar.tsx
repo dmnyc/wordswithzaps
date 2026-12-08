@@ -10,6 +10,10 @@ import {
 } from "./icons/WalletIcons";
 import { WifiIcon } from "./icons/RelayIcons";
 import { updateSetting } from "../settings/nostrSettings";
+import {
+  getZapAnimationEnabled,
+  setZapAnimationEnabled,
+} from "../settings/appSettings";
 import NotificationBell from "./NotificationBell";
 import UserAvatar from "./UserAvatar";
 import { presenceClass, usePresence } from "../hooks/usePresence";
@@ -117,6 +121,13 @@ export function NavBar({
     </>
   );
   const [menuOpen, setMenuOpen] = useState(false);
+  const [zapAnimationOn, setZapAnimationOn] = useState(getZapAnimationEnabled);
+
+  // Settings can change from another device (synced via relays); re-read
+  // whenever the menu opens.
+  useEffect(() => {
+    if (menuOpen) setZapAnimationOn(getZapAnimationEnabled());
+  }, [menuOpen]);
   const [walletMenuOpen, setWalletMenuOpen] = useState(false);
   const [hideBalance, setHideBalance] = useState(() => {
     if (typeof window === "undefined") return false;
@@ -429,6 +440,21 @@ export function NavBar({
                 About
               </button>
             )}
+
+            <div className="menu-section">
+              <div className="menu-section-title">Preferences</div>
+              <label className="menu-toggle">
+                <input
+                  type="checkbox"
+                  checked={zapAnimationOn}
+                  onChange={(e) => {
+                    setZapAnimationOn(e.target.checked);
+                    setZapAnimationEnabled(e.target.checked);
+                  }}
+                />
+                <span>Zap animation</span>
+              </label>
+            </div>
 
             <div className="menu-section">
               <div className="menu-section-title">Connection</div>

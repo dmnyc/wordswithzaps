@@ -12,6 +12,7 @@ import AppToast from "../components/motion/AppToast";
 import { usePresence } from "../hooks/usePresence";
 import NotificationBadge from "../components/motion/NotificationBadge";
 import Shimmer from "../components/motion/Shimmer";
+import ZapAnimation from "../components/ZapAnimation";
 import { BellFilledIcon, BellIcon } from "../components/icons/NotificationIcons";
 
 const ME = "a".repeat(64);
@@ -26,6 +27,7 @@ export default function MotionDemo() {
   const [modalOpen, setModalOpen] = useState(false);
   const [balance, setBalance] = useState(21000);
   const [unread, setUnread] = useState(0);
+  const [zapAnimation, setZapAnimation] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [shareHasThread, setShareHasThread] = useState(false);
 
@@ -154,6 +156,25 @@ export default function MotionDemo() {
         </section>
 
         <section className="motion-demo-card">
+          <h3>Zap animation</h3>
+          <p>
+            Plays the post-zap lightning with a toast at the same time, like a
+            real zap. Should show exactly two bolts.
+          </p>
+          <div className="motion-demo-row">
+            <button
+              type="button"
+              onClick={() => {
+                setZapAnimation(true);
+                showToast("Sent 21 sats!", "success");
+              }}
+            >
+              Play zap animation
+            </button>
+          </div>
+        </section>
+
+        <section className="motion-demo-card">
           <h3>8. Wallet balance</h3>
           <div className="motion-demo-row">
             <button onClick={() => setBalance((b) => b + 210)}>Receive 210 sats</button>
@@ -243,6 +264,11 @@ export default function MotionDemo() {
           tone={shownToast.tone}
           closing={toastPresence.state === "closing"}
         />
+      )}
+
+      {zapAnimation && (
+        // Inline callback on purpose: parent re-renders must not add bolts.
+        <ZapAnimation onComplete={() => setZapAnimation(false)} />
       )}
 
       <style>{`

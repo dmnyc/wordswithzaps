@@ -22,6 +22,7 @@ export interface UserSettings {
   zapNudgeDefaultAmount: number;
   balanceHidden: boolean;
   publishToLeaderboard: boolean;
+  zapAnimation: boolean;
   dismissedGames: string[];
 }
 
@@ -33,6 +34,7 @@ const DEFAULT_SETTINGS: UserSettings = {
   zapNudgeDefaultAmount: 0,
   balanceHidden: false,
   publishToLeaderboard: false,
+  zapAnimation: true,
   dismissedGames: [],
 };
 
@@ -236,6 +238,8 @@ function getLocalSettings(): UserSettings {
         localStorage.getItem("wordswithzaps_balance_hidden") === "true",
       publishToLeaderboard:
         localStorage.getItem("wordswithzaps_publish_leaderboard") === "true",
+      zapAnimation:
+        localStorage.getItem("wordswithzaps_zap_animation") !== "false",
       dismissedGames: (() => {
         try {
           const stored = localStorage.getItem("wwz_dismissed_games");
@@ -284,6 +288,10 @@ function updateLocalStorage(settings: UserSettings): void {
     localStorage.setItem(
       "wordswithzaps_publish_leaderboard",
       String(settings.publishToLeaderboard),
+    );
+    localStorage.setItem(
+      "wordswithzaps_zap_animation",
+      String(settings.zapAnimation ?? true),
     );
     localStorage.setItem(
       "wwz_dismissed_games",
