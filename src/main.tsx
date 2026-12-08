@@ -7,9 +7,11 @@ import './motion.css'
 // Dev-only playgrounds with real components and fake data:
 //   http://localhost:<port>/?demo=motion
 //   http://localhost:<port>/?demo=notifications  (&open=1 opens the panel)
+//   http://localhost:<port>/?demo=drag  (tile dragging; try it with touch)
 const DEMOS = {
   motion: () => import('./scripts/motion-demo'),
   notifications: () => import('./scripts/notifications-demo'),
+  drag: () => import('./scripts/drag-demo'),
 } as const
 
 const demoName = new URLSearchParams(window.location.search).get('demo')

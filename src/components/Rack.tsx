@@ -1,5 +1,6 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import Tile from "./Tile";
+import { onTouchDrop, type TileDragPayload } from "../utils/touchDrag";
 import "./Rack.css";
 
 interface RackProps {
@@ -111,6 +112,19 @@ export function Rack({
     setDragOverIndex(null);
   }, []);
 
+  const moveTile = useCallback(
+    (sourceIndex: number, targetIndex: number) => {
+      if (!onReorder || sourceIndex === targetIndex || isNaN(sourceIndex))
+        return;
+      const newTiles = [...tiles];
+      const [removed] = newTiles.splice(sourceIndex, 1);
+      newTiles.splice(targetIndex, 0, removed);
+      onReorder(newTiles);
+      onSelectTile(null);
+    },
+    [tiles, onReorder, onSelectTile],
+  );
+
   const handleSlotDrop = useCallback(
     (event: React.DragEvent<HTMLDivElement>, targetIndex: number) => {
       event.preventDefault();
@@ -118,15 +132,8 @@ export function Rack({
 
       // Check for rack reorder
       const rackData = event.dataTransfer.getData("application/x-wwz-rack");
-      if (rackData && onReorder) {
-        const sourceIndex = parseInt(rackData, 10);
-        if (sourceIndex !== targetIndex && !isNaN(sourceIndex)) {
-          const newTiles = [...tiles];
-          const [removed] = newTiles.splice(sourceIndex, 1);
-          newTiles.splice(targetIndex, 0, removed);
-          onReorder(newTiles);
-          onSelectTile(null);
-        }
+      if (rackData) {
+        moveTile(parseInt(rackData, 10), targetIndex);
         return;
       }
 
@@ -143,8 +150,29 @@ export function Rack({
         }
       }
     },
-    [tiles, onReorder, onReturnTile, onSelectTile],
+    [moveTile, onReturnTile],
   );
+
+  // Touch drops: reorder onto a slot, or send a board tile back to the rack.
+  const rackRef = useRef<HTMLDivElement>(null);
+  const touchDropRef = useRef<(target: HTMLElement, from: TileDragPayload) => void>(
+    () => {},
+  );
+  touchDropRef.current = (target, from) => {
+    if (from.source === "board") {
+      onReturnTile?.(from.x, from.y);
+      return;
+    }
+    const slot = target.closest<HTMLElement>("[data-rack-slot]");
+    if (slot) moveTile(from.index, Number(slot.dataset.rackSlot));
+  };
+  useEffect(() => {
+    const el = rackRef.current;
+    if (!el) return;
+    return onTouchDrop(el, (payload, target) =>
+      touchDropRef.current(target, payload),
+    );
+  }, []);
 
   const handleRackDragOver = useCallback(
     (event: React.DragEvent<HTMLDivElement>) => {
@@ -174,6 +202,8 @@ export function Rack({
 
   return (
     <div
+      ref={rackRef}
+      data-rack
       className={`rack ${disabled ? "disabled" : ""}`}
       onDragOver={handleRackDragOver}
       onDrop={handleRackDrop}
@@ -193,6 +223,7 @@ export function Rack({
                   ? { animationDelay: `${index * 60}ms` }
                   : undefined
               }
+              data-rack-slot={index}
               onClick={() => handleClick(index)}
               onDragOver={(e) => handleSlotDragOver(e, index)}
               onDragLeave={handleSlotDragLeave}
@@ -204,6 +235,14 @@ export function Rack({
                 isDragging={draggingIndex === index}
                 onDragStart={handleDragStart(index)}
                 onDragEnd={handleDragEnd}
+                touchDrag={{
+                  payload: { source: "rack", index },
+                  onStart: () => {
+                    setDraggingIndex(index);
+                    onSelectTile(index);
+                  },
+                  onEnd: () => setDraggingIndex(null),
+                }}
               />
             </div>
           );

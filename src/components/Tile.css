@@ -188,3 +188,28 @@
         right: 0;
     }
 }
+
+/* Tiles a finger can drag: no page scroll, zoom, or long-press menu. */
+.tile[data-touch-drag] {
+    touch-action: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+/* The copy of a tile that follows the finger during a touch drag. */
+.tile.tile-touch-ghost {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 36px;
+    height: 36px;
+    margin: 0;
+    z-index: 2000;
+    pointer-events: none;
+    transition: none;
+    /* See-through enough to show the highlighted square underneath. */
+    opacity: 0.85;
+    box-shadow:
+        0 8px 18px rgba(0, 0, 0, 0.45),
+        inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
