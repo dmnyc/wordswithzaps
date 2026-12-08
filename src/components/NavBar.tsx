@@ -92,6 +92,17 @@ export function NavBar({
 }: NavBarProps) {
   const [collapsedPref, setCollapsedPref] = useState(readNavCollapsed);
   const collapsed = collapsible && collapsedPref;
+  const toggleCollapsed = () => {
+    setCollapsedPref((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(NAV_COLLAPSED_KEY, String(next));
+      } catch {
+        // ignore storage failures (private mode etc.)
+      }
+      return next;
+    });
+  };
   const temporaryRelays = temporaryRelayCount ?? 0;
   const relayCountTitle =
     temporaryRelays > 0
@@ -221,6 +232,27 @@ export function NavBar({
           className={`nav-logo abbr ${onBackToLobby ? "clickable" : ""}`}
           onClick={onBackToLobby}
         />
+        {collapsible && (
+          <button
+            type="button"
+            className="nav-dock-toggle"
+            onClick={toggleCollapsed}
+            title={collapsed ? "Show full menu bar" : "Compact menu bar"}
+            aria-label={collapsed ? "Show full menu bar" : "Compact menu bar"}
+            aria-pressed={collapsed}
+          >
+            <svg viewBox="0 0 12 12" aria-hidden="true">
+              <path
+                d={collapsed ? "M3 4.5l3 3 3-3" : "M3 7.5l3-3 3 3"}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+        )}
       </div>
 
       <div className="nav-right" ref={menuRef}>
@@ -360,25 +392,6 @@ export function NavBar({
                 }}
               >
                 Edit Profile
-              </button>
-            )}
-            {collapsible && (
-              <button
-                className="menu-item nav-dock-item"
-                onClick={() => {
-                  setMenuOpen(false);
-                  setCollapsedPref((prev) => {
-                    const next = !prev;
-                    try {
-                      localStorage.setItem(NAV_COLLAPSED_KEY, String(next));
-                    } catch {
-                      // ignore storage failures (private mode etc.)
-                    }
-                    return next;
-                  });
-                }}
-              >
-                {collapsed ? "Full bar" : "Compact bar"}
               </button>
             )}
             {onOpenSupportZap && (

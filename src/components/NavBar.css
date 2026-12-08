@@ -438,7 +438,8 @@
     }
 
     .main-nav.collapsed .nav-left {
-        padding: 10px 14px;
+        gap: 6px;
+        padding: 6px 6px 6px 14px;
     }
 
     .main-nav.collapsed .nav-right {
@@ -477,11 +478,37 @@
     }
 }
 
+/* Compact/full toggle beside the logo. */
+.nav-dock-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: #cfcfcf;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.nav-dock-toggle:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+}
+
+.nav-dock-toggle svg {
+    width: 14px;
+    height: 14px;
+}
+
 @media (max-width: 1339px) {
     /* The pills need the margins beside the 800px game column (about 260px
        each side), so below this width the game screen keeps the full bar and
-       the Compact bar option isn't offered. */
-    .menu-item.nav-dock-item {
+       the toggle isn't offered. */
+    .nav-dock-toggle {
         display: none;
     }
 }
