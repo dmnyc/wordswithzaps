@@ -153,6 +153,20 @@ Profiles and relay lists are looked up on indexer relays (purplepag.es, indexer.
 
 Bug reports and feature requests are welcome in [Issues](https://github.com/dmnyc/wordswithzaps/issues). For pull requests, branch from `main` and make sure `npm run build` and `npm run test:run` pass. [DEVNOTES.md](DEVNOTES.md) covers the game design and implementation details.
 
+## Credits
+
+Words With Zaps includes work by others. Thank you to:
+
+- **Nostr ostrich ("nostrich")** on post snapshots for Nostr words: designed by [SovrynMatt](https://github.com/SovrynMatt/Nostr-Website-Button-Design), who released it free to use. The path comes from the copy in Primal's web app.
+- **Word list:** `wwzwords1.txt` is the public-domain ENABLE word list, plus words added for this game (NOSTR, PUBKEY, ZAP and others).
+- **Spam filter:** the [nspam](https://huggingface.co/barrydeen/nspam) reply-spam model by Barry Deen (MIT), run with the feature pipeline from [Sidecar](https://github.com/dmnyc/sidecar). See [src/vendor/README.md](src/vendor/README.md).
+- **Emoji picker:** the emoji table and search come from [Sidecar](https://github.com/dmnyc/sidecar). Its data is built from [unicode-emoji-json](https://github.com/muan/unicode-emoji-json) (MIT) and [Emojibase](https://github.com/milesj/emojibase) (MIT), whose keywords are Unicode CLDR annotations ([Unicode License](https://www.unicode.org/license.txt)).
+- **Composer and key scanner:** the mention editor and the backup-sheet QR scanner are adapted from [Sidecar](https://github.com/dmnyc/sidecar).
+- **Icons:** [Tabler Icons](https://tabler.io/icons) (MIT), through react-icons.
+- **Fonts:** [Space Grotesk](https://fonts.google.com/specimen/Space+Grotesk) by Florian Karsten and [IBM Plex Sans](https://fonts.google.com/specimen/IBM+Plex+Sans) by IBM, both under the SIL Open Font License, served by Google Fonts.
+
+The art direction, colors and the sources of all symbols are in [docs/STYLE_GUIDE.md](docs/STYLE_GUIDE.md).
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

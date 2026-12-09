@@ -507,10 +507,10 @@ export function NavBar({
               </label>
               <label
                 className="menu-item icon-row menu-switch"
-                title="Attach an image of your word, score and the board to your move posts"
+                title="Attach a snapshot of your word, score and the board to your move posts"
               >
                 <TbPhoto className="menu-icon" aria-hidden="true" />
-                Move images in posts
+                Post snapshots
                 <input
                   type="checkbox"
                   role="switch"

@@ -49,7 +49,7 @@ export async function uploadMoveCard(
       alt: moveCardAlt(data),
     };
   } catch (err) {
-    if (controller.signal.aborted) throw new Error("The image upload timed out");
+    if (controller.signal.aborted) throw new Error("the upload timed out");
     throw err;
   } finally {
     clearTimeout(timer);

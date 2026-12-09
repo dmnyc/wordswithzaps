@@ -79,7 +79,73 @@ const DEMO_OPPONENT = "a".repeat(64);
 const DEMO_NPUB = "npub1424242424242424242424242424242424242424242424242424qamrcaj";
 const DEMO_LINK = "https://www.wordswithzaps.top/?gameId=6bf81bf9-219d-4e13-a900-dafc75dae915";
 
+// &bonus=1: Bitcoin and Nostr bonus words, today's card beside the 2.0 colors.
+const BONUS_SAMPLES: MoveCardData[] = [
+  SAMPLES[2],
+  {
+    word: "RELAY",
+    points: 44,
+    board: {
+      ...BASE,
+      "8,6": "R",
+      "8,7": "E",
+      "8,8": "L",
+      "8,9": "A",
+      "8,10": "Y",
+    },
+    placed: [6, 7, 8, 9, 10].map((y) => ({ x: 8, y })),
+    playerName: "Daniel",
+    opponentName: "Seth",
+    playerScore: 188,
+    opponentScore: 135,
+    bonusWords: ["RELAY"],
+  },
+  {
+    word: "SATS",
+    points: 30,
+    board: { ...BASE, "2,9": "S", "3,9": "A", "4,9": "T", "5,9": "S" },
+    placed: [2, 3, 4, 5].map((x) => ({ x, y: 9 })),
+    playerName: "Daniel",
+    opponentName: "Seth",
+    playerScore: 218,
+    opponentScore: 135,
+    bonusWords: ["SATS"],
+  },
+];
+
+function BonusCompare() {
+  const [pairs, setPairs] = useState<[string, string][]>([]);
+  useEffect(() => {
+    Promise.all(
+      BONUS_SAMPLES.map(async (s) => {
+        const [a, b] = await Promise.all([renderMoveCard(s), renderMoveCard(s, { bonusColors: true })]);
+        return [URL.createObjectURL(a), URL.createObjectURL(b)] as [string, string];
+      }),
+    ).then(setPairs);
+  }, []);
+  return (
+    <div style={{ padding: 24, display: "grid", gap: 28, color: "#ccc" }}>
+      {pairs.map(([a, b], i) => (
+        <div key={a} className="bonus-pair" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+          {[a, b].map((u, j) => (
+            <figure key={u} style={{ margin: 0 }}>
+              <figcaption style={{ fontSize: 14, marginBottom: 6 }}>
+                {BONUS_SAMPLES[i].word}: {j === 0 ? "today" : "2.0 colors"}
+              </figcaption>
+              <img src={u} alt="" style={{ width: "100%", borderRadius: 10, display: "block" }} />
+            </figure>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function MoveCardDemo() {
+  return new URLSearchParams(window.location.search).get("bonus") === "1" ? <BonusCompare /> : <MoveCards />;
+}
+
+function MoveCards() {
   const [urls, setUrls] = useState<string[]>([]);
   const [editorOpen, setEditorOpen] = useState(
     () => new URLSearchParams(window.location.search).get("editor") === "1",
@@ -130,7 +196,7 @@ export default function MoveCardDemo() {
         moveImageStatus={urls[0] ? "ready" : "drawing"}
         onConfirm={async ({ includeImage }) => {
           await new Promise((r) => setTimeout(r, 600));
-          if (includeImage) throw new Error("The move image didn't upload (demo). Nothing was posted. Try again, or uncheck \"Include image\".");
+          if (includeImage) throw new Error("The snapshot didn't upload (demo). Nothing was posted. Try again, or uncheck \"Include snapshot\".");
           setEditorOpen(false);
         }}
         onClose={() => setEditorOpen(false)}

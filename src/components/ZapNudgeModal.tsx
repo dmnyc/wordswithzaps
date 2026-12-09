@@ -282,11 +282,11 @@ export function ZapNudgeModal({
               gameLink={gameLink}
             />
             {moveImageStatus === "drawing" && (
-              <p className="zap-image-note">Drawing the move image…</p>
+              <p className="zap-image-note">Taking the snapshot…</p>
             )}
             {moveImageStatus === "failed" && (
               <p className="zap-image-note">
-                The move image couldn&apos;t be drawn, so this post is text only.
+                The snapshot couldn&apos;t be drawn, so this post is text only.
               </p>
             )}
             {imageReady && (
@@ -300,7 +300,7 @@ export function ZapNudgeModal({
                     setError(null);
                   }}
                 />
-                <span>Include image</span>
+                <span>Include snapshot</span>
                 {includeImage && (
                   <span className="zap-image-hint">Uploads to Blossom when you post.</span>
                 )}
@@ -365,7 +365,7 @@ export function ZapNudgeModal({
                 });
             }}
           >
-            {isSubmitting ? (withImage ? "Uploading image…" : "Sending…") : confirmLabel}
+            {isSubmitting ? (withImage ? "Uploading snapshot…" : "Sending…") : confirmLabel}
           </button>
         </div>
       </div>
