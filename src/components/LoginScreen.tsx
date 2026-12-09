@@ -830,43 +830,31 @@ export function LoginScreen({
           <div className="login-options">
             {signerEnv.collapseAlternativeSigners ? (
               <div className="login-onetap-stack">
+                <div className="login-onetap-status">
+                  <span className="login-onetap-dot" aria-hidden="true" />
+                  <span>{signerEnv.nip07ReadyBadgeText}</span>
+                </div>
+
                 <button
                   type="button"
-                  className="login-onetap-card"
+                  className="login-btn login-onetap-btn"
                   onClick={handleExtensionConnect}
                   disabled={isConnecting}
                 >
-                  <div className="login-onetap-top">
-                    <span className="login-onetap-badge">
-                      <span className="login-onetap-dot" aria-hidden="true" />
-                      {signerEnv.nip07ReadyBadgeText}
-                    </span>
-                    <span className="login-onetap-tag">One tap</span>
-                  </div>
-                  <div className="login-onetap-main">
-                    <div className="login-onetap-icon" aria-hidden="true">
-                      <BoltIcon />
-                    </div>
-                    <div className="login-onetap-body">
-                      <div className="login-onetap-title">
-                        {isConnecting
-                          ? "Waiting for approval…"
-                          : signerEnv.nip07Title}
-                      </div>
-                      <div className="login-onetap-desc">
-                        {isConnecting
-                          ? signerEnv.nip07ConnectingText
-                          : signerEnv.nip07Subtitle}
-                      </div>
-                    </div>
-                    <div className="login-onetap-arrow" aria-hidden="true">
-                      →
-                    </div>
-                  </div>
+                  <BoltIcon />
+                  <span>
+                    {isConnecting
+                      ? "Waiting for approval…"
+                      : signerEnv.nip07Title}
+                  </span>
                 </button>
 
                 <p className="login-onetap-note">
-                  {signerEnv.nip07ReassuranceText}
+                  {isConnecting
+                    ? signerEnv.nip07ConnectingText
+                    : signerEnv.clientName
+                      ? `Your keys stay safely inside ${signerEnv.clientName}.`
+                      : "Your keys stay safely in your Nostr signer."}
                 </p>
 
                 <button

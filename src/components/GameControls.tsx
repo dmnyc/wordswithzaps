@@ -1,3 +1,4 @@
+import { TbHandFingerRight } from "react-icons/tb";
 import "./GameControls.css";
 import SwapText from "./motion/SwapText";
 
@@ -8,9 +9,12 @@ interface GameControlsProps {
   isLoading: boolean;
   isMyTurn: boolean;
   gameOver: boolean;
+  canNudge?: boolean;
+  nudgeLabel?: string;
   pendingScore?: number;
   scorePop?: { id: number; points: number } | null;
   onPlay: () => void;
+  onNudge?: () => void;
   onPass: () => void;
   onExchange: () => void;
   onClear: () => void;
@@ -24,14 +28,19 @@ export function GameControls({
   isLoading,
   isMyTurn,
   gameOver,
+  canNudge = false,
+  nudgeLabel,
   pendingScore,
   scorePop = null,
   onPlay,
+  onNudge,
   onPass,
   onExchange,
   onClear,
   onShuffle,
 }: GameControlsProps) {
+  const showNudge = !isMyTurn && !gameOver && canNudge && Boolean(onNudge);
+
   return (
     <div className="game-controls">
       <div className="controls-left">
@@ -63,23 +72,35 @@ export function GameControls({
               +{scorePop.points}
             </span>
           )}
-          <button
-            className="control-btn primary play-btn"
-            onClick={onPlay}
-            disabled={!canPlay || isLoading}
-          >
-            <SwapText
-              text={
-                isLoading
-                  ? "Playing..."
-                  : gameOver
-                    ? "Game Over"
-                    : isMyTurn
-                      ? "Play Turn"
-                      : "Waiting for opponent"
-              }
-            />
-          </button>
+          {showNudge ? (
+            <button
+              className="control-btn play-btn nudge-btn"
+              onClick={onNudge}
+              disabled={isLoading}
+              title="Send a nudge to your opponent"
+            >
+              <TbHandFingerRight className="nudge-btn-icon" aria-hidden="true" />
+              <SwapText text={nudgeLabel ?? "Nudge opponent"} />
+            </button>
+          ) : (
+            <button
+              className="control-btn primary play-btn"
+              onClick={onPlay}
+              disabled={!canPlay || isLoading}
+            >
+              <SwapText
+                text={
+                  isLoading
+                    ? "Playing..."
+                    : gameOver
+                      ? "Game Over"
+                      : isMyTurn
+                        ? "Play Turn"
+                        : "Waiting for opponent"
+                }
+              />
+            </button>
+          )}
         </div>
       </div>
 

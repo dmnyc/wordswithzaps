@@ -202,6 +202,7 @@
 }
 
 .back-btn {
+    position: relative;
     background: rgba(255, 255, 255, 0.1);
 }
 
@@ -211,6 +212,24 @@
 
 .back-btn .action-icon {
     color: #fff;
+}
+
+.back-turn-badge {
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    box-sizing: border-box;
+    border-radius: 8px;
+    background: #ffcc00;
+    color: #0b0b0b;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
 }
 
 /* Desktop: say where it goes. The mobile row keeps the bare arrow. */

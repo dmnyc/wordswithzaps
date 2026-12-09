@@ -66,7 +66,7 @@ Each square is a 145° gradient with a light label.
 | On the board | `#e8e0c8 → #d8d0b8` | `#1a1a1a` |
 | This move (move card) | `#ffdb33 → #e0b000` | `#1a1a1a` |
 | Opponent's last move | board face + yellow glow `rgba(255,204,0,.6)` | `#1a1a1a` |
-| Blank | `#fbf8ef → #efe9d8`, dashed teal ring | teal `#1f6f8b`, no value |
+| Blank | `#fbf8ef → #efe9d8` | teal `#1f6f8b`, no value |
 | Bonus word, **1.12** (flat; board, snapshots and cards) | Bitcoin `#f7931a → #d57e16`, Nostr `#8a5cf6 → #774fd4` | white, shadow `rgba(0,0,0,.22)` |
 | Bonus word, **2.0** (metal) | bonus-word metal (below) | white, shadow `rgba(0,0,0,.3)` |
 

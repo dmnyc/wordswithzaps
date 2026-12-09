@@ -1,11 +1,7 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useGame } from "../hooks/useGame";
-import {
-  getCurrentUser,
-  onUserRelaysLoaded,
-  subscribeToEvents,
-  normalizeRelayUrl,
-} from "../nostr/client";
+import { useUserGames } from "../hooks/useUserGames";
+import { getCurrentUser } from "../nostr/client";
 import {
   fetchGameThread,
   getCachedGameThread,
@@ -16,14 +12,7 @@ import {
   type ShareMode,
 } from "../nostr/share";
 import { fetchProfile, normalizePubkey } from "../nostr/profiles";
-import { getGameLabel } from "../utils/gameLabel";
-import {
-  fetchUserGames,
-  loadCachedGames,
-  saveCachedGames,
-  type GameSummary,
-} from "../nostr/games";
-import { GAME_KIND } from "../types/nostr";
+import type { GameSummary } from "../nostr/games";
 import type { NostrProfile } from "../types/nostr";
 import OpponentSearch from "./OpponentSearch";
 import { ZTileLoader } from "./ZTileLoader";
@@ -32,6 +21,7 @@ import {
   TbCircleCheck,
   TbX,
   TbChevronDown,
+  TbSearch,
 } from "react-icons/tb";
 import { NudgeModal } from "./NudgeModal";
 import UserAvatar from "./UserAvatar";
@@ -42,6 +32,11 @@ import {
   isIdleGame,
   type DecayInfo,
 } from "../utils/gameDecay";
+import {
+  filterLobbyGames,
+  formatLobbyGameMeta,
+  isGameEnded,
+} from "../utils/userGames";
 import { declareGameAbandoned } from "../nostr/abandonGame";
 import { Modal } from "./Modal";
 import { useWallet } from "../hooks/useWallet";
@@ -78,9 +73,9 @@ export function Lobby({
   const [showJoinForm, setShowJoinForm] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [games, setGames] = useState<GameSummary[]>([]);
-  const [isLoadingGames, setIsLoadingGames] = useState(false);
   const [showEndedGames, setShowEndedGames] = useState(false);
+  const [showGameSearch, setShowGameSearch] = useState(false);
+  const [gameSearchQuery, setGameSearchQuery] = useState("");
   const [visibleLimit, setVisibleLimit] = useState(10);
   const [showIdleGames, setShowIdleGames] = useState(false);
   const [abandoningIds, setAbandoningIds] = useState<Set<string>>(
@@ -98,14 +93,16 @@ export function Lobby({
     game: GameSummary;
     decay: DecayInfo;
   } | null>(null);
-  const refreshTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const isLoadingRef = useRef(false);
-  // Relays the last load looked on; a later relay list only triggers a new
-  // load if it adds relays to these.
-  const searchedRelaysRef = useRef<Set<string>>(new Set());
-  const reloadQueuedRef = useRef(false);
+  const gameSearchInputRef = useRef<HTMLInputElement>(null);
 
   const { createGame } = useGame();
+  const {
+    games,
+    isLoading: isLoadingGames,
+    refresh: loadGames,
+    scheduleRefresh,
+    syncFromCache,
+  } = useUserGames();
   const { zapUser, state: walletState } = useWallet();
   const isWalletConnected = walletState.connected;
   const user = getCurrentUser();
@@ -120,103 +117,13 @@ export function Lobby({
     }
   }, [prefillGameId, prefillError, joinGameId]);
 
-  // Load cached games on mount for instant display
   useEffect(() => {
-    if (!user?.pubkey) return;
-    const cached = loadCachedGames(user.pubkey);
-    if (cached.length > 0) {
-      setGames(cached);
+    if (showGameSearch) {
+      gameSearchInputRef.current?.focus();
     }
-  }, [user?.pubkey]);
+  }, [showGameSearch]);
 
-  const loadGames = useCallback(async () => {
-    if (!user?.pubkey) return;
-    // One load at a time; a request meanwhile runs once when it finishes.
-    if (isLoadingRef.current) {
-      reloadQueuedRef.current = true;
-      return;
-    }
-    isLoadingRef.current = true;
-    setIsLoadingGames(true);
-    try {
-      const cached = loadCachedGames(user.pubkey);
-      const results = await fetchUserGames(user.pubkey, 200, cached, {
-        // Show games as their latest state comes in.
-        onUpdate: (known) => {
-          if (known.length > 0) setGames(known);
-        },
-        onRelays: (urls) => {
-          searchedRelaysRef.current = new Set(urls.map(normalizeRelayUrl));
-        },
-      });
-      setGames(results);
-      saveCachedGames(user.pubkey, results);
-    } catch (err) {
-      console.error("Failed to load games:", err);
-    } finally {
-      isLoadingRef.current = false;
-      setIsLoadingGames(false);
-      if (reloadQueuedRef.current) {
-        reloadQueuedRef.current = false;
-        void loadGames();
-      }
-    }
-  }, [user?.pubkey]);
-
-  const scheduleRefresh = useCallback(() => {
-    // Skip if a load is already in progress
-    if (isLoadingRef.current) return;
-    if (refreshTimeoutRef.current) return;
-    refreshTimeoutRef.current = setTimeout(() => {
-      refreshTimeoutRef.current = null;
-      loadGames();
-    }, 500);
-  }, [loadGames]);
-
-  useEffect(() => {
-    if (!user?.pubkey) return;
-
-    const filter = {
-      kinds: [GAME_KIND],
-      "#p": [user.pubkey],
-      since: Math.floor(Date.now() / 1000),
-    };
-
-    const subscription = subscribeToEvents(filter, () => scheduleRefresh());
-    let nip65Sub: { unsubscribe: () => void } | null = null;
-
-    // When the user's NIP-65 read+write relays finish loading after login,
-    // widen our live subscription and re-run discovery so invites sitting on
-    // NIP-65 inbox relays appear immediately.
-    const unsubscribeRelays = onUserRelaysLoaded((loadedPubkey, relays) => {
-      if (loadedPubkey !== user.pubkey) return;
-      nip65Sub?.unsubscribe();
-      nip65Sub = subscribeToEvents(filter, () => scheduleRefresh(), undefined, {
-        relayUrls: relays,
-      });
-      // The lobby's own load already looks on your relay list, so only load
-      // again when this adds relays it didn't search.
-      const searched = searchedRelaysRef.current;
-      if (relays.some((r) => !searched.has(normalizeRelayUrl(r)))) loadGames();
-    });
-
-    const intervalId = window.setInterval(() => {
-      if (document.hidden) return;
-      loadGames();
-    }, 180000);
-
-    return () => {
-      subscription.unsubscribe();
-      nip65Sub?.unsubscribe();
-      unsubscribeRelays();
-      window.clearInterval(intervalId);
-      if (refreshTimeoutRef.current) {
-        clearTimeout(refreshTimeoutRef.current);
-        refreshTimeoutRef.current = null;
-      }
-    };
-  }, [user?.pubkey, loadGames, scheduleRefresh]);
-
+  // Refresh games when entering the lobby (cached list renders immediately).
   useEffect(() => {
     if (!user?.pubkey) return;
     loadGames();
@@ -277,11 +184,6 @@ export function Lobby({
 
   const isMyTurn = (game: GameSummary) => game.activePlayer === user?.pubkey;
 
-  const isGameEnded = (game: GameSummary) =>
-    game.status === "completed" ||
-    game.status === "abandoned" ||
-    game.status === "deleted";
-
   // Active games with no move in IDLE_HIDE_DAYS drop out of the main list
   // into a collapsed Idle section. "Show ended" brings everything back.
   const isIdle = (game: GameSummary) =>
@@ -317,14 +219,41 @@ export function Lobby({
   );
   const hasMore = filteredGames.length > visibleLimit;
 
-  // Load profiles only for visible opponents (not all games)
+  const hasSearchQuery = gameSearchQuery.trim().length > 0;
+  const searchableGames = useMemo(
+    () => (showEndedGames ? games : [...filteredGames, ...idleGames]),
+    [showEndedGames, games, filteredGames, idleGames],
+  );
+  const searchMatches = useMemo(
+    () =>
+      hasSearchQuery
+        ? filterLobbyGames(
+            searchableGames,
+            gameSearchQuery,
+            profiles,
+            user?.pubkey,
+          )
+        : [],
+    [hasSearchQuery, searchableGames, gameSearchQuery, profiles, user?.pubkey],
+  );
+
+  // Load profiles for visible opponents — and for all searchable opponents once
+  // the local filter is opened so idle/paginated games match by player name.
   useEffect(() => {
     if (!user?.pubkey) return;
     const pubkeys = new Set<string>();
-    const shown = showIdleGames ? [...visibleGames, ...idleGames] : visibleGames;
+    const shown = showGameSearch
+      ? searchableGames
+      : showIdleGames
+        ? [...visibleGames, ...idleGames]
+        : visibleGames;
     for (const game of shown) {
-      if (game.opponentPubkey) {
-        pubkeys.add(game.opponentPubkey);
+      const pk =
+        game.opponentPubkey ||
+        game.players.find((p) => p !== user.pubkey) ||
+        "";
+      if (pk) {
+        pubkeys.add(pk);
       }
     }
 
@@ -362,7 +291,14 @@ export function Lobby({
       canceled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.pubkey, visibleGames, idleGames, showIdleGames]);
+  }, [
+    user?.pubkey,
+    visibleGames,
+    idleGames,
+    showIdleGames,
+    showGameSearch,
+    searchableGames,
+  ]);
 
   // Auto-dismiss ended games after they've been shown once in the lobby,
   // so they're hidden on the next visit unless "Show ended" is toggled.
@@ -398,7 +334,7 @@ export function Lobby({
         getGameOpponent(game),
         user.pubkey,
       );
-      setGames(loadCachedGames(user.pubkey));
+      syncFromCache();
       return true;
     } catch (err) {
       console.error("Failed to declare game abandoned:", err);
@@ -450,6 +386,7 @@ export function Lobby({
     const dismissed = ended && isGameDismissed(game.gameId);
     const myTurn = isMyTurn(game);
     const scorePreview = getScorePreview(game);
+    const meta = formatLobbyGameMeta(game, user?.pubkey);
     const decay =
       !myTurn && !ended ? getDecayTier(game.updatedAt) : null;
 
@@ -487,12 +424,21 @@ export function Lobby({
             )}
           </div>
           <div className="game-subtext">
-            <span className="game-name">
-              {getGameLabel(game.gameId)}
-            </span>
             {scorePreview && (
               <span className="game-score">
                 {scorePreview.myScore} – {scorePreview.opponentScore}
+              </span>
+            )}
+            {meta.moveText && (
+              <span className="game-move-summary">
+                {scorePreview ? "· " : ""}
+                {meta.moveText}
+              </span>
+            )}
+            {meta.timeText && (
+              <span className="game-time">
+                {scorePreview || meta.moveText ? "· " : ""}
+                {meta.timeText}
               </span>
             )}
           </div>
@@ -804,6 +750,26 @@ export function Lobby({
         <div className="games-header">
           <h2>Your Games</h2>
           <div className="games-header-actions">
+            {(games.length > 3 || showGameSearch) && (
+              <button
+                type="button"
+                className={`text-btn icon-only ${showGameSearch ? "active" : ""}`}
+                onClick={() => {
+                  setShowGameSearch((prev) => {
+                    const next = !prev;
+                    if (!next) setGameSearchQuery("");
+                    return next;
+                  });
+                }}
+                title={showGameSearch ? "Close game filter" : "Filter your games"}
+                aria-label={
+                  showGameSearch ? "Close game filter" : "Filter your games"
+                }
+                aria-expanded={showGameSearch}
+              >
+                <TbSearch className="games-header-search-icon" aria-hidden="true" />
+              </button>
+            )}
             <button
               className="text-btn"
               onClick={loadGames}
@@ -833,62 +799,112 @@ export function Lobby({
           </div>
         </div>
 
-        {visibleGames.length === 0 && idleGames.length === 0 ? (
-          <div className="games-empty">
-            {isLoadingGames && games.length === 0 ? (
-              <ZTileLoader />
-            ) : games.length === 0 ? (
-              "No games yet"
-            ) : (
-              "No active games"
-            )}
-          </div>
-        ) : (
-          <div className={`games-list ${isLoadingGames ? "loading" : ""}`}>
-            {visibleGames.map((game) => renderGameCard(game))}
-            {hasMore && (
+        {showGameSearch && (
+          <div className="games-search-bar">
+            <TbSearch className="games-search-icon" aria-hidden="true" />
+            <input
+              ref={gameSearchInputRef}
+              type="text"
+              className="games-search-input"
+              placeholder="Filter your games by player or #ID…"
+              aria-label="Filter your games"
+              value={gameSearchQuery}
+              onChange={(e) => setGameSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  if (gameSearchQuery) {
+                    setGameSearchQuery("");
+                  } else {
+                    setShowGameSearch(false);
+                  }
+                }
+              }}
+            />
+            {gameSearchQuery && (
               <button
-                className="show-more-btn"
-                onClick={() => setVisibleLimit((prev) => prev + 10)}
+                type="button"
+                className="games-search-clear"
+                onClick={() => {
+                  setGameSearchQuery("");
+                  gameSearchInputRef.current?.focus();
+                }}
+                aria-label="Clear filter"
+                title="Clear filter"
               >
-                Show more ({filteredGames.length - visibleLimit} remaining)
+                <TbX aria-hidden="true" />
               </button>
             )}
           </div>
         )}
 
-        {idleGames.length > 0 && (
-          <div className="idle-games">
-            <button
-              className={`idle-toggle ${showIdleGames ? "open" : ""}`}
-              onClick={() => setShowIdleGames((prev) => !prev)}
-              aria-expanded={showIdleGames}
-            >
-              <span className="idle-toggle-label">
-                Idle games ({idleGames.length})
-              </span>
-              <span className="idle-toggle-hint">
-                No moves in {IDLE_HIDE_DAYS}+ days
-              </span>
-              <TbChevronDown className="idle-toggle-chevron" />
-            </button>
-            {showIdleGames && (
-              <>
-                {abandonableIdleGames.length > 0 && (
+        {hasSearchQuery ? (
+          searchMatches.length === 0 ? (
+            <div className="games-empty">No matching games</div>
+          ) : (
+            <div className={`games-list ${isLoadingGames ? "loading" : ""}`}>
+              {searchMatches.map((game) => renderGameCard(game))}
+            </div>
+          )
+        ) : (
+          <>
+            {visibleGames.length === 0 && idleGames.length === 0 ? (
+              <div className="games-empty">
+                {isLoadingGames && games.length === 0 ? (
+                  <ZTileLoader />
+                ) : games.length === 0 ? (
+                  "No games yet"
+                ) : (
+                  "No active games"
+                )}
+              </div>
+            ) : (
+              <div className={`games-list ${isLoadingGames ? "loading" : ""}`}>
+                {visibleGames.map((game) => renderGameCard(game))}
+                {hasMore && (
                   <button
-                    className="idle-abandon-all"
-                    onClick={() => setShowBulkAbandon(true)}
-                    disabled={abandoningIds.size > 0}
+                    className="show-more-btn"
+                    onClick={() => setVisibleLimit((prev) => prev + 10)}
                   >
-                    Abandon all idle games ({abandonableIdleGames.length})
+                    Show more ({filteredGames.length - visibleLimit} remaining)
                   </button>
                 )}
-                <div className="games-list">
-                  {idleGames.map((game) => renderGameCard(game))}
-                </div>
-              </>
+              </div>
             )}
-          </div>
+
+            {idleGames.length > 0 && (
+              <div className="idle-games">
+                <button
+                  className={`idle-toggle ${showIdleGames ? "open" : ""}`}
+                  onClick={() => setShowIdleGames((prev) => !prev)}
+                  aria-expanded={showIdleGames}
+                >
+                  <span className="idle-toggle-label">
+                    Idle games ({idleGames.length})
+                  </span>
+                  <span className="idle-toggle-hint">
+                    No moves in {IDLE_HIDE_DAYS}+ days
+                  </span>
+                  <TbChevronDown className="idle-toggle-chevron" />
+                </button>
+                {showIdleGames && (
+                  <>
+                    {abandonableIdleGames.length > 0 && (
+                      <button
+                        className="idle-abandon-all"
+                        onClick={() => setShowBulkAbandon(true)}
+                        disabled={abandoningIds.size > 0}
+                      >
+                        Abandon all idle games ({abandonableIdleGames.length})
+                      </button>
+                    )}
+                    <div className="games-list">
+                      {idleGames.map((game) => renderGameCard(game))}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </>
         )}
       </div>
 

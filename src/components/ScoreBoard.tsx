@@ -30,6 +30,8 @@ interface ScoreBoardProps {
   onRefresh?: () => void;
   forfeitDisabled?: boolean;
   onBackToLobby?: () => void;
+  /** Number of other active games waiting on your turn. */
+  otherWaitingGamesCount?: number;
   onZapUser?: (pubkey: string, amount: number, message: string) => void;
   onOpenWalletSettings?: () => void;
 }
@@ -55,6 +57,7 @@ export function ScoreBoard({
   onRefresh,
   forfeitDisabled = false,
   onBackToLobby,
+  otherWaitingGamesCount = 0,
   onZapUser,
   onOpenWalletSettings,
 }: ScoreBoardProps) {
@@ -106,6 +109,13 @@ export function ScoreBoard({
     return profile?.displayName || profile?.name || truncatePubkey(pubkey);
   };
 
+  const backLabel =
+    otherWaitingGamesCount > 0
+      ? `All games (${otherWaitingGamesCount} waiting on your turn)`
+      : "All games";
+  const backBadgeText =
+    otherWaitingGamesCount > 99 ? "99+" : String(otherWaitingGamesCount);
+
   return (
     <div className="scoreboard">
       {/* Row 1: Scores */}
@@ -114,7 +124,8 @@ export function ScoreBoard({
           <button
             className="back-btn"
             onClick={onBackToLobby}
-            title="All games"
+            title={backLabel}
+            aria-label={backLabel}
             type="button"
           >
             <svg
@@ -131,6 +142,11 @@ export function ScoreBoard({
               <polyline points="12 19 5 12 12 5" />
             </svg>
             <span className="back-btn-label">All games</span>
+            {otherWaitingGamesCount > 0 && (
+              <span className="back-turn-badge" aria-hidden="true">
+                {backBadgeText}
+              </span>
+            )}
           </button>
         )}
         <div className={`player-score ${player1.isActive ? "active" : ""}`}>
@@ -316,7 +332,8 @@ export function ScoreBoard({
           <button
             className="back-btn"
             onClick={onBackToLobby}
-            title="All games"
+            title={backLabel}
+            aria-label={backLabel}
             type="button"
           >
             <svg
@@ -330,6 +347,11 @@ export function ScoreBoard({
             >
               <polyline points="15 18 9 12 15 6" />
             </svg>
+            {otherWaitingGamesCount > 0 && (
+              <span className="back-turn-badge" aria-hidden="true">
+                {backBadgeText}
+              </span>
+            )}
           </button>
         )}
         <div className="scoreboard-actions actions-mobile">

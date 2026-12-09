@@ -18,6 +18,7 @@ import {
   GAME_KIND,
   RACK_D_TAG_PREFIX,
 } from "../types/nostr";
+import { isIdleGame } from "../utils/gameDecay";
 
 export interface GameSummary {
   gameId: string;
@@ -34,6 +35,10 @@ export interface GameSummary {
   playerTwo?: string;
   p1Score?: number;
   p2Score?: number;
+  lastMoveWord?: string | null;
+  lastMoveScore?: number;
+  lastMovePlayer?: string;
+  winner?: string;
 }
 
 const getTagValues = (tags: string[][], name: string): string[] =>
@@ -177,7 +182,8 @@ export async function fetchUserGames(
       },
       {
         relayUrls,
-        timeoutMs: 8000,
+        timeoutMs: 4000,
+        relayReadyWaitMs: 500,
       },
     ),
     fetchEvents(
@@ -188,7 +194,8 @@ export async function fetchUserGames(
       },
       {
         relayUrls,
-        timeoutMs: 8000,
+        timeoutMs: 4000,
+        relayReadyWaitMs: 500,
       },
     ),
   ]);
@@ -228,109 +235,126 @@ export async function fetchUserGames(
     }
   }
 
-  // Build index of cached terminal games for skip optimization, AND carry forward
-  // known active cached games that Step 1 #p might have missed so Step 2 #d checks them.
-  const terminalCache = new Map<string, GameSummary>();
+  // Build index of cached games that can skip Step 2 #d verification:
+  //  - Terminal games (completed/abandoned/deleted)
+  //  - Idle games (30+ days without a move) whose cached state is still current
+  //    (if a player makes a new move in an idle game, Step 1 discovers the newer
+  //    event with updatedAt > cached.updatedAt and it automatically re-enters Step 2).
+  // Also carry forward known active cached games that Step 1 #p might have missed.
+  const skipStep2Cache = new Map<string, GameSummary>();
   if (cachedGames) {
     for (const cg of cachedGames) {
-      if (cg.status && TERMINAL_STATUSES.has(cg.status)) {
-        terminalCache.set(cg.gameId, cg);
+      const isTerminal = Boolean(cg.status && TERMINAL_STATUSES.has(cg.status));
+      const isCachedIdle = Boolean(cg.status && isIdleGame(cg.updatedAt));
+      if (isTerminal || isCachedIdle) {
+        skipStep2Cache.set(cg.gameId, cg);
       } else if (cg.gameId && !map.has(cg.gameId)) {
         map.set(cg.gameId, { ...cg });
       }
     }
   }
 
-  // Step 2: Fetch by #d tag to get the true latest event.
+  // Step 2: Fetch by #d tag to get the true latest event for active games.
   // The #p query can miss events due to relay indexing quirks on addressable events.
-  // Skip terminal games whose cached state is already up-to-date, and batch
-  // the remaining active games across both our relays and active opponents' NIP-65 relays.
   const eventById = new Map(events.map((e) => [e.id, e]));
 
   const gamesToQuery: GameSummary[] = [];
   for (const summary of map.values()) {
-    const cached = terminalCache.get(summary.gameId);
+    const cached = skipStep2Cache.get(summary.gameId);
     if (cached && cached.updatedAt >= summary.updatedAt) {
-      // Terminal game with no newer event — reuse cached data entirely
+      // Terminal or idle game with no newer event — reuse cached data entirely
       Object.assign(summary, cached);
     } else {
       gamesToQuery.push(summary);
     }
   }
+  gamesToQuery.sort((a, b) => b.updatedAt - a.updatedAt);
 
-  // Include active opponents' NIP-65 relays (capped at 15 opponents) so moves published
-  // to an opponent's relays are discovered even if they haven't propagated to ours.
-  const activeOpponents = Array.from(
-    new Set(
-      gamesToQuery
-        .map((g) => g.opponentPubkey)
-        .filter((p): p is string => Boolean(p && p !== pubkey)),
-    ),
-  ).slice(0, 15);
+  if (gamesToQuery.length > 0) {
+    // Only expand opponents' NIP-65 relays for active, non-idle games (most recent
+    // first, capped at 10) so stale opponents' dead relays don't stall every refresh.
+    const activeOpponents = Array.from(
+      new Set(
+        gamesToQuery
+          .filter((g) => !isIdleGame(g.updatedAt))
+          .map((g) => g.opponentPubkey)
+          .filter((p): p is string => Boolean(p && p !== pubkey)),
+      ),
+    ).slice(0, 10);
 
-  const step2RelayUrls =
-    activeOpponents.length > 0
-      ? await getDiscoveryRelayUrls([pubkey, ...activeOpponents]).catch(
-          () => relayUrls,
-        )
-      : relayUrls;
-  mark("opponents' relays", `${activeOpponents.length} opponents, ${step2RelayUrls.length} relays`);
+    const step2RelayUrls =
+      activeOpponents.length > 0
+        ? await getDiscoveryRelayUrls([pubkey, ...activeOpponents]).catch(
+            () => relayUrls,
+          )
+        : relayUrls;
+    mark("opponents' relays", `${activeOpponents.length} opponents, ${step2RelayUrls.length} relays`);
 
-  // Batch #d queries for active/non-cached games (parallel)
-  const D_TAG_BATCH_SIZE = 20;
-  const batches: GameSummary[][] = [];
-  for (let i = 0; i < gamesToQuery.length; i += D_TAG_BATCH_SIZE) {
-    batches.push(gamesToQuery.slice(i, i + D_TAG_BATCH_SIZE));
+    // Batch #d queries for active/non-cached games (parallel)
+    const D_TAG_BATCH_SIZE = 20;
+    const batches: GameSummary[][] = [];
+    for (let i = 0; i < gamesToQuery.length; i += D_TAG_BATCH_SIZE) {
+      batches.push(gamesToQuery.slice(i, i + D_TAG_BATCH_SIZE));
+    }
+
+    await Promise.all(
+      batches.map(async (batch) => {
+        const dTags = batch.map((s) => `${GAME_D_TAG_PREFIX}${s.gameId}`);
+        try {
+          const gameEvents = await fetchEvents(
+            {
+              kinds: [GAME_KIND],
+              "#d": dTags,
+              limit: batch.length * 5,
+            },
+            {
+              relayUrls: step2RelayUrls,
+              timeoutMs: 4000,
+              relayReadyWaitMs: 500,
+            },
+          );
+          for (const event of gameEvents) {
+            const dTag = getTagValues(event.tags, "d")[0];
+            if (!dTag) continue;
+            const gameId = dTag.slice(GAME_D_TAG_PREFIX.length);
+            const summary = map.get(gameId);
+            if (!summary) continue;
+            const updatedAt = event.created_at || 0;
+            if (updatedAt > summary.updatedAt) {
+              const players = getTagValues(event.tags, "p");
+              const opponent = players.find((p) => p !== pubkey) || "";
+              summary.opponentPubkey = opponent || summary.opponentPubkey;
+              summary.players = players.length > 0 ? players : summary.players;
+              summary.updatedAt = updatedAt;
+              summary.eventId = event.id;
+            }
+            eventById.set(event.id, event);
+          }
+        } catch {
+          // Fall back to #p results if batch #d fetch fails
+        }
+      }),
+    );
+
+    mark("latest moves", `${gamesToQuery.length} games checked`);
+  } else {
+    mark("latest moves", "0 active games to check");
   }
 
-  await Promise.all(
-    batches.map(async (batch) => {
-      const dTags = batch.map((s) => `${GAME_D_TAG_PREFIX}${s.gameId}`);
-      try {
-        const gameEvents = await fetchEvents(
-          {
-            kinds: [GAME_KIND],
-            "#d": dTags,
-            limit: batch.length * 5,
-          },
-          {
-            relayUrls: step2RelayUrls,
-            timeoutMs: 8000,
-          },
-        );
-        for (const event of gameEvents) {
-          const dTag = getTagValues(event.tags, "d")[0];
-          if (!dTag) continue;
-          const gameId = dTag.slice(GAME_D_TAG_PREFIX.length);
-          const summary = map.get(gameId);
-          if (!summary) continue;
-          const updatedAt = event.created_at || 0;
-          if (updatedAt > summary.updatedAt) {
-            const players = getTagValues(event.tags, "p");
-            const opponent = players.find((p) => p !== pubkey) || "";
-            summary.opponentPubkey = opponent || summary.opponentPubkey;
-            summary.players = players.length > 0 ? players : summary.players;
-            summary.updatedAt = updatedAt;
-            summary.eventId = event.id;
-          }
-          eventById.set(event.id, event);
-        }
-      } catch {
-        // Fall back to #p results if batch #d fetch fails
-      }
-    }),
-  );
-
-  mark("latest moves", `${gamesToQuery.length} games checked`);
   const summaries = Array.from(map.values()).sort(
     (a, b) => b.updatedAt - a.updatedAt,
   );
 
   // Seed in-memory summaryCache from localStorage cache to avoid redundant
-  // NIP-44 decryption after page reload
+  // NIP-44 decryption after page reload. Only re-decrypt active non-idle legacy
+  // entries that predate `lastMoveWord` so idle/ended games don't trigger a burst
+  // of decrypt calls on external signers.
   if (cachedGames) {
     for (const cg of cachedGames) {
-      if (cg.eventId && cg.status && !summaryCache.has(cg.eventId)) {
+      if (!cg.eventId || !cg.status || summaryCache.has(cg.eventId)) continue;
+      const isActiveNonIdle =
+        !TERMINAL_STATUSES.has(cg.status) && !isIdleGame(cg.updatedAt);
+      if (!isActiveNonIdle || "lastMoveWord" in cg) {
         summaryCache.set(cg.eventId, cg);
       }
     }
@@ -355,65 +379,99 @@ export async function fetchUserGames(
     }, 250);
   };
 
-  // Step 3: Decrypt latest state to get status + turn info (parallel)
-  // Use cache to skip decryption for events we've already processed
-  await Promise.all(
-    summaries.map(async (summary) => {
-      const cached = summaryCache.get(summary.eventId);
-      if (cached) {
-        summary.status = cached.status;
-        summary.deletedBy = cached.deletedBy;
-        summary.creatorPubkey = cached.creatorPubkey;
-        summary.playerOne = cached.playerOne;
-        summary.playerTwo = cached.playerTwo;
-        summary.turnIndex = cached.turnIndex;
-        summary.activePlayer = cached.activePlayer;
-        summary.p1Score = cached.p1Score;
-        summary.p2Score = cached.p2Score;
-        // Also reconcile opponentPubkey from cached authoritative data
-        if (cached.opponentPubkey) {
-          summary.opponentPubkey = cached.opponentPubkey;
-        }
-        return;
+  // Step 3: Decrypt latest state to get status + turn info.
+  // Decrypt recent non-idle games first so the visible lobby updates immediately
+  // even when an external signer queues decrypt calls sequentially.
+  const decryptSummary = async (summary: GameSummary) => {
+    const cached = summaryCache.get(summary.eventId);
+    if (cached) {
+      summary.status = cached.status;
+      summary.deletedBy = cached.deletedBy;
+      summary.creatorPubkey = cached.creatorPubkey;
+      summary.playerOne = cached.playerOne;
+      summary.playerTwo = cached.playerTwo;
+      summary.turnIndex = cached.turnIndex;
+      summary.activePlayer = cached.activePlayer;
+      summary.p1Score = cached.p1Score;
+      summary.p2Score = cached.p2Score;
+      summary.lastMoveWord = cached.lastMoveWord;
+      summary.lastMoveScore = cached.lastMoveScore;
+      summary.lastMovePlayer = cached.lastMovePlayer;
+      summary.winner = cached.winner;
+      // Also reconcile opponentPubkey from cached authoritative data
+      if (cached.opponentPubkey) {
+        summary.opponentPubkey = cached.opponentPubkey;
+      }
+      return;
+    }
+
+    const event = eventById.get(summary.eventId);
+    if (!event || !summary.opponentPubkey) return;
+    try {
+      const decryptKey =
+        event.pubkey === pubkey ? summary.opponentPubkey : event.pubkey;
+      const state = await decryptGameState<GameState>(
+        decryptKey,
+        event.content,
+      );
+      const history = Array.isArray(state.scoring?.history)
+        ? state.scoring.history
+        : [];
+      const lastMove = history[history.length - 1];
+      summary.status = state.meta.status;
+      summary.deletedBy = state.meta.deletedBy;
+      summary.creatorPubkey = state.meta.playerOne;
+      summary.playerOne = state.meta.playerOne;
+      summary.playerTwo = state.meta.playerTwo;
+      summary.turnIndex = state.turn.index;
+      summary.activePlayer = state.turn.activePlayer;
+      summary.p1Score = state.scoring.p1Score;
+      summary.p2Score = state.scoring.p2Score;
+      summary.lastMoveWord = lastMove ? lastMove.word : null;
+      summary.lastMoveScore = lastMove?.score;
+      summary.lastMovePlayer = lastMove?.player;
+      summary.winner = state.meta.winner;
+
+      // Reconcile opponentPubkey with the authoritative decrypted state.
+      // The p-tags used in Steps 1/2 can be stale due to relay caching or
+      // NDK deduplication on addressable events; the encrypted playerOne/
+      // playerTwo fields are the ground truth.
+      if (state.meta.playerOne === pubkey) {
+        summary.opponentPubkey = state.meta.playerTwo;
+      } else if (state.meta.playerTwo === pubkey) {
+        summary.opponentPubkey = state.meta.playerOne;
       }
 
-      const event = eventById.get(summary.eventId);
-      if (!event || !summary.opponentPubkey) return;
-      try {
-        const decryptKey =
-          event.pubkey === pubkey ? summary.opponentPubkey : event.pubkey;
-        const state = await decryptGameState<GameState>(
-          decryptKey,
-          event.content,
-        );
-        summary.status = state.meta.status;
-        summary.deletedBy = state.meta.deletedBy;
-        summary.creatorPubkey = state.meta.playerOne;
-        summary.playerOne = state.meta.playerOne;
-        summary.playerTwo = state.meta.playerTwo;
-        summary.turnIndex = state.turn.index;
-        summary.activePlayer = state.turn.activePlayer;
-        summary.p1Score = state.scoring.p1Score;
-        summary.p2Score = state.scoring.p2Score;
+      summaryCache.set(summary.eventId, { ...summary });
+      decrypted += 1;
+      scheduleUpdate();
+    } catch {
+      // Skip if decryption fails
+    }
+  };
 
-        // Reconcile opponentPubkey with the authoritative decrypted state.
-        // The p-tags used in Steps 1/2 can be stale due to relay caching or
-        // NDK deduplication on addressable events; the encrypted playerOne/
-        // playerTwo fields are the ground truth.
-        if (state.meta.playerOne === pubkey) {
-          summary.opponentPubkey = state.meta.playerTwo;
-        } else if (state.meta.playerTwo === pubkey) {
-          summary.opponentPubkey = state.meta.playerOne;
-        }
+  const recentSummaries: GameSummary[] = [];
+  const olderSummaries: GameSummary[] = [];
+  for (const summary of summaries) {
+    if (!isIdleGame(summary.updatedAt)) {
+      recentSummaries.push(summary);
+    } else {
+      olderSummaries.push(summary);
+    }
+  }
 
-        summaryCache.set(summary.eventId, { ...summary });
-        decrypted += 1;
-        scheduleUpdate();
-      } catch {
-        // Skip if decryption fails
+  await Promise.all(recentSummaries.map(decryptSummary));
+  if (olderSummaries.length > 0) {
+    if (options.onUpdate && recentSummaries.length > 0) {
+      if (updateTimer) {
+        clearTimeout(updateTimer);
+        updateTimer = null;
       }
-    }),
-  );
+      options.onUpdate(knownSoFar());
+    }
+    await Promise.all(olderSummaries.map(decryptSummary));
+  }
+
   if (updateTimer) clearTimeout(updateTimer);
   mark("decrypt", `${decrypted} decrypted, ${summaries.length - decrypted} from cache`);
 

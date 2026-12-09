@@ -171,7 +171,7 @@ export function GameThreadModal({
     };
     const attach = () => {
       const end = listEndRef.current;
-      scroller = end?.closest<HTMLElement>(".wwz-modal-body") ?? null;
+      scroller = end?.closest<HTMLElement>(".thread-scroll") ?? null;
       if (!end || !scroller) {
         frame = requestAnimationFrame(attach);
         return;
@@ -309,7 +309,8 @@ export function GameThreadModal({
         </div>
       </div>
 
-      {loadError && <div className="thread-error">{loadError}</div>}
+      <div className="thread-scroll">
+        {loadError && <div className="thread-error">{loadError}</div>}
 
       {!loading && posts.length === 0 && !loadError && (
         <div className="thread-empty">
@@ -383,6 +384,7 @@ export function GameThreadModal({
         })}
       </ol>
       <div ref={listEndRef} />
+      </div>
       {profileFor && (
         <ProfileOverlay
           pubkey={profileFor}

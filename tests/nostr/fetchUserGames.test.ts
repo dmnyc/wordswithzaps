@@ -45,4 +45,72 @@ describe("fetchUserGames", () => {
     // The update timer is canceled once everything is in; the final list wins.
     expect(updates.every((u) => u.every((x) => !x.endsWith(":undefined")))).toBe(true);
   });
+
+  it("skips Step 2 #d queries and opponent relay lookups for cached idle games", async () => {
+    const client = await import("../../src/nostr/client");
+    const { fetchUserGames } = await import("../../src/nostr/games");
+    const fetchEventsMock = vi.mocked(client.fetchEvents);
+    const getRelaysMock = vi.mocked(client.getDiscoveryRelayUrls);
+    fetchEventsMock.mockClear();
+    getRelaysMock.mockClear();
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const idleTime = nowSec - 45 * 86400;
+    const activeTime = nowSec - 600;
+    const IDLE_OPP = "c".repeat(64);
+
+    fetchEventsMock.mockImplementation(async (filter) => {
+      if (filter["#p"]) {
+        return [
+          {
+            id: "ev-idle",
+            pubkey: IDLE_OPP,
+            created_at: idleTime,
+            content: "enc-idle",
+            tags: [
+              ["d", `${GAME_D_TAG_PREFIX}idle-game`],
+              ["p", ME],
+              ["p", IDLE_OPP],
+            ],
+          },
+          {
+            id: "ev-active",
+            pubkey: OPP,
+            created_at: activeTime,
+            content: "enc-active",
+            tags: [
+              ["d", `${GAME_D_TAG_PREFIX}active-game`],
+              ["p", ME],
+              ["p", OPP],
+            ],
+          },
+        ] as never;
+      }
+      return [];
+    });
+
+    const cached = [
+      {
+        gameId: "idle-game",
+        eventId: "ev-idle",
+        opponentPubkey: IDLE_OPP,
+        players: [ME, IDLE_OPP],
+        updatedAt: idleTime,
+        status: "active" as const,
+        activePlayer: IDLE_OPP,
+      },
+    ];
+
+    const games = await fetchUserGames(ME, 200, cached);
+    expect(games.map((g) => g.gameId)).toEqual(["active-game", "idle-game"]);
+
+    // Step 2 #d query only asks for active-game, not cached idle-game.
+    const dCalls = fetchEventsMock.mock.calls.filter(([f]) => Boolean(f["#d"]));
+    expect(dCalls).toHaveLength(1);
+    expect(dCalls[0][0]["#d"]).toEqual([`${GAME_D_TAG_PREFIX}active-game`]);
+
+    // Opponent NIP-65 lookup includes only active opponent, never the idle opponent.
+    const opponentCalls = getRelaysMock.mock.calls.filter(([pks]) => (pks?.length ?? 0) > 1);
+    expect(opponentCalls).toEqual([[[ME, OPP]]]);
+  });
 });

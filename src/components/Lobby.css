@@ -69,6 +69,81 @@
     cursor: not-allowed;
 }
 
+.text-btn.icon-only {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px 8px;
+}
+
+.games-header-search-icon {
+    width: 14px;
+    height: 14px;
+    display: block;
+}
+
+.games-search-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: -4px 0 12px;
+    padding: 0 10px;
+    height: 36px;
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.28);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    transition: border-color 0.15s;
+}
+
+.games-search-bar:focus-within {
+    border-color: rgba(255, 204, 0, 0.55);
+}
+
+.games-search-icon {
+    width: 15px;
+    height: 15px;
+    color: #777;
+    flex-shrink: 0;
+}
+
+.games-search-input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    outline: none;
+}
+
+.games-search-input::placeholder {
+    color: #777;
+}
+
+.games-search-clear {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.08);
+    color: #9a9a9a;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition:
+        background 0.15s,
+        color 0.15s;
+}
+
+.games-search-clear:hover {
+    background: rgba(255, 255, 255, 0.16);
+    color: #fff;
+}
+
 .refresh-spinner {
     width: 12px;
     height: 12px;
@@ -301,18 +376,31 @@
 .game-subtext {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 6px;
+    min-width: 0;
     font-size: 12px;
-    color: #666;
-}
-
-.game-subtext .game-name {
     color: #888;
 }
 
 .game-score {
     font-weight: 600;
-    color: #bfbfbf;
+    color: #d6d6d6;
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.game-move-summary {
+    color: #9a9a9a;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+
+.game-time {
+    color: #777;
+    flex-shrink: 0;
+    white-space: nowrap;
 }
 
 .game-status {

@@ -161,19 +161,34 @@ function isRelayConnected(relay: NDKRelay): boolean {
   return relay.status >= NDKRelayStatus.CONNECTED;
 }
 
+function isRelayBackingOff(relay: NDKRelay): boolean {
+  return (
+    relay.status === NDKRelayStatus.RECONNECTING ||
+    relay.status === NDKRelayStatus.FLAPPING
+  );
+}
+
 /**
  * Wait briefly for connecting/disconnected relays in an NDKRelaySet to finish
  * their handshake (or fail) so NDK doesn't immediately compute EOSE over only
  * the 1-2 already-connected default relays before opponent/NIP-65 relays open.
+ *
+ * If at least one relay is already connected, relays that have already failed
+ * and entered RECONNECTING/FLAPPING backoff are skipped so one dead relay
+ * doesn't stall every query for the full wait window.
  */
 async function waitForRelaySetReady(
   relaySet: NDKRelaySet,
   maxWaitMs: number,
 ): Promise<void> {
+  if (maxWaitMs <= 0) return;
   const relays = Array.from(relaySet.relays);
   if (relays.length === 0) return;
 
-  const pending = relays.filter((r) => !isRelayConnected(r));
+  const hasConnected = relays.some(isRelayConnected);
+  const pending = relays.filter(
+    (r) => !isRelayConnected(r) && !(hasConnected && isRelayBackingOff(r)),
+  );
   if (pending.length === 0) return;
 
   await new Promise<void>((resolve) => {
@@ -887,7 +902,8 @@ export async function prefetchUserRelays(pubkeys: string[]): Promise<void> {
         { kinds: [RELAY_LIST_KIND], authors: missing, limit: missing.length * 3 },
         {
           relayUrls: mergeRelayUrls(getRelayUrls(), DEFAULT_RELAYS, METADATA_RELAYS),
-          timeoutMs: 6000,
+          timeoutMs: 4000,
+          relayReadyWaitMs: 500,
         },
       );
       const latest = new Map<string, (typeof events)[number]>();
@@ -1435,6 +1451,11 @@ export async function fetchEvents(
     relayUrls?: string[];
     timeoutMs?: number;
     /**
+     * Max ms to wait for not-yet-connected relays when at least one relay in
+     * the set is already connected (defaults to RELAY_READY_WAIT_MS).
+     */
+    relayReadyWaitMs?: number;
+    /**
      * Ignore NDK's grouped EOSE (fires once >=2 relays / >=50% answered) and
      * keep collecting until EVERY connected relay answered (EOSE or CLOSED) or
      * the timeout hits. Use for lookups where a slower relay may hold the only
@@ -1464,10 +1485,10 @@ export async function fetchEvents(
 
   if (relaySet) {
     const alreadyConnected = Array.from(relaySet.relays).some(isRelayConnected);
-    await waitForRelaySetReady(
-      relaySet,
-      alreadyConnected ? RELAY_READY_WAIT_MS : 3000,
-    );
+    const readyWait = alreadyConnected
+      ? (options.relayReadyWaitMs ?? RELAY_READY_WAIT_MS)
+      : 3000;
+    await waitForRelaySetReady(relaySet, readyWait);
   }
 
   // Relays expected to answer (only those connected when the query starts).
