@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { moveCardAlt, wordTiles, type MoveCardData } from "../../src/utils/moveCard";
+import { bonusKind, moveCardAlt, wordTiles, type MoveCardData } from "../../src/utils/moveCard";
 
 const base: MoveCardData = {
   word: "KITE",
@@ -46,5 +46,14 @@ describe("move card", () => {
     expect(moveCardAlt({ ...base, points: 1 })).toBe(
       "Daniel played KITE for 1 point in Words With Zaps. Score: Daniel 1, Tico 0.",
     );
+  });
+});
+
+describe("bonusKind", () => {
+  it("colors NIP purple (Nostr) and BIP orange (Bitcoin)", () => {
+    expect(bonusKind("nip")).toBe("nostr");
+    expect(bonusKind("NIPS")).toBe("nostr");
+    expect(bonusKind("BIP")).toBe("bitcoin");
+    expect(bonusKind("bips")).toBe("bitcoin");
   });
 });

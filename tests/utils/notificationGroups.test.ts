@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayLabel, groupNotifications } from "../../src/utils/notificationGroups";
+import { dayLabel, filterNotifications, groupNotifications } from "../../src/utils/notificationGroups";
 import type { Notification } from "../../src/stores/notificationStore";
 
 const NOW = new Date(2026, 11, 8, 15, 0, 0); // Tue Dec 8 2026, 3 pm local
@@ -52,5 +52,23 @@ describe("groupNotifications", () => {
       [dayLabel(at(2), NOW), 1],
     ]);
     expect(alice.days[0].items[0].type).toBe("thread");
+  });
+});
+
+describe("filterNotifications", () => {
+  const plainZap = n({ id: "z1", type: "zap", amount: 21 });
+  const gameZap = n({ id: "z2", type: "zap", amount: 100, gameId: "g1" });
+  const post = n({ id: "p1", type: "thread", gameId: "g1", content: "gg" });
+  const all = [plainZap, gameZap, post];
+  const ids = (list: Notification[]) => list.map((x) => x.id);
+
+  it("All shows everything", () => {
+    expect(ids(filterNotifications(all, "all"))).toEqual(["z1", "z2", "p1"]);
+  });
+  it("Zaps shows every zap, from a game or not", () => {
+    expect(ids(filterNotifications(all, "zaps"))).toEqual(["z1", "z2"]);
+  });
+  it("Games shows thread posts and zaps sent from a game", () => {
+    expect(ids(filterNotifications(all, "games"))).toEqual(["z2", "p1"]);
   });
 });
