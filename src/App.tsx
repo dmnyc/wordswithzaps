@@ -13,7 +13,6 @@ import NavBar from "./components/NavBar";
 import AboutModal, { type AboutTab } from "./components/AboutModal";
 import RelayListModal from "./components/RelayListModal";
 import ZapAnimation from "./components/ZapAnimation";
-import WelcomeModal from "./components/WelcomeModal";
 import { sendPayment } from "./wallet/walletManager";
 import { rebroadcastGame } from "./nostr/games";
 import { startSubscriptions, stopSubscriptions } from "./nostr/zapReceipts";
@@ -114,7 +113,6 @@ function App() {
   const {
     state: walletState,
     isReady: walletReady,
-    wallets,
     bitcoinConnectConnected,
     restoreWalletForUser,
     suspendSession: suspendWalletSession,
@@ -129,7 +127,6 @@ function App() {
   const [aboutTab, setAboutTab] = useState<AboutTab>("about");
   const [showRelayListModal, setShowRelayListModal] = useState(false);
   const [showZapAnimation, setShowZapAnimation] = useState(false);
-  const [showWelcomeModal, setShowWelcomeModal] = useState(false);
   const creatorZapReturnRef = useRef<null | (() => void)>(null);
   const walletType = walletState.providerType;
 
@@ -366,31 +363,6 @@ function App() {
     );
     return () => window.clearTimeout(timer);
   }, [walletChecking, user?.pubkey]);
-
-  // Show welcome modal for first-time users with no wallet (after auto-restore completes)
-  useEffect(() => {
-    if (
-      isConnected &&
-      user?.pubkey &&
-      walletRestoredForPubkey === user.pubkey &&
-      screen === "lobby" &&
-      wallets.length === 0 &&
-      !bitcoinConnectConnected &&
-      !walletState.loading &&
-      !localStorage.getItem("wwz_welcome_shown")
-    ) {
-      localStorage.setItem("wwz_welcome_shown", "1");
-      setShowWelcomeModal(true);
-    }
-  }, [
-    isConnected,
-    user?.pubkey,
-    walletRestoredForPubkey,
-    screen,
-    wallets.length,
-    bitcoinConnectConnected,
-    walletState.loading,
-  ]);
 
   // Read gameId (and optional inviter pubkey hint `p`) from URL on first load
   useEffect(() => {
@@ -733,12 +705,6 @@ function App() {
         onRebroadcast={rebroadcastGame}
         onToast={showToast}
         onClose={handleCloseRelayList}
-      />
-
-      <WelcomeModal
-        open={showWelcomeModal}
-        onClose={() => setShowWelcomeModal(false)}
-        onOpenWalletSettings={handleOpenWalletSettings}
       />
 
       {showZapAnimation && (

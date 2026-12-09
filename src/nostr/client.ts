@@ -69,11 +69,67 @@ function withTimeout<T>(
 let ndkInstance: NDK | null = null;
 let currentUser: NDKUser | null = null;
 
-// Cache for user NIP-65 relay lists (read + write)
-const userRelayCache = new Map<
-  string,
-  { list: UserRelayList; fetchedAt: number }
->();
+// Cache for user NIP-65 relay lists (read + write). Kept in localStorage so a
+// reload doesn't look every list up again: a stale entry is still answered at
+// once and refreshed in the background (see fetchUserRelays). Relay lists are
+// public, so they're kept across logins.
+const RELAY_LIST_STORAGE_KEY = "wwz_relay_lists_v1";
+const MAX_STORED_RELAY_LISTS = 300;
+type RelayListEntry = { list: UserRelayList; fetchedAt: number };
+
+class RelayListCache {
+  private map = new Map<string, RelayListEntry>();
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor() {
+    try {
+      const raw = globalThis.localStorage?.getItem(RELAY_LIST_STORAGE_KEY);
+      if (!raw) return;
+      const stored = JSON.parse(raw) as Record<string, RelayListEntry>;
+      for (const [pubkey, entry] of Object.entries(stored)) {
+        if (entry?.list && Array.isArray(entry.list.all) && typeof entry.fetchedAt === "number") {
+          this.map.set(pubkey, entry);
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  get(pubkey: string): RelayListEntry | undefined {
+    return this.map.get(pubkey);
+  }
+
+  set(pubkey: string, entry: RelayListEntry): void {
+    this.map.set(pubkey, entry);
+    this.scheduleSave();
+  }
+
+  clear(): void {
+    this.map.clear();
+    this.scheduleSave();
+  }
+
+  private scheduleSave(): void {
+    if (this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      try {
+        const newest = Array.from(this.map.entries())
+          .sort((a, b) => b[1].fetchedAt - a[1].fetchedAt)
+          .slice(0, MAX_STORED_RELAY_LISTS);
+        globalThis.localStorage?.setItem(
+          RELAY_LIST_STORAGE_KEY,
+          JSON.stringify(Object.fromEntries(newest)),
+        );
+      } catch {
+        // Ignore storage errors
+      }
+    }, 500);
+  }
+}
+
+const userRelayCache = new RelayListCache();
 
 // Listeners notified whenever the logged-in user's NIP-65 relays are added to the pool
 type UserRelaysListener = (pubkey: string, relays: string[]) => void;
@@ -814,6 +870,57 @@ export async function fetchUserRelays(pubkey: string): Promise<UserRelayList> {
 
 const relayListRefreshes = new Map<string, Promise<UserRelayList>>();
 
+/**
+ * Look up the relay lists of everyone in `pubkeys` we know nothing about yet,
+ * in one query instead of one per person. People already cached (even stale)
+ * are skipped; fetchUserRelays refreshes those in the background.
+ */
+export async function prefetchUserRelays(pubkeys: string[]): Promise<void> {
+  const missing = Array.from(new Set(pubkeys.filter(Boolean))).filter(
+    (pk) => !userRelayCache.get(pk) && !relayListRefreshes.has(pk),
+  );
+  if (missing.length === 0) return;
+
+  const batch = (async () => {
+    try {
+      const events = await fetchEvents(
+        { kinds: [RELAY_LIST_KIND], authors: missing, limit: missing.length * 3 },
+        {
+          relayUrls: mergeRelayUrls(getRelayUrls(), DEFAULT_RELAYS, METADATA_RELAYS),
+          timeoutMs: 6000,
+        },
+      );
+      const latest = new Map<string, (typeof events)[number]>();
+      for (const ev of events) {
+        const prev = latest.get(ev.pubkey);
+        if (!prev || (ev.created_at || 0) > (prev.created_at || 0)) latest.set(ev.pubkey, ev);
+      }
+      const now = Date.now();
+      for (const pk of missing) {
+        const ev = latest.get(pk);
+        userRelayCache.set(pk, {
+          list: ev ? parseNip65RelayList(ev.tags) : { read: [], write: [], all: [] },
+          fetchedAt: now,
+        });
+      }
+    } catch (error) {
+      console.warn("Batched relay list lookup failed:", error);
+    }
+  })();
+
+  // Anyone asking for one of these lists meanwhile waits for this batch.
+  for (const pk of missing) {
+    const one = batch.then(
+      () => userRelayCache.get(pk)?.list ?? { read: [], write: [], all: [] },
+    );
+    relayListRefreshes.set(pk, one);
+    void one.finally(() => {
+      if (relayListRefreshes.get(pk) === one) relayListRefreshes.delete(pk);
+    });
+  }
+  await batch;
+}
+
 function refreshUserRelays(pubkey: string): Promise<UserRelayList> {
   const inFlight = relayListRefreshes.get(pubkey);
   if (inFlight) return inFlight;
@@ -926,6 +1033,7 @@ export async function getDiscoveryRelayUrls(
   pubkeys: string[] = [],
 ): Promise<string[]> {
   const uniquePubkeys = Array.from(new Set(pubkeys.filter(Boolean)));
+  if (uniquePubkeys.length > 1) await prefetchUserRelays(uniquePubkeys);
   const relayGroups = await Promise.all(
     uniquePubkeys.map(async (pubkey) => {
       try {
