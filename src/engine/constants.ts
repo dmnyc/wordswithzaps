@@ -167,6 +167,8 @@ export function createTileBag(): string[] {
 export const BONUS_WORD_MULTIPLIER = 2;
 
 export const BONUS_WORDS = new Set([
+  "BIP",
+  "BIPS",
   "BITCOIN",
   "BITCOINS",
   "BOLT",
@@ -185,6 +187,8 @@ export const BONUS_WORDS = new Set([
   "MEMES",
   "MEMPOOL",
   "MEMPOOLS",
+  "NIP",
+  "NIPS",
   "NODE",
   "NODES",
   "NONCE",

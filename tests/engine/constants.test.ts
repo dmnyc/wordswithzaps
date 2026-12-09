@@ -158,3 +158,10 @@ describe('constants', () => {
     });
   });
 });
+
+describe('NIP and BIP bonus words', async () => {
+  const { isBonusWord } = await import('../../src/engine/constants');
+  it('counts NIP, NIPS, BIP and BIPS as bonus words', () => {
+    for (const w of ['NIP', 'nips', 'BIP', 'bips']) expect(isBonusWord(w)).toBe(true);
+  });
+});

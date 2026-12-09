@@ -82,3 +82,49 @@ export function groupNotifications(
   }
   return groups.sort((a, b) => b.latestAt - a.latestAt);
 }
+
+/**
+ * The bell's tabs. "zaps" is every zap; "games" is everything tied to a game:
+ * posts in your game threads and zaps sent from a game.
+ */
+export type NotificationFilter = "all" | "zaps" | "games";
+
+export const NOTIFICATION_FILTERS: { id: NotificationFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "zaps", label: "Zaps" },
+  { id: "games", label: "Games" },
+];
+
+export function matchesFilter(n: Notification, filter: NotificationFilter): boolean {
+  if (filter === "zaps") return n.type === "zap";
+  if (filter === "games") return n.type === "thread" || Boolean(n.gameId);
+  return true;
+}
+
+export function filterNotifications(
+  notifications: Notification[],
+  filter: NotificationFilter,
+): Notification[] {
+  return filter === "all" ? notifications : notifications.filter((n) => matchesFilter(n, filter));
+}
+
+const FILTER_KEY = "wwz_notification_filter";
+
+/** The last tab picked, so the bell opens where you left it. */
+export function savedNotificationFilter(): NotificationFilter {
+  try {
+    const v = localStorage.getItem(FILTER_KEY);
+    if (v === "zaps" || v === "games") return v;
+  } catch {
+    /* storage blocked */
+  }
+  return "all";
+}
+
+export function saveNotificationFilter(filter: NotificationFilter): void {
+  try {
+    localStorage.setItem(FILTER_KEY, filter);
+  } catch {
+    /* storage blocked */
+  }
+}

@@ -87,7 +87,7 @@ Point values are `#4a4a4a`.
 | Rack Star | `#84cc16` | `#c6f56b` | `#3ad6a0` |
 
 Bonus words use the Orange Pilled or Purple Pilled color. Nostr words are
-NOSTR, NYM, PUBKEY, RELAY and ZAP (and their plurals); every other bonus word
+NIP, NOSTR, NYM, PUBKEY, RELAY and ZAP (and their plurals); every other bonus word
 is a Bitcoin word.
 
 ## Materials (2.0)
@@ -172,8 +172,9 @@ images, which can block a canvas from exporting in Safari.
 
 - 1200 × 630, background `#121212`, drawn on the poster's device.
 - Left: the board at 540px, this move's tiles lit yellow. Right column at
-  x = 655: the W W Z lockup with the name, "NAME PLAYED", the word as tiles
-  (76px max), the points at 104px in yellow, bonus chips, both scores (leader
+  x = 655: the W W Z lockup with the name, a 28px avatar with "NAME PLAYED",
+  the word as tiles (76px max), the points at 104px in yellow, bonus chips,
+  both players as stacked full-width rows (32px avatar, name, score; leader
   tinted yellow), and the footer.
 - Footer on every card: `#WordsWithZaps` on the left edge and
   `wordswithzaps.top` on the right edge, 16px muted. On cards with a board,

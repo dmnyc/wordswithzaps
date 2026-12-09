@@ -54,6 +54,40 @@
     color: #eee;
 }
 
+.notification-filters {
+    display: flex;
+    gap: 6px;
+    padding: 8px 16px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.notification-filter {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 12px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 14px;
+    background: transparent;
+    color: #bbb;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.notification-filter:hover {
+    color: #eee;
+    border-color: rgba(255, 255, 255, 0.24);
+}
+
+.notification-filter.active {
+    background: var(--accent, #ffcc00);
+    border-color: var(--accent, #ffcc00);
+    color: #1a1a1a;
+}
+
 .notification-panel-empty {
     padding: 32px 16px;
     text-align: center;

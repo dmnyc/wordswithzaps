@@ -25,6 +25,8 @@ interface ScoreBoardProps {
   onShowRelays?: () => void;
   onShowThread?: () => void;
   threadPostCount?: number;
+  /** Posts you haven't seen; the badge. */
+  threadUnreadCount?: number;
   onRefresh?: () => void;
   forfeitDisabled?: boolean;
   onBackToLobby?: () => void;
@@ -49,6 +51,7 @@ export function ScoreBoard({
   onShowRelays,
   onShowThread,
   threadPostCount = 0,
+  threadUnreadCount = 0,
   onRefresh,
   forfeitDisabled = false,
   onBackToLobby,
@@ -179,9 +182,11 @@ export function ScoreBoard({
               onClick={onShowThread}
               title="Game thread"
               aria-label={
-                threadPostCount > 0
-                  ? `Game thread, ${threadPostCount} post${threadPostCount === 1 ? "" : "s"}`
-                  : "Game thread"
+                threadUnreadCount > 0
+                  ? `Game thread, ${threadUnreadCount} new`
+                  : threadPostCount > 0
+                    ? `Game thread, ${threadPostCount} post${threadPostCount === 1 ? "" : "s"}`
+                    : "Game thread"
               }
             >
               <svg
@@ -195,9 +200,9 @@ export function ScoreBoard({
               >
                 <path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.9-.9L3 21l1.9-5.1A8.4 8.4 0 0 1 12 3.1a8.4 8.4 0 0 1 9 8.4z" />
               </svg>
-              {threadPostCount > 0 && (
+              {threadUnreadCount > 0 && (
                 <span className="thread-count-badge">
-                  {threadPostCount > 99 ? "99+" : threadPostCount}
+                  {threadUnreadCount > 99 ? "99+" : threadUnreadCount}
                 </span>
               )}
             </button>
@@ -334,9 +339,11 @@ export function ScoreBoard({
               onClick={onShowThread}
               title="Game thread"
               aria-label={
-                threadPostCount > 0
-                  ? `Game thread, ${threadPostCount} post${threadPostCount === 1 ? "" : "s"}`
-                  : "Game thread"
+                threadUnreadCount > 0
+                  ? `Game thread, ${threadUnreadCount} new`
+                  : threadPostCount > 0
+                    ? `Game thread, ${threadPostCount} post${threadPostCount === 1 ? "" : "s"}`
+                    : "Game thread"
               }
             >
               <svg
@@ -350,9 +357,9 @@ export function ScoreBoard({
               >
                 <path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.9-.9L3 21l1.9-5.1A8.4 8.4 0 0 1 12 3.1a8.4 8.4 0 0 1 9 8.4z" />
               </svg>
-              {threadPostCount > 0 && (
+              {threadUnreadCount > 0 && (
                 <span className="thread-count-badge">
-                  {threadPostCount > 99 ? "99+" : threadPostCount}
+                  {threadUnreadCount > 99 ? "99+" : threadUnreadCount}
                 </span>
               )}
             </button>

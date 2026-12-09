@@ -59,8 +59,8 @@ export function GameRulesModal({ open, onClose }: GameRulesModalProps) {
             <li>
               <span className="bonus-word-label">BONUS WORD:</span> Certain
               Bitcoin and Nostr themed words (like BITCOIN, NOSTR, and others)
-              automatically score 2x word value. Bonus word tiles turn gold on
-              the board.
+              automatically score 2x word value. Bonus word tiles turn orange
+              (Bitcoin) or purple (Nostr) on the board.
             </li>
           </ul>
         </section>

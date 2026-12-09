@@ -5,7 +5,15 @@ import { getCurrentUser } from "../nostr/client";
 import { publishThreadReply } from "../nostr/share";
 import type { NostrProfile } from "../types/nostr";
 import type { Notification } from "../stores/notificationStore";
-import { groupNotifications, type NotificationGroup } from "../utils/notificationGroups";
+import {
+  filterNotifications,
+  groupNotifications,
+  NOTIFICATION_FILTERS,
+  saveNotificationFilter,
+  savedNotificationFilter,
+  type NotificationFilter,
+  type NotificationGroup,
+} from "../utils/notificationGroups";
 import { isMutedNotification } from "../utils/mute";
 import { getModeration, subscribeToModeration } from "../stores/moderationStore";
 import { isBlockLink, splitNoteContent, trimAroundBlocks } from "../utils/noteContent";
@@ -70,6 +78,11 @@ export default function NotificationPanel({
   const { mute, follows } = useSyncExternalStore(subscribeToModeration, getModeration);
   const [profileFor, setProfileFor] = useState<string | null>(null);
   const [showSpam, setShowSpam] = useState(false);
+  const [filter, setFilter] = useState<NotificationFilter>(savedNotificationFilter);
+  const pickFilter = (f: NotificationFilter) => {
+    setFilter(f);
+    saveNotificationFilter(f);
+  };
   const [profiles, setProfiles] = useState<Map<string, NostrProfile>>(new Map());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   // One open tray at a time under a post: the reply box, the reactions, or
@@ -126,11 +139,13 @@ export default function NotificationPanel({
     [spamUnfiltered, mute, profiles],
   );
 
-  const groups = useMemo(() => groupNotifications(notifications), [notifications]);
+  const shown = useMemo(() => filterNotifications(notifications, filter), [notifications, filter]);
+  const shownSpam = useMemo(() => filterNotifications(spam, filter), [spam, filter]);
+  const groups = useMemo(() => groupNotifications(shown), [shown]);
   // Re-read with the notifications: the lobby's game list may have grown.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const opponents = useMemo(() => opponentsOf(myPubkey), [myPubkey, notifications]);
-  const spamGroups = useMemo(() => groupNotifications(spam), [spam]);
+  const spamGroups = useMemo(() => groupNotifications(shownSpam), [shownSpam]);
 
   // Senders, plus anyone mentioned in a post.
   const wantedKey = useMemo(() => {
@@ -465,9 +480,30 @@ export default function NotificationPanel({
         )}
       </div>
 
+      {(notifications.length > 0 || spam.length > 0) && (
+        <div className="notification-filters" role="tablist" aria-label="Show">
+          {NOTIFICATION_FILTERS.map(({ id, label }) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={filter === id}
+              className={`notification-filter${filter === id ? " active" : ""}`}
+              onClick={() => pickFilter(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {groups.length === 0 && spamGroups.length === 0 ? (
         <div className="notification-panel-empty">
-          Zaps and replies from your games show up here.
+          {notifications.length === 0 && spam.length === 0
+            ? "Zaps and replies from your games show up here."
+            : filter === "zaps"
+              ? "No zaps yet."
+              : "Nothing from your games yet."}
         </div>
       ) : (
         <div className="notification-panel-list">
@@ -480,7 +516,7 @@ export default function NotificationPanel({
                 aria-expanded={showSpam}
                 onClick={() => setShowSpam((v) => !v)}
               >
-                {spam.length} likely spam
+                {shownSpam.length} likely spam
                 <span aria-hidden="true">{showSpam ? " ▾" : " ▸"}</span>
               </button>
               {showSpam && spamGroups.map((g) => renderGroup(g, true))}

@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useEffect, useRef, memo } from "react";
+import { useState, useCallback, useMemo, useEffect, useRef, memo, useSyncExternalStore } from "react";
 import type { BoardTile, TilePlacement } from "../types/game";
 import { useGame } from "../hooks/useGame";
 import { useWallet } from "../hooks/useWallet";
@@ -11,6 +11,9 @@ import {
   type GameThreadContext,
   type GameThreadState,
   type ShareMode,
+  getThreadSeenCount,
+  markThreadSeen,
+  subscribeThreadSeen,
 } from "../nostr/share";
 import { uploadSnapshot, withMediaLine, type MediaAttachment } from "../nostr/moveCardPost";
 import {
@@ -251,6 +254,13 @@ export function GameView({
   );
   const [loadingGameThread, setLoadingGameThread] = useState(false);
   const [showThreadModal, setShowThreadModal] = useState(false);
+  const threadSeen = useSyncExternalStore(subscribeThreadSeen, () => getThreadSeenCount(gameId));
+  const threadUnread = Math.max(0, (gameThread?.postCount ?? 0) - threadSeen);
+  // Reading the thread catches the badge up, including posts that load while
+  // it's open.
+  useEffect(() => {
+    if (showThreadModal && gameThread) markThreadSeen(gameId, gameThread.postCount);
+  }, [showThreadModal, gameThread, gameId]);
 
   useEffect(() => {
     setGameThread(gameId ? getCachedGameThread(gameId) : null);
@@ -1635,6 +1645,7 @@ export function GameView({
             gameThreadContext ? () => setShowThreadModal(true) : undefined
           }
           threadPostCount={gameThread?.postCount ?? 0}
+          threadUnreadCount={threadUnread}
           onRefresh={() => loadGame(gameId, opponentPubkey)}
           onForfeit={
             gameState.meta.status === "active" ? handleForfeit : undefined
