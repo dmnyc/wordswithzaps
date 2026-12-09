@@ -435,4 +435,34 @@ describe("Game thread sharing (NIP-10 kind 1 replies)", () => {
       expect(getCachedGameThread("game-abc")?.postCount).toBe(3);
     });
   });
+
+  it("adds a NIP-92 imeta tag when the post carries the move image", async () => {
+    mockGetCurrentUser.mockReturnValue({ pubkey: P1 });
+    const media = {
+      url: "https://npub.blossom.band/abc.png",
+      sha256: "a".repeat(64),
+      size: 1234,
+      mime: "image/png",
+      dim: "1200x630",
+      alt: "P1 played ZAP for 34 points",
+    };
+    await publishShareMessage({
+      text: "Turn 1 move https://npub.blossom.band/abc.png",
+      shareMode: "public-thread",
+      recipientPubkey: P2,
+      gameContext: { gameId: "game-img", playerOne: P1, playerTwo: P2 },
+      media,
+    });
+    const calls = mockCreateEvent.mock.calls;
+    const tags = calls[calls.length - 1][2] as string[][];
+    expect(tags[tags.length - 1]).toEqual([
+      "imeta",
+      "url https://npub.blossom.band/abc.png",
+      "m image/png",
+      `x ${"a".repeat(64)}`,
+      "size 1234",
+      "dim 1200x630",
+      "alt P1 played ZAP for 34 points",
+    ]);
+  });
 });

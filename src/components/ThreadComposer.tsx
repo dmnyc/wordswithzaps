@@ -4,26 +4,28 @@
  * editor-matrix (docs/composer-component.md), with the options a short public
  * reply needs:
  *
- * - Editing: a native <textarea>, so typing, Enter (a new line, never send),
- *   undo, plain-text paste and drop behave as the editor-matrix cases expect.
- *   The app never rewrites the text under the caret, which keeps undo intact.
+ * - Editing: the spec's editor layer (src/composer/mentionEditor.ts, ported
+ *   from Sidecar): a contenteditable with atomic mention pills, plain-text
+ *   paste and drop, copy that writes plain text, and the caret rules around
+ *   pills. Enter is a new line, never send.
  * - counter: a length meter once the reply nears the limit.
  * - drafts: autosaved per thread, restored on reopen, cleared once sent.
  * - duplicateGuard: the same reply twice in a row is held until pressed again.
  * - sendDelay: a short review countdown before the irreversible publish, with
- *   Cancel and Send now.
+ *   Cancel, or tap the filling Post button to send now.
  * - relayReport: which relays took the reply, or that none did and why.
  *
- * - mentions: typing `@` suggests people, those in the thread first, then a
- *   Brainstorm search (web-of-trust ranked); a picked `@Name` is published
- *   as a NIP-27 `nostr:npub…` mention and p-tagged by the caller's tags. The
- *   name is inserted with the browser's own insertText, so undo still works.
+ * - mentions: typing `@` suggests people (the thread's, then your follows,
+ *   then Brainstorm); a pick becomes a pill holding its `nostr:npub…`
+ *   address, which is what the text saves and publishes (NIP-27), p-tagged
+ *   by the caller's tags.
  *
- * Off here, as a game reply doesn't need them: media, mention pills, quotes,
+ * Off here, as a game reply doesn't need them: media, quotes,
  * polls, long-form, proof of work, relay drafts, and the account picker.
  * Reply threading tags are built by the caller's `onPost`.
  */
 import {
+  type CSSProperties,
   Fragment,
   useCallback,
   useEffect,
@@ -34,34 +36,41 @@ import {
 } from "react";
 import { nip19 } from "nostr-tools";
 import type { NostrProfile } from "../types/nostr";
-import { searchProfilesRanked } from "../nostr/profiles";
+import { fetchProfile, getCachedProfile, searchProfilesRanked } from "../nostr/profiles";
 import { ensureFollowProfiles, searchFollowProfiles } from "../nostr/followProfiles";
 import { getModeration, subscribeToModeration } from "../stores/moderationStore";
-import {
-  activeMentionQuery,
-  encodeMentions,
-  insertMention,
-  type PickedMention,
-} from "../utils/mentions";
+import { encodeMentions, type PickedMention } from "../utils/mentions";
+import { createMentionEditor, type MentionEditor } from "../composer/mentionEditor";
 import UserAvatar from "./UserAvatar";
+import { EmojiButton, EmojiPanel } from "./EmojiPicker";
 import "./ThreadComposer.css";
 
-const MENTIONS_SUFFIX = "_mentions";
+const LEGACY_MENTIONS_SUFFIX = "_mentions";
 const MAX_SUGGESTIONS = 8;
 // Height the suggestion list needs above the box before it flips below.
 const MENTIONS_ROOM = 220;
 
-function readMentions(key: string): PickedMention[] {
+/**
+ * Drafts saved before mentions were pills kept `@Name` in the text and the
+ * people picked beside it; read once, written as `nostr:` mentions.
+ */
+function readDraft(draftKey: string): string {
+  const text = readStorage(DRAFT_PREFIX + draftKey);
+  const legacyKey = DRAFT_PREFIX + draftKey + LEGACY_MENTIONS_SUFFIX;
+  const legacy = readStorage(legacyKey);
+  if (!legacy) return text;
+  writeStorage(legacyKey, "");
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
-    return Array.isArray(parsed)
+    const parsed: unknown = JSON.parse(legacy);
+    const picked = Array.isArray(parsed)
       ? parsed.filter(
           (m): m is PickedMention =>
             !!m && typeof m.name === "string" && /^[0-9a-f]{64}$/.test(m.pubkey),
         )
       : [];
+    return encodeMentions(text, picked);
   } catch {
-    return [];
+    return text;
   }
 }
 
@@ -149,38 +158,78 @@ export default function ThreadComposer({
   onPost,
   onPosted,
 }: ThreadComposerProps) {
-  const [text, setText] = useState(() => readStorage(DRAFT_PREFIX + draftKey));
+  const [text, setText] = useState(() => readDraft(draftKey));
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const editorElRef = useRef<HTMLDivElement | null>(null);
+  const editorRef = useRef<MentionEditor | null>(null);
+  const [emojiOpen, setEmojiOpen] = useState(false);
   const timerRef = useRef<number | null>(null);
   const sendingRef = useRef(false);
   const textRef = useRef(text);
   textRef.current = text;
-  // People picked from the suggestions, kept with the draft.
-  const [mentions, setMentions] = useState<PickedMention[]>(() =>
-    readMentions(DRAFT_PREFIX + draftKey + MENTIONS_SUFFIX),
-  );
-  const mentionsRef = useRef(mentions);
-  mentionsRef.current = mentions;
-  const [mentionQuery, setMentionQuery] = useState<{ start: number; query: string } | null>(null);
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<NostrProfile[]>([]);
   const [searching, setSearching] = useState(false);
   // Brainstorm results that are plain name matches, not ranked by trust.
   const [unranked, setUnranked] = useState<Set<string>>(() => new Set());
   const follows = useSyncExternalStore(subscribeToModeration, () => getModeration().follows);
   const [activeIndex, setActiveIndex] = useState(0);
-  // Escape hides the list until the @word being typed changes.
-  const [dismissedAt, setDismissedAt] = useState<number | null>(null);
   const searchSeq = useRef(0);
   // Read through a ref: callers may pass a fresh array every render, which
   // must not restart the search.
   const candidatesRef = useRef(mentionCandidates);
   candidatesRef.current = mentionCandidates;
+  const menuOpenRef = useRef(false);
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+
+  // The editor owns its own DOM; React renders the element empty.
+  useLayoutEffect(() => {
+    const el = editorElRef.current;
+    if (!el) return;
+    const ed = createMentionEditor(el, {
+      placeholder,
+      onChange: (next) => {
+        setText(next);
+        setNotice(null);
+        if (phaseRef.current.kind !== "idle" && phaseRef.current.kind !== "countdown" && phaseRef.current.kind !== "sending") {
+          setPhase({ kind: "idle" });
+        }
+      },
+      onQuery: setMentionQuery,
+      isMenuOpen: () => menuOpenRef.current,
+      nameFor: (pubkey) => {
+        const p =
+          candidatesRef.current?.find((c) => c.pubkey === pubkey) ?? getCachedProfile(pubkey);
+        return p ? mentionName(p) : null;
+      },
+      loadName: (pubkey) =>
+        fetchProfile(pubkey).then((p) => (p ? mentionName(p) : null)),
+      onNotice: setNotice,
+    });
+    editorRef.current = ed;
+    ed.setText(textRef.current);
+    return () => {
+      ed.destroy();
+      editorRef.current = null;
+    };
+    // Built once per element; the placeholder is kept in step below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    editorRef.current?.setPlaceholder(placeholder);
+  }, [placeholder]);
 
   // A different thread: bring back its own draft.
+  const firstKey = useRef(draftKey);
   useEffect(() => {
-    setText(readStorage(DRAFT_PREFIX + draftKey));
-    setMentions(readMentions(DRAFT_PREFIX + draftKey + MENTIONS_SUFFIX));
+    if (firstKey.current === draftKey) return;
+    firstKey.current = draftKey;
+    const draft = readDraft(draftKey);
+    setText(draft);
+    editorRef.current?.setText(draft);
     setMentionQuery(null);
     setPhase({ kind: "idle" });
   }, [draftKey]);
@@ -189,17 +238,10 @@ export default function ThreadComposer({
     writeStorage(DRAFT_PREFIX + draftKey, text);
   }, [draftKey, text]);
 
-  useEffect(() => {
-    writeStorage(
-      DRAFT_PREFIX + draftKey + MENTIONS_SUFFIX,
-      mentions.length ? JSON.stringify(mentions) : "",
-    );
-  }, [draftKey, mentions]);
-
   // Suggestions, in order: people in this thread, then people you follow
   // (both matched on this device, at once), then from two letters on a
   // Brainstorm search for everyone else, appended when it answers.
-  const query = mentionQuery?.query ?? null;
+  const query = mentionQuery;
   useEffect(() => {
     if (query === null) {
       setSuggestions([]);
@@ -255,47 +297,20 @@ export default function ThreadComposer({
     return () => window.clearTimeout(timer);
   }, [query]);
 
-  const updateMentionQuery = (value: string, caret: number | null) => {
-    const next = caret === null ? null : activeMentionQuery(value, caret);
-    setMentionQuery(next);
-    if (next?.start !== dismissedAt) setDismissedAt(null);
-  };
-
   const pickMention = (profile: NostrProfile) => {
-    const el = textareaRef.current;
-    if (!el || !mentionQuery) return;
-    const name = mentionName(profile);
-    const caret = el.selectionStart ?? textRef.current.length;
-    setMentions((prev) => [
-      ...prev.filter((m) => m.name !== name),
-      { name, pubkey: profile.pubkey },
-    ]);
-    setMentionQuery(null);
-    el.focus();
-    // The browser's own insert keeps the change on the undo stack.
-    el.setSelectionRange(mentionQuery.start, caret);
-    const next = insertMention(textRef.current, mentionQuery.start, caret, name);
-    const inserted = `@${name} `;
-    const viaBrowser =
-      typeof document.execCommand === "function" &&
-      document.execCommand("insertText", false, inserted);
-    if (!viaBrowser) {
-      setText(next.text);
-      requestAnimationFrame(() => el.setSelectionRange(next.caret, next.caret));
-    }
+    editorRef.current?.pick({ pubkey: profile.pubkey, name: mentionName(profile) });
   };
 
   const showMentions =
-    mentionQuery !== null &&
-    dismissedAt !== mentionQuery.start &&
-    (suggestions.length > 0 || searching || mentionQuery.query.length >= 2);
+    mentionQuery !== null && (suggestions.length > 0 || searching || mentionQuery.length >= 2);
+  menuOpenRef.current = showMentions;
 
   // The list opens upward, unless the scrolling panel around the box would
   // cut it off; then it opens under the text box instead.
   const [mentionsBelowAt, setMentionsBelowAt] = useState<number | null>(null);
   useLayoutEffect(() => {
     if (!showMentions) return;
-    const ta = textareaRef.current;
+    const ta = editorElRef.current;
     const box = ta?.parentElement;
     if (!ta || !box) return;
     let clipTop = 0;
@@ -311,16 +326,8 @@ export default function ThreadComposer({
   }, [showMentions]);
 
   useEffect(() => {
-    if (autoFocus) textareaRef.current?.focus();
+    if (autoFocus) editorRef.current?.focus();
   }, [autoFocus, draftKey]);
-
-  // Grow with the text, up to the CSS max-height.
-  useLayoutEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [text]);
 
   const clearTimer = () => {
     if (timerRef.current !== null) {
@@ -332,8 +339,8 @@ export default function ThreadComposer({
 
   const publish = useCallback(async () => {
     clearTimer();
-    if (sendingRef.current) return; // Send now and the timer can't both send
-    const body = encodeMentions(replyTextToPublish(textRef.current), mentionsRef.current);
+    if (sendingRef.current) return; // Post-now and the timer can't both send
+    const body = replyTextToPublish(textRef.current);
     if (!body) {
       setPhase({ kind: "idle" });
       return;
@@ -351,7 +358,7 @@ export default function ThreadComposer({
       }
       writeStorage(LAST_SENT_PREFIX + draftKey, body);
       setText("");
-      setMentions([]);
+      editorRef.current?.setText("");
       setPhase({ kind: "sent", relays });
       onPosted?.(body);
     } catch (err) {
@@ -365,8 +372,8 @@ export default function ThreadComposer({
   }, [draftKey, onPost, onPosted]);
 
   const startSend = () => {
-    const body = encodeMentions(replyTextToPublish(text), mentions);
-    if (!body || disabled) return;
+    const body = replyTextToPublish(text);
+    if (!body || disabled || body.length > maxLength) return;
     if (phase.kind === "countdown" || phase.kind === "sending") return;
     const isDuplicate = body === readStorage(LAST_SENT_PREFIX + draftKey);
     if (isDuplicate && phase.kind !== "holdDuplicate") {
@@ -394,13 +401,18 @@ export default function ThreadComposer({
   const cancelCountdown = () => {
     clearTimer();
     setPhase({ kind: "idle" });
-    textareaRef.current?.focus();
+    editorRef.current?.focus();
   };
 
   const length = text.length;
   const nearLimit = length >= maxLength * 0.8;
   const busy = phase.kind === "countdown" || phase.kind === "sending";
-  const canSend = Boolean(replyTextToPublish(text)) && !disabled && !busy;
+  const canSend =
+    Boolean(replyTextToPublish(text)) && length <= maxLength && !disabled && !busy;
+
+  useEffect(() => {
+    editorRef.current?.setDisabled(disabled || busy);
+  }, [disabled, busy]);
 
   return (
     <div className={`thread-composer-box${busy ? " busy" : ""}`}>
@@ -419,23 +431,9 @@ export default function ThreadComposer({
           )}
         </div>
       )}
-      <textarea
-        ref={textareaRef}
-        className="tc-input"
-        value={text}
-        maxLength={maxLength}
-        rows={2}
-        placeholder={placeholder}
-        disabled={disabled || busy}
-        onChange={(e) => {
-          setText(e.target.value);
-          updateMentionQuery(e.target.value, e.target.selectionStart);
-          if (phase.kind !== "idle") setPhase({ kind: "idle" });
-        }}
-        onSelect={(e) =>
-          updateMentionQuery(e.currentTarget.value, e.currentTarget.selectionStart)
-        }
-        onBlur={() => window.setTimeout(() => setMentionQuery(null), 150)}
+      <div
+        ref={editorElRef}
+        className="tc-input tc-editor"
         onKeyDown={(e) => {
           if (showMentions && suggestions.length > 0) {
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -455,7 +453,7 @@ export default function ThreadComposer({
             e.preventDefault();
             e.stopPropagation();
             e.nativeEvent.stopImmediatePropagation();
-            setDismissedAt(mentionQuery?.start ?? null);
+            setMentionQuery(null);
             return;
           }
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -463,7 +461,6 @@ export default function ThreadComposer({
             startSend();
           }
         }}
-        aria-label={placeholder}
         aria-autocomplete="list"
         aria-expanded={showMentions}
         aria-controls={showMentions ? `${draftKey}-mentions` : undefined}
@@ -515,14 +512,7 @@ export default function ThreadComposer({
       )}
       <div className="tc-row">
         <div className="tc-status" role="status" aria-live="polite">
-          {phase.kind === "countdown" && (
-            <span>
-              Posting in {phase.left}…{" "}
-              <button type="button" className="tc-link" onClick={() => void publish()}>
-                Send now
-              </button>
-            </span>
-          )}
+          {phase.kind === "countdown" && <span>Tap Post to send now</span>}
           {phase.kind === "sending" && <span>Posting…</span>}
           {phase.kind === "holdDuplicate" && (
             <span className="tc-warn">
@@ -535,19 +525,39 @@ export default function ThreadComposer({
             </span>
           )}
           {phase.kind === "failed" && <span className="tc-error">{phase.message}</span>}
-          {phase.kind === "idle" && (
+          {phase.kind === "idle" && notice && <span className="tc-warn">{notice}</span>}
+          {phase.kind === "idle" && !notice && (
             <span className="tc-hint">Public on Nostr · ⌘/Ctrl+Enter to post</span>
           )}
         </div>
+        <EmojiButton
+          open={emojiOpen}
+          onToggle={() => setEmojiOpen((o) => !o)}
+          disabled={disabled || busy}
+        />
         {nearLimit && (
           <span className={`tc-counter${length >= maxLength ? " full" : ""}`}>
             {length}/{maxLength}
           </span>
         )}
         {phase.kind === "countdown" ? (
-          <button type="button" className="tc-btn secondary" onClick={cancelCountdown}>
-            Cancel
-          </button>
+          <>
+            <button type="button" className="tc-btn cancel" onClick={cancelCountdown}>
+              Cancel
+            </button>
+            {/* The button fills as the countdown runs, the way ZapCooking's does;
+                tapping it posts right away. */}
+            <button
+              type="button"
+              className="tc-btn primary countdown"
+              style={{ "--tc-countdown": `${sendDelaySeconds}s` } as CSSProperties}
+              onClick={() => void publish()}
+              aria-label={`Post now (posting in ${phase.left} seconds)`}
+            >
+              <span className="tc-btn-fill" aria-hidden="true" />
+              <span className="tc-btn-label">Post ({phase.left}s)</span>
+            </button>
+          </>
         ) : (
           <button
             type="button"
@@ -559,6 +569,18 @@ export default function ThreadComposer({
           </button>
         )}
       </div>
+      {emojiOpen && (
+        <EmojiPanel
+          onPick={(emoji) => {
+            editorRef.current?.insertText(emoji);
+            setEmojiOpen(false);
+          }}
+          onClose={() => {
+            setEmojiOpen(false);
+            editorRef.current?.focus();
+          }}
+        />
+      )}
     </div>
   );
 }

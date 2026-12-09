@@ -9,7 +9,8 @@ import {
 } from "../settings/appSettings";
 import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
 import type { GameThreadState, ShareMode } from "../nostr/share";
-import { SharePreviewBody, ShareToggle, savedTurnShareMode } from "./ShareControls";
+import { MEDIA_SLOT, withMediaLine } from "../nostr/moveCardPost";
+import { NotePreview, ShareToggle, savedTurnShareMode } from "./ShareControls";
 import "./ZapNudgeModal.css";
 
 interface ZapNudgeModalProps {
@@ -21,13 +22,23 @@ interface ZapNudgeModalProps {
   opponentLabel: string;
   walletConnected: boolean;
   zapsDisabled: boolean;
-  /** Text of the public game thread post. */
-  sharePreviewText: string;
+  /** Exact text of the game thread post, as it will be signed. */
+  shareText: string;
+  gameLink: string;
+  authorName: string;
+  authorPicture?: string | null;
+  /** Display names by hex pubkey, for mentions in the post. */
+  mentionNames?: Record<string, string>;
+  /** The move image, drawn on this device and not uploaded until confirm. */
+  moveImage?: { src: string; alt: string } | null;
+  moveImageStatus: "none" | "drawing" | "ready" | "failed";
   gameThread?: GameThreadState | null;
   loadingThread?: boolean;
+  /** Rejects with a message to show (e.g. the image upload failed). */
   onConfirm: (options: {
     zapAmount: number;
     shareMode: ShareMode;
+    includeImage: boolean;
     replyTo?: string;
   }) => void | Promise<void>;
   onClose: () => void;
@@ -44,7 +55,13 @@ export function ZapNudgeModal({
   opponentLabel,
   walletConnected,
   zapsDisabled,
-  sharePreviewText,
+  shareText,
+  gameLink,
+  authorName,
+  authorPicture,
+  mentionNames,
+  moveImage,
+  moveImageStatus,
   gameThread,
   loadingThread,
   onConfirm,
@@ -64,11 +81,15 @@ export function ZapNudgeModal({
     getSaveShareSettingDefault(),
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [includeImage, setIncludeImage] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const isMountedRef = useRef(true);
 
   useEffect(() => {
     if (open) {
       setIsSubmitting(false);
+      setIncludeImage(true);
+      setError(null);
       const saved = getZapNudgeDefaultAmount();
       setSelectedAmount(
         saved > 0 && !PRESET_AMOUNTS.includes(saved) ? "custom" : saved,
@@ -96,6 +117,10 @@ export function ZapNudgeModal({
     selectedAmount === "custom" && customAmountValue <= 0;
   const hasZap = resolvedZapAmount > 0;
   const hasShare = shareMode !== "none";
+  const imageReady = moveImageStatus === "ready" && Boolean(moveImage);
+  const withImage = hasShare && imageReady && includeImage;
+  const waitingForImage = hasShare && moveImageStatus === "drawing";
+  const previewText = withImage ? withMediaLine(shareText, MEDIA_SLOT, gameLink) : shareText;
   const confirmLabel = useMemo(() => {
     if (hasZap && hasShare) return "Share & Zap";
     if (hasZap && !hasShare) return "Zap";
@@ -248,8 +273,46 @@ export function ZapNudgeModal({
                   ? "Checking for existing game thread..."
                   : "Starts a new game thread — future turns will reply here"}
             </div>
-            <SharePreviewBody text={sharePreviewText} contentClassName="zap-preview-content" />
+            <NotePreview
+              text={previewText}
+              authorName={authorName}
+              authorPicture={authorPicture}
+              mentionNames={mentionNames}
+              image={withImage ? moveImage : null}
+              gameLink={gameLink}
+            />
+            {moveImageStatus === "drawing" && (
+              <p className="zap-image-note">Drawing the move image…</p>
+            )}
+            {moveImageStatus === "failed" && (
+              <p className="zap-image-note">
+                The move image couldn&apos;t be drawn, so this post is text only.
+              </p>
+            )}
+            {imageReady && (
+              <label className="zap-image-toggle">
+                <input
+                  type="checkbox"
+                  checked={includeImage}
+                  disabled={isSubmitting}
+                  onChange={() => {
+                    setIncludeImage((prev) => !prev);
+                    setError(null);
+                  }}
+                />
+                <span>Include image</span>
+                {includeImage && (
+                  <span className="zap-image-hint">Uploads to Blossom when you post.</span>
+                )}
+              </label>
+            )}
           </div>
+        )}
+
+        {error && (
+          <p className="zap-error" role="alert">
+            {error}
+          </p>
         )}
 
         <div className="zap-actions">
@@ -278,18 +341,22 @@ export function ZapNudgeModal({
           </label>
           <button
             className="zap-btn primary"
-            disabled={isSubmitting}
+            disabled={isSubmitting || waitingForImage}
             onClick={() => {
-              if (isSubmitting) return;
+              if (isSubmitting || waitingForImage) return;
               setIsSubmitting(true);
+              setError(null);
               Promise.resolve(
                 onConfirm({
                   zapAmount: customAmountInvalid ? 0 : resolvedZapAmount,
                   shareMode,
+                  includeImage: withImage,
                 }),
               )
-                .catch(() => {
-                  // Errors handled by parent.
+                .catch((err) => {
+                  if (isMountedRef.current) {
+                    setError(err instanceof Error ? err.message : String(err));
+                  }
                 })
                 .finally(() => {
                   if (isMountedRef.current) {
@@ -298,7 +365,7 @@ export function ZapNudgeModal({
                 });
             }}
           >
-            {isSubmitting ? "Sending..." : confirmLabel}
+            {isSubmitting ? (withImage ? "Uploading image…" : "Sending…") : confirmLabel}
           </button>
         </div>
       </div>

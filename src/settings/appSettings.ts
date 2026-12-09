@@ -172,6 +172,31 @@ export function setZapAnimationEnabled(enabled: boolean): void {
   }
 }
 
+const MOVE_CARDS_KEY = "wordswithzaps_move_cards";
+
+/** Whether move posts carry an image of the move (uploaded to Blossom). */
+export function getMoveCardsEnabled(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    return localStorage.getItem(MOVE_CARDS_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+export function setMoveCardsEnabled(enabled: boolean): void {
+  try {
+    const current = getMoveCardsEnabled();
+    localStorage.setItem(MOVE_CARDS_KEY, String(enabled));
+    if (current !== enabled) {
+      notifyListeners();
+      updateSetting("moveCards", enabled);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 /** The Nostr client posts open in (an id from NOSTR_CLIENTS). */
 export function getDefaultNostrClient(): string {
   if (typeof window === "undefined") return DEFAULT_NOSTR_CLIENT_ID;

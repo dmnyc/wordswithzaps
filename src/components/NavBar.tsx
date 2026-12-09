@@ -16,6 +16,8 @@ import {
   setDefaultNostrClient,
   getDevToolsVisible,
   setDevToolsVisible,
+  getMoveCardsEnabled,
+  setMoveCardsEnabled,
 } from "../settings/appSettings";
 import NotificationBell from "./NotificationBell";
 import { NOSTR_CLIENTS } from "../utils/nostrClients";
@@ -30,6 +32,7 @@ import {
   TbKey,
   TbLink,
   TbLogout,
+  TbPhoto,
   TbSparkles,
   TbUserEdit,
 } from "react-icons/tb";
@@ -142,6 +145,7 @@ export function NavBar({
   const [menuOpen, setMenuOpen] = useState(false);
   const [zapAnimationOn, setZapAnimationOn] = useState(getZapAnimationEnabled);
   const [devToolsOn, setDevToolsOn] = useState(getDevToolsVisible);
+  const [moveCardsOn, setMoveCardsOn] = useState(getMoveCardsEnabled);
   const [nostrClient, setNostrClient] = useState(getDefaultNostrClient);
 
   // Settings can change from another device (synced via relays); re-read
@@ -498,6 +502,22 @@ export function NavBar({
                   onChange={(e) => {
                     setZapAnimationOn(e.target.checked);
                     setZapAnimationEnabled(e.target.checked);
+                  }}
+                />
+              </label>
+              <label
+                className="menu-item icon-row menu-switch"
+                title="Attach an image of your word, score and the board to your move posts"
+              >
+                <TbPhoto className="menu-icon" aria-hidden="true" />
+                Move images in posts
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={moveCardsOn}
+                  onChange={(e) => {
+                    setMoveCardsOn(e.target.checked);
+                    setMoveCardsEnabled(e.target.checked);
                   }}
                 />
               </label>

@@ -39,6 +39,13 @@
     gap: 6px;
 }
 
+.nudge-zap-message-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: -4px;
+}
+
 .nudge-zap-message-label {
     font-size: 12px;
     font-weight: 700;

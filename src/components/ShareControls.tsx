@@ -1,4 +1,6 @@
+import { nip19 } from "nostr-tools";
 import { getShareToNostrDefault } from "../settings/appSettings";
+import { MEDIA_SLOT } from "../nostr/moveCardPost";
 import type { ShareMode } from "../nostr/share";
 import "./ShareControls.css";
 
@@ -83,5 +85,117 @@ export function SharePreviewBody({
         );
       })}
     </>
+  );
+}
+
+
+const NOTE_PART = /(https?:\/\/\S+|wwz-media-slot:\/\/\S+|nostr:npub1[02-9ac-hj-np-z]+|#[A-Za-z0-9_]+)/;
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
+function mentionName(npub: string, names: Record<string, string>): string {
+  try {
+    const decoded = nip19.decode(npub);
+    if (decoded.type === "npub" && names[decoded.data]) return names[decoded.data];
+  } catch {
+    // Fall through to the short key.
+  }
+  return `${npub.slice(0, 10)}…${npub.slice(-4)}`;
+}
+
+/**
+ * A note shown the way a Nostr client will show it, before the player signs
+ * it: their name and picture, the exact text with mentions as names, the
+ * attached image where its link sits, and the game link as a card.
+ */
+export function NotePreview({
+  text,
+  authorName,
+  authorPicture,
+  mentionNames = {},
+  image,
+  gameLink,
+}: {
+  text: string;
+  authorName: string;
+  authorPicture?: string | null;
+  /** Display names by hex pubkey, for `nostr:npub` mentions. */
+  mentionNames?: Record<string, string>;
+  /** Shown where MEDIA_SLOT is in the text. */
+  image?: { src: string; alt: string } | null;
+  gameLink?: string;
+}) {
+  const parts = text.split(NOTE_PART);
+  const isBlock = (part: string | undefined) =>
+    Boolean(part && (part.startsWith(MEDIA_SLOT) || (gameLink && part === gameLink)));
+  return (
+    <div className="note-preview">
+      <div className="note-preview-header">
+        <img
+          className="note-preview-avatar"
+          src={authorPicture || "/assets/default-avatar.png"}
+          alt=""
+          onError={(event) => {
+            event.currentTarget.src = "/assets/default-avatar.png";
+          }}
+        />
+        <div className="note-preview-who">
+          <div className="note-preview-name">{authorName}</div>
+          <div className="note-preview-meta">now · via Words With Zaps</div>
+        </div>
+      </div>
+      <div className="note-preview-body">
+        {parts.map((part, i) => {
+          if (i % 2 === 0) {
+            // Blocks bring their own spacing; drop the blank lines around them.
+            let textPart = part;
+            if (isBlock(parts[i - 1])) textPart = textPart.replace(/^\n+/, "");
+            if (isBlock(parts[i + 1])) textPart = textPart.replace(/\n+$/, "");
+            return textPart ? <span key={i}>{textPart}</span> : null;
+          }
+          if (part.startsWith(MEDIA_SLOT)) {
+            return image ? (
+              <img key={i} className="note-preview-image" src={image.src} alt={image.alt} />
+            ) : null;
+          }
+          if (gameLink && part === gameLink) {
+            return (
+              <div key={i} className="share-link-card note-preview-block" title={part}>
+                <img src="/assets/wwz_social_image.png" alt="" className="share-link-card-image" />
+                <div className="share-link-card-text">
+                  <div className="share-link-card-title">Words With Zaps</div>
+                  <div className="share-link-card-url">{hostOf(part)} · game link</div>
+                </div>
+              </div>
+            );
+          }
+          if (part.startsWith("nostr:")) {
+            return (
+              <span key={i} className="note-preview-mention">
+                @{mentionName(part.slice(6), mentionNames)}
+              </span>
+            );
+          }
+          if (part.startsWith("#")) {
+            return (
+              <span key={i} className="note-preview-tag">
+                {part}
+              </span>
+            );
+          }
+          return (
+            <span key={i} className="note-preview-link">
+              {part}
+            </span>
+          );
+        })}
+      </div>
+    </div>
   );
 }

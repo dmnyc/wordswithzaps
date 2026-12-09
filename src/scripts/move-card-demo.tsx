@@ -1,0 +1,140 @@
+/**
+ * Dev-only preview of the image attached to move posts. Open
+ * http://localhost:<port>/?demo=movecard to see a few moves drawn with the
+ * real renderer (short word, long word with a blank, a bingo, a bonus word).
+ * Add &editor=1 to open the turn editor with the first one, as a player
+ * sees it before signing.
+ */
+import { useEffect, useState } from "react";
+import { ZapNudgeModal } from "../components/ZapNudgeModal";
+import { buildTurnShareText } from "../utils/turnShareText";
+import type { BoardTile } from "../types/game";
+import { renderMoveCard, moveCardAlt, type MoveCardData } from "../utils/moveCard";
+
+const BASE: Record<string, string | BoardTile> = {
+  "4,7": "K",
+  "5,7": { letter: "I", isBlank: true },
+  "6,7": "T",
+  "7,7": "E",
+  "3,8": "B",
+  "4,8": "A",
+  "5,8": "S",
+  "6,8": "E",
+};
+
+const SAMPLES: MoveCardData[] = [
+  {
+    // A bingo under BASE, with the C played as a blank.
+    word: "QUIXOTIC",
+    points: 98,
+    board: {
+      ...BASE,
+      ...Object.fromEntries(
+        Array.from("QUIXOTI").map((ch, i) => [`${i + 2},9`, ch]),
+      ),
+      "9,9": { letter: "C", isBlank: true },
+    },
+    placed: Array.from({ length: 8 }, (_, i) => ({ x: i + 2, y: 9 })),
+    playerName: "Daniel",
+    opponentName: "Tico 🇨🇷",
+    playerScore: 152,
+    opponentScore: 119,
+    bingo: true,
+  },
+  {
+    word: "ZAP",
+    points: 34,
+    board: { ...BASE, "8,6": "Z", "8,7": "A", "8,8": "P" },
+    placed: [
+      { x: 8, y: 6 },
+      { x: 8, y: 7 },
+      { x: 8, y: 8 },
+    ],
+    playerName: "Daniel",
+    opponentName: "A very long display name that will not fit",
+    playerScore: 61,
+    opponentScore: 74,
+  },
+  {
+    word: "BITCOIN",
+    points: 76,
+    board: {
+      ...BASE,
+      "3,9": "I",
+      "3,10": "T",
+      "3,11": "C",
+      "3,12": { letter: "O", isBlank: true },
+      "3,13": "I",
+      "3,14": "N",
+    },
+    placed: [9, 10, 11, 12, 13, 14].map((y) => ({ x: 3, y })),
+    playerName: "nami",
+    opponentName: "Daniel",
+    playerScore: 140,
+    opponentScore: 140,
+    bonusWords: ["BITCOIN"],
+  },
+];
+const DEMO_OPPONENT = "a".repeat(64);
+const DEMO_NPUB = "npub1424242424242424242424242424242424242424242424242424qamrcaj";
+const DEMO_LINK = "https://www.wordswithzaps.top/?gameId=6bf81bf9-219d-4e13-a900-dafc75dae915";
+
+export default function MoveCardDemo() {
+  const [urls, setUrls] = useState<string[]>([]);
+  const [editorOpen, setEditorOpen] = useState(
+    () => new URLSearchParams(window.location.search).get("editor") === "1",
+  );
+  useEffect(() => {
+    let live = true;
+    Promise.all(SAMPLES.map((s) => renderMoveCard(s))).then((blobs) => {
+      if (live) setUrls(blobs.map((b) => URL.createObjectURL(b)));
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return (
+    <div style={{ padding: 24, display: "grid", gap: 24, color: "#ccc" }}>
+      <h1 style={{ color: "#ffcc00", margin: 0 }}>Move card demo</h1>
+      {urls.map((u, i) => (
+        <figure key={u} style={{ margin: 0 }}>
+          <img
+            src={u}
+            alt={moveCardAlt(SAMPLES[i])}
+            className="move-card-sample"
+            style={{ width: 900, maxWidth: "100%", borderRadius: 12, display: "block" }}
+          />
+          <figcaption style={{ fontSize: 13, marginTop: 6 }}>{moveCardAlt(SAMPLES[i])}</figcaption>
+        </figure>
+      ))}
+      <button type="button" onClick={() => setEditorOpen(true)} style={{ justifySelf: "start" }}>
+        Open turn editor
+      </button>
+      <ZapNudgeModal
+        open={editorOpen}
+        word={SAMPLES[0].word}
+        points={SAMPLES[0].points}
+        myScore={SAMPLES[0].playerScore}
+        opponentScore={SAMPLES[0].opponentScore}
+        opponentLabel={SAMPLES[0].opponentName}
+        walletConnected
+        zapsDisabled={false}
+        shareText={buildTurnShareText(
+          { word: SAMPLES[0].word, points: SAMPLES[0].points, isFirstMove: false, kind: "move" },
+          { opponentNpub: DEMO_NPUB, opponentLabel: SAMPLES[0].opponentName, gameLink: DEMO_LINK },
+        )}
+        gameLink={DEMO_LINK}
+        authorName={SAMPLES[0].playerName}
+        mentionNames={{ [DEMO_OPPONENT]: SAMPLES[0].opponentName }}
+        moveImage={urls[0] ? { src: urls[0], alt: moveCardAlt(SAMPLES[0]) } : null}
+        moveImageStatus={urls[0] ? "ready" : "drawing"}
+        onConfirm={async ({ includeImage }) => {
+          await new Promise((r) => setTimeout(r, 600));
+          if (includeImage) throw new Error("The move image didn't upload (demo). Nothing was posted. Try again, or uncheck \"Include image\".");
+          setEditorOpen(false);
+        }}
+        onClose={() => setEditorOpen(false)}
+      />
+    </div>
+  );
+}

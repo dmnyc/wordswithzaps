@@ -1,9 +1,9 @@
 /**
- * @-mentions in the reply box. While typing, `@Keith` is plain text; a
- * picked person is remembered as { name, pubkey }, and on posting each
- * `@Name` still in the text becomes a NIP-27 `nostr:npub…` mention (which
- * the tag builders turn into a `p` tag, so they're notified). A name you
- * edit after picking it is left as typed.
+ * Helpers for @-mentions. The reply box makes each mention an atomic pill
+ * that holds its NIP-27 `nostr:npub…` address (src/composer/mentionEditor.ts);
+ * these read mentions out of posted text (for `p` tags), rank people against
+ * what was typed, and turn drafts saved before pills (`@Name` plus a list of
+ * picked people) into `nostr:` mentions.
  */
 import { nip19 } from "nostr-tools";
 import { mentionPubkey } from "./noteContent";
@@ -11,30 +11,6 @@ import { mentionPubkey } from "./noteContent";
 export interface PickedMention {
   name: string;
   pubkey: string;
-}
-
-/** The `@query` being typed right before the caret, or null. */
-export function activeMentionQuery(
-  text: string,
-  caret: number,
-): { start: number; query: string } | null {
-  const before = text.slice(0, caret);
-  const match = before.match(/(^|[\s([{])@([^\s@]{0,32})$/u);
-  if (!match) return null;
-  const query = match[2];
-  return { start: caret - query.length - 1, query };
-}
-
-/** The text with the `@query` at `start…caret` replaced by `@Name `. */
-export function insertMention(
-  text: string,
-  start: number,
-  caret: number,
-  name: string,
-): { text: string; caret: number } {
-  const inserted = `@${name} `;
-  const after = text.slice(caret).replace(/^ /, "");
-  return { text: text.slice(0, start) + inserted + after, caret: start + inserted.length };
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

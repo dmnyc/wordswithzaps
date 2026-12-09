@@ -243,7 +243,10 @@ export default function MotionDemo() {
           opponentLabel="nodesy"
           walletConnected
           zapsDisabled={false}
-          sharePreviewText={`I'm challenging @nodesy to play #WordsWithZaps.\n\nI just played TOXIN for 41 points.\n\nJoin or start a new game here:\n\nhttps://www.wordswithzaps.top/?gameId=6bf81bf9-219d-4e13-a900-dafc75dae915&p=${ME}`}
+          shareText={`I'm challenging @nodesy to play #WordsWithZaps.\n\nI just played TOXIN for 41 points.\n\nJoin or start a new game here:\n\nhttps://www.wordswithzaps.top/?gameId=6bf81bf9-219d-4e13-a900-dafc75dae915&p=${ME}`}
+          gameLink={`https://www.wordswithzaps.top/?gameId=6bf81bf9-219d-4e13-a900-dafc75dae915&p=${ME}`}
+          authorName="Me"
+          moveImageStatus="none"
           gameThread={
             shareHasThread
               ? ({ rootId: "x".repeat(64), postCount: 3 } as unknown as import("../nostr/share").GameThreadState)
