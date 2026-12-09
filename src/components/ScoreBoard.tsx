@@ -3,6 +3,7 @@ import { TbDoorExit } from "react-icons/tb";
 import { fetchProfile } from "../nostr/profiles";
 import type { NostrProfile } from "../types/nostr";
 import PlayerProfileModal from "./PlayerProfileModal";
+import UserAvatar from "./UserAvatar";
 import "./ScoreBoard.css";
 import PopNumber from "./motion/PopNumber";
 
@@ -81,6 +82,21 @@ export function ScoreBoard({
     };
   }, [player1.pubkey, player2.pubkey]);
 
+  // The opponent's picture beside their name, where the scoreboard has room
+  // (hidden by a container query when it is narrow). Same target as the name.
+  const opponentAvatar = (pubkey: string) =>
+    pubkey === currentUserPubkey ? null : (
+      <button
+        className="player-avatar-btn"
+        type="button"
+        tabIndex={-1}
+        aria-hidden="true"
+        onClick={() => setProfileModalPubkey(pubkey)}
+      >
+        <UserAvatar src={profiles[pubkey]?.picture} className="player-avatar" />
+      </button>
+    );
+
   const getDisplayName = (pubkey: string) => {
     if (pubkey === currentUserPubkey) return "You";
     const profile = profiles[pubkey];
@@ -115,6 +131,7 @@ export function ScoreBoard({
           </button>
         )}
         <div className={`player-score ${player1.isActive ? "active" : ""}`}>
+          {opponentAvatar(player1.pubkey)}
           <button
             className="player-name"
             type="button"
@@ -143,6 +160,7 @@ export function ScoreBoard({
         </div>
 
         <div className={`player-score ${player2.isActive ? "active" : ""}`}>
+          {opponentAvatar(player2.pubkey)}
           <button
             className="player-name"
             type="button"

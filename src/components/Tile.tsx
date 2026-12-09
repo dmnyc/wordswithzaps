@@ -15,7 +15,8 @@ interface TileProps {
   isDragging?: boolean;
   isPlaced?: boolean;
   isHighlighted?: boolean;
-  isBonusWord?: boolean;
+  /** A Bitcoin or Nostr bonus word: flat orange or purple. */
+  bonusWord?: "bitcoin" | "nostr";
   onDragStart?: (event: React.DragEvent<HTMLDivElement>) => void;
   onDragEnd?: (event: React.DragEvent<HTMLDivElement>) => void;
   /** Lets a finger drag the tile on touch screens. */
@@ -28,7 +29,7 @@ export function Tile({
   isDragging = false,
   isPlaced = false,
   isHighlighted = false,
-  isBonusWord = false,
+  bonusWord,
   onDragStart,
   onDragEnd,
   touchDrag,
@@ -58,7 +59,7 @@ export function Tile({
     const board = boardTileSize();
     if (board && board > own + 2) {
       const copy = tile.cloneNode(true) as HTMLElement;
-      copy.classList.remove("dragging", "highlighted", "bonus-word");
+      copy.classList.remove("dragging", "highlighted", "bonus-word", "bonus-bitcoin", "bonus-nostr");
       copy.classList.add("tile-drag-image");
       sizeTileCopy(copy, board);
       document.body.appendChild(copy);
@@ -74,7 +75,7 @@ export function Tile({
   return (
     <div
       ref={ref}
-      className={`tile ${isDragging ? "dragging" : ""} ${isPlaced ? "placed" : ""} ${isBlank ? "blank" : ""} ${isHighlighted ? "highlighted" : ""} ${isBonusWord ? "bonus-word" : ""}`}
+      className={`tile ${isDragging ? "dragging" : ""} ${isPlaced ? "placed" : ""} ${isBlank ? "blank" : ""} ${isHighlighted ? "highlighted" : ""} ${bonusWord ? `bonus-word bonus-${bonusWord}` : ""}`}
       draggable={nativeDragEnabled && !!onDragStart}
       data-touch-drag={canTouchDrag || undefined}
       onDragStart={handleDragStart}

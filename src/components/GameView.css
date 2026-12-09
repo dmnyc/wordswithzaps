@@ -27,6 +27,8 @@
     align-items: center;
     gap: 8px;
     width: 100%;
+    /* The scoreboard shows extras (the opponent's avatar) when this is wide. */
+    container: game-header / inline-size;
 }
 
 .game-status-row {

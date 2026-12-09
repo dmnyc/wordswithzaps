@@ -1,5 +1,5 @@
 import { useState, useCallback, useMemo, useEffect, useRef, memo } from "react";
-import type { TilePlacement } from "../types/game";
+import type { BoardTile, TilePlacement } from "../types/game";
 import { useGame } from "../hooks/useGame";
 import { useWallet } from "../hooks/useWallet";
 import { getCurrentUser } from "../nostr/client";
@@ -12,6 +12,22 @@ import {
   type GameThreadState,
   type ShareMode,
 } from "../nostr/share";
+import { uploadSnapshot, withMediaLine, type MediaAttachment } from "../nostr/moveCardPost";
+import {
+  bonusKind,
+  bonusKindsOnBoard,
+  challengeCardAlt,
+  moveCardAlt,
+  renderChallengeCard,
+  renderMoveCard,
+  renderResultCard,
+  resultCardAlt,
+  type ResultCardData,
+  type BonusKind,
+  type ChallengeCardData,
+  type MoveCardData,
+} from "../utils/moveCard";
+import { buildTurnShareText } from "../utils/turnShareText";
 import Board from "./Board";
 import ZoomableBoard from "./ZoomableBoard";
 import Rack from "./Rack";
@@ -28,6 +44,7 @@ import {
   addGameOverSeen,
   getPublishToLeaderboard,
   setPublishToLeaderboard,
+  getMoveCardsEnabled,
 } from "../settings/appSettings";
 import { updateGamestrAfterGame, isGamePublished } from "../nostr/gamestr";
 import ZapNudgeModal from "./ZapNudgeModal";
@@ -124,12 +141,43 @@ export function GameView({
     isFirstMove: boolean;
     kind: "move" | "skip";
     skipReason?: "pass" | "swap";
+    /** For the move image: the board after the move and where the tiles went. */
+    board?: Record<string, string | BoardTile>;
+    placed?: { x: number; y: number }[];
+    bingo?: boolean;
+    bonusWords?: string[];
   } | null>(null);
   const [opponentDisplayName, setOpponentDisplayName] = useState<string | null>(
     null,
   );
   const [opponentPicture, setOpponentPicture] = useState<string | null>(null);
   const [myPicture, setMyPicture] = useState<string | null>(null);
+  const [myName, setMyName] = useState<string | null>(null);
+  // The move image for the turn editor: drawn on this device as soon as the
+  // editor opens so the player sees it before signing; uploaded on confirm.
+  const [moveImage, setMoveImage] = useState<{
+    png: Blob;
+    src: string;
+    alt: string;
+    /** What the Blossom upload is labeled with. */
+    description: string;
+  } | null>(null);
+  const [moveImageStatus, setMoveImageStatus] = useState<
+    "none" | "drawing" | "ready" | "failed"
+  >("none");
+  const uploadedMoveImageRef = useRef<{ png: Blob; media: MediaAttachment } | null>(null);
+  // The result card for the game-over post (winner or tie), drawn when the
+  // game-over screen opens; uploaded only when the player shares.
+  const [resultImage, setResultImage] = useState<{
+    png: Blob;
+    src: string;
+    alt: string;
+    description: string;
+  } | null>(null);
+  const [resultImageStatus, setResultImageStatus] = useState<
+    "none" | "drawing" | "ready" | "failed"
+  >("none");
+  const uploadedResultImageRef = useRef<{ png: Blob; media: MediaAttachment } | null>(null);
   const [confirmAction, setConfirmAction] = useState<
     "forfeit" | "delete" | "pass" | "abandon" | null
   >(null);
@@ -294,7 +342,9 @@ export function GameView({
     let canceled = false;
     fetchProfile(myPubkey)
       .then((profile) => {
-        if (!canceled) setMyPicture(profile?.picture || null);
+        if (canceled) return;
+        setMyPicture(profile?.picture || null);
+        setMyName(profile?.displayName || profile?.name || null);
       })
       .catch(() => {
         if (!canceled) setMyPicture(null);
@@ -457,25 +507,23 @@ export function GameView({
   }, [gameState, isMyTurn, myPubkey]);
 
   // Coords of tiles forming bonus words (yellow tint easter egg)
+  // Bonus-word tiles and their family: Bitcoin words orange, Nostr purple.
   const bonusWordCoords = useMemo(() => {
-    if (!gameState && !devBonusTiles) return new Set<string>();
-    const coords = new Set<string>();
-    if (gameState) {
-      for (const move of gameState.scoring.history) {
-        if (move.bonusWordCoords) {
-          for (const c of move.bonusWordCoords) {
-            coords.add(c);
-          }
-        }
-      }
-    }
+    const kinds = gameState
+      ? bonusKindsOnBoard(gameState.board, gameState.scoring.history)
+      : new Map<string, BonusKind>();
     if (devBonusTiles) {
-      for (const c of Object.keys(devBonusTiles)) {
-        coords.add(c);
-      }
+      // The dev tool's word, read in board order.
+      const coords = Object.keys(devBonusTiles).sort((p, q) => {
+        const [px, py] = p.split(",").map(Number);
+        const [qx, qy] = q.split(",").map(Number);
+        return py - qy || px - qx;
+      });
+      const kind = bonusKind(coords.map((c) => devBonusTiles[c]).join(""));
+      for (const c of coords) kinds.set(c, kind);
     }
-    return coords;
-  }, [gameState?.scoring.history, devBonusTiles]);
+    return kinds;
+  }, [gameState?.board, gameState?.scoring.history, devBonusTiles]);
 
   // Validate current pending move
   const validation = useMemo(() => {
@@ -642,6 +690,10 @@ export function GameView({
     const myScore = isPlayerOne ? p1Score + points : p2Score + points;
     const opponentScore = isPlayerOne ? p2Score : p1Score;
     const isFirstMove = (gameState?.turn.index ?? 0) === 0;
+    const boardAfter: Record<string, string | BoardTile> = { ...(gameState?.board ?? {}) };
+    for (const p of pendingPlacements) {
+      boardAfter[`${p.x},${p.y}`] = p.isBlank ? { letter: p.letter, isBlank: true } : p.letter;
+    }
     const moveSummary = {
       word: mainWord,
       points,
@@ -649,6 +701,10 @@ export function GameView({
       opponentScore,
       isFirstMove,
       kind: "move" as const,
+      board: boardAfter,
+      placed: pendingPlacements.map(({ x, y }) => ({ x, y })),
+      bingo: pendingPlacements.length === 7,
+      bonusWords: validation.bonusWords ?? [],
     };
 
     const wasBingo = pendingPlacements.length === 7;
@@ -698,6 +754,7 @@ export function GameView({
     }
   }, [
     availableRack,
+    gameState?.board,
     gameState?.meta.playerOne,
     gameState?.scoring.p1Score,
     gameState?.scoring.p2Score,
@@ -709,14 +766,195 @@ export function GameView({
     validation,
   ]);
 
+  // The exact text of the turn post: previewed in the editor and signed as is.
+  const shareText = useMemo(
+    () =>
+      pendingMoveSummary
+        ? buildTurnShareText(pendingMoveSummary, { opponentNpub, opponentLabel, gameLink })
+        : "",
+    [gameLink, opponentLabel, opponentNpub, pendingMoveSummary],
+  );
+
+  const myDisplayName = myName || "Me";
+
+  useEffect(() => {
+    const summary = pendingMoveSummary;
+    // First turn: the challenge card, also for an opening pass or swap.
+    // Later turns: the move snapshot, for moves only.
+    const challenge = Boolean(summary?.isFirstMove);
+    if (
+      !showZapModal ||
+      !summary ||
+      (!challenge && (summary.kind !== "move" || !summary.board)) ||
+      !getMoveCardsEnabled()
+    ) {
+      setMoveImage(null);
+      setMoveImageStatus("none");
+      return;
+    }
+    let canceled = false;
+    let src: string | null = null;
+    setMoveImage(null);
+    setMoveImageStatus("drawing");
+    let render: Promise<Blob>;
+    let alt: string;
+    let description: string;
+    if (challenge) {
+      const isBonus = (summary.bonusWords ?? []).some(
+        (w) => w.toUpperCase() === summary.word.toUpperCase(),
+      );
+      const card: ChallengeCardData = {
+        challenger: { name: myDisplayName, picture: myPicture ?? undefined },
+        opponent: { name: opponentLabel, picture: opponentPicture ?? undefined },
+        opening:
+          summary.kind === "move"
+            ? { kind: "move", word: summary.word, points: summary.points, bonus: isBonus }
+            : { kind: summary.skipReason === "swap" ? "swap" : "pass" },
+      };
+      render = renderChallengeCard(card);
+      alt = challengeCardAlt(card);
+      description = "Words With Zaps: challenge";
+    } else {
+      const data: MoveCardData = {
+        word: summary.word,
+        points: summary.points,
+        board: summary.board!,
+        placed: summary.placed ?? [],
+        playerName: myDisplayName,
+        opponentName: opponentLabel,
+        playerPicture: myPicture ?? undefined,
+        opponentPicture: opponentPicture ?? undefined,
+        playerScore: summary.myScore,
+        opponentScore: summary.opponentScore,
+        bingo: summary.bingo,
+        bonusWords: summary.bonusWords,
+      };
+      render = renderMoveCard(data, { avatars: true });
+      alt = moveCardAlt(data);
+      description = `Words With Zaps: ${data.word}`;
+    }
+    render
+      .then((png) => {
+        if (canceled) return;
+        src = URL.createObjectURL(png);
+        setMoveImage({ png, src, alt, description });
+        setMoveImageStatus("ready");
+      })
+      .catch((err) => {
+        console.warn("Move image not drawn:", err);
+        if (!canceled) setMoveImageStatus("failed");
+      });
+    return () => {
+      canceled = true;
+      if (src) URL.revokeObjectURL(src);
+    };
+  }, [showZapModal, pendingMoveSummary, myDisplayName, opponentLabel, myPicture, opponentPicture]);
+
+  // The result card: the winner's card, or the tie card.
+  useEffect(() => {
+    const winner = devOverride ? devOverride.winner : gameState?.meta.winner;
+    const status = devOverride?.status ?? gameState?.meta.status;
+    const won = winner === myPubkey;
+    const tied = status === "completed" && !winner;
+    if (!showGameOverModal || !gameState || !(won || tied) || !getMoveCardsEnabled()) {
+      setResultImage(null);
+      setResultImageStatus("none");
+      return;
+    }
+    const scores = devOverride?.scores ?? gameEndScores;
+    const stats = devOverride?.stats ?? gameEndStats;
+    const best = stats?.highestWord;
+    const card: ResultCardData = {
+      outcome: won ? "won" : "tied",
+      me: { name: myDisplayName, picture: myPicture ?? undefined, score: scores.my },
+      opponent: { name: opponentLabel, picture: opponentPicture ?? undefined, score: scores.opponent },
+      board: gameState.board,
+      bestWord: best
+        ? {
+            word: best,
+            points: stats.highestWordScore,
+            bonus: gameState.scoring.history.some((m) =>
+              m.bonusWords?.some((w) => w.toUpperCase() === best.toUpperCase()),
+            ),
+          }
+        : undefined,
+      wordsPlayed: stats?.totalWordsPlayed,
+    };
+    let canceled = false;
+    let src: string | null = null;
+    setResultImage(null);
+    setResultImageStatus("drawing");
+    renderResultCard(card)
+      .then((png) => {
+        if (canceled) return;
+        src = URL.createObjectURL(png);
+        setResultImage({ png, src, alt: resultCardAlt(card), description: "Words With Zaps: final score" });
+        setResultImageStatus("ready");
+      })
+      .catch((err) => {
+        console.warn("Result card not drawn:", err);
+        if (!canceled) setResultImageStatus("failed");
+      });
+    return () => {
+      canceled = true;
+      if (src) URL.revokeObjectURL(src);
+    };
+  }, [
+    showGameOverModal,
+    gameState,
+    devOverride,
+    myPubkey,
+    gameEndScores,
+    gameEndStats,
+    myDisplayName,
+    opponentLabel,
+    myPicture,
+    opponentPicture,
+  ]);
+
+  /** Upload the result card the player saw; throws so the modal can say so. */
+  const uploadResultImage = useCallback(async (): Promise<MediaAttachment> => {
+    if (!resultImage) throw new Error("no snapshot");
+    const cached = uploadedResultImageRef.current;
+    if (cached && cached.png === resultImage.png) return cached.media;
+    const media = await uploadSnapshot(resultImage.png, {
+      description: resultImage.description,
+      alt: resultImage.alt,
+    });
+    uploadedResultImageRef.current = { png: resultImage.png, media };
+    return media;
+  }, [resultImage]);
+
   const handleConfirmPlay = useCallback(
     async (options: {
       zapAmount: number;
       shareMode: ShareMode;
+      includeImage: boolean;
       replyTo?: string;
     }) => {
-      const word = pendingMoveSummary?.word || "Your move";
-      const points = pendingMoveSummary?.points ?? 0;
+      // Upload the previewed image before anything else, with the editor
+      // still open: if it fails the player sees why and nothing is posted,
+      // rather than a post that differs from the preview.
+      let media: MediaAttachment | null = null;
+      if (options.shareMode !== "none" && options.includeImage && moveImage) {
+        const cached = uploadedMoveImageRef.current;
+        if (cached && cached.png === moveImage.png) {
+          media = cached.media;
+        } else {
+          try {
+            media = await uploadSnapshot(moveImage.png, {
+              description: moveImage.description,
+              alt: moveImage.alt,
+            });
+          } catch (err) {
+            const reason = err instanceof Error ? err.message : String(err);
+            throw new Error(
+              `The snapshot didn't upload (${reason}). Nothing was posted. Try again, or uncheck "Include snapshot".`,
+            );
+          }
+          uploadedMoveImageRef.current = { png: moveImage.png, media };
+        }
+      }
 
       // Close modal immediately - zap and share run in the background
       setShowZapModal(false);
@@ -748,62 +986,6 @@ export function GameView({
       // Build share promise (if applicable)
       let sharePromise: Promise<void> | null = null;
       if (options.shareMode !== "none") {
-        let shareText = "";
-        if (pendingMoveSummary?.isFirstMove) {
-          const isPublicShare =
-            options.shareMode === "public-thread" ||
-            options.shareMode === "public" ||
-            options.shareMode === "public-reply";
-          const publicTarget = opponentPubkey
-            ? `nostr:${opponentNpub}`
-            : opponentLabel
-              ? `@${opponentLabel}`
-              : "you";
-          const challengeTarget = isPublicShare ? publicTarget : "you";
-          const joinLine = isPublicShare
-            ? "Join or start a new game here:"
-            : "Join the game here:";
-          if (pendingMoveSummary?.kind === "skip") {
-            const action =
-              pendingMoveSummary.skipReason === "swap"
-                ? "I swapped my tiles, you move first!"
-                : "I passed, you move first!";
-            shareText = `I'm challenging ${challengeTarget} to play #WordsWithZaps.\n\n${action}\n\n${joinLine}\n\n${gameLink}`;
-          } else {
-            shareText = `I'm challenging ${challengeTarget} to play #WordsWithZaps.\n\nI just played ${word} for ${points} point${points === 1 ? "" : "s"}.\n\n${joinLine}\n\n${gameLink}`;
-          }
-        } else if (pendingMoveSummary?.kind === "skip") {
-          const action =
-            pendingMoveSummary.skipReason === "swap"
-              ? "swapped tiles"
-              : "passed my turn";
-          let opponentRef = "";
-          if (opponentPubkey) {
-            try {
-              opponentRef = `nostr:${opponentNpub}`;
-            } catch {
-              opponentRef = opponentPubkey;
-            }
-          }
-          const turnLine = opponentRef
-            ? `Over to you, ${opponentRef}!`
-            : "Over to you!";
-          shareText = `I just ${action} in #WordsWithZaps.\n\n${turnLine}\n\n${gameLink}`;
-        } else {
-          let opponentRef = "";
-          if (opponentPubkey) {
-            try {
-              opponentRef = `nostr:${opponentNpub}`;
-            } catch {
-              opponentRef = opponentPubkey;
-            }
-          }
-          const turnLine = opponentRef
-            ? `It's your turn, ${opponentRef}!`
-            : "It's your turn!";
-          shareText = `I just played ${word} for ${points} points in #WordsWithZaps.\n\n${turnLine}\n\n${gameLink}`;
-        }
-
         const hadExistingThread = Boolean(gameThread);
         onToast?.(
           options.shareMode === "public-thread"
@@ -812,12 +994,13 @@ export function GameView({
           "info",
         );
         sharePromise = publishShareMessage({
-          text: shareText,
-          shareMode: options.shareMode,
+          text: media ? withMediaLine(shareText, media.url, gameLink) : shareText,
+          shareMode: options.shareMode as Exclude<ShareMode, "none">,
           recipientPubkey: opponentPubkey || "",
           replyTo: options.replyTo,
           gameContext: gameThreadContext,
           gameThread,
+          media,
         }).then((result) => {
           if (result.thread) {
             setGameThread(result.thread);
@@ -858,20 +1041,15 @@ export function GameView({
       }
     },
     [
+      moveImage,
+      shareText,
       gameId,
       gameAddress,
       gameLink,
       gameThread,
       gameThreadContext,
       onToast,
-      opponentLabel,
-      opponentNpub,
       opponentPubkey,
-      pendingMoveSummary?.isFirstMove,
-      pendingMoveSummary?.kind,
-      pendingMoveSummary?.points,
-      pendingMoveSummary?.skipReason,
-      pendingMoveSummary?.word,
       triggerZapAnimation,
       isWalletConnected,
       zapUser,
@@ -901,48 +1079,6 @@ export function GameView({
     setLocalRack((prev) => shuffleArray(prev));
   }, []);
 
-  const sharePreviewText = useMemo(() => {
-    if (!pendingMoveSummary) {
-      return { public: "", private: "" };
-    }
-    if (pendingMoveSummary.isFirstMove) {
-      const publicTarget = opponentLabel ? `@${opponentLabel}` : "you";
-      if (pendingMoveSummary.kind === "skip") {
-        const action =
-          pendingMoveSummary.skipReason === "swap"
-            ? "I swapped my tiles, you move first!"
-            : "I passed, you move first!";
-        return {
-          public: `I'm challenging ${publicTarget} to play #WordsWithZaps.\n\n${action}\n\nJoin or start a new game here:\n\n${gameLink}`,
-          private: `I'm challenging you to play #WordsWithZaps.\n\n${action}\n\nJoin the game here:\n\n${gameLink}`,
-        };
-      }
-      const points = pendingMoveSummary.points;
-      return {
-        public: `I'm challenging ${publicTarget} to play #WordsWithZaps.\n\nI just played ${pendingMoveSummary.word} for ${points} point${points === 1 ? "" : "s"}.\n\nJoin or start a new game here:\n\n${gameLink}`,
-        private: `I'm challenging you to play #WordsWithZaps.\n\nI just played ${pendingMoveSummary.word} for ${points} point${points === 1 ? "" : "s"}.\n\nJoin the game here:\n\n${gameLink}`,
-      };
-    }
-    if (pendingMoveSummary.kind === "skip") {
-      const action =
-        pendingMoveSummary.skipReason === "swap"
-          ? "swapped tiles"
-          : "passed my turn";
-      const publicTurnLine = opponentLabel
-        ? `Over to you, @${opponentLabel}!`
-        : "Over to you!";
-      const privateTurnLine = "Over to you!";
-      return {
-        public: `I just ${action} in #WordsWithZaps.\n\n${publicTurnLine}\n\n${gameLink}`,
-        private: `I just ${action} in #WordsWithZaps.\n\n${privateTurnLine}\n\n${gameLink}`,
-      };
-    }
-    const turnLine = opponentLabel
-      ? `It's your turn, ${opponentLabel}!`
-      : "It's your turn!";
-    const standard = `I just played ${pendingMoveSummary.word} for ${pendingMoveSummary.points} points in #WordsWithZaps.\n\n${turnLine}\n\n${gameLink}`;
-    return { public: standard, private: standard };
-  }, [gameLink, opponentLabel, pendingMoveSummary]);
 
   const handleExchange = useCallback(() => {
     // Enter exchange mode - clear any pending placements first
@@ -1081,14 +1217,15 @@ export function GameView({
     opponentPubkey,
   ]);
 
-  const handleShareResult = useCallback(async (gamestrEventId?: string) => {
+  const handleShareResult = useCallback(async (gamestrEventId?: string, media?: MediaAttachment | null) => {
     if (!sharePreview) return;
     const gamestrUrl = gamestrEventId
       ? `https://gamestr.io/wordswithzaps/score/${gamestrEventId}`
       : null;
-    const content = gamestrUrl
-      ? sharePreview.replace(GAMESTR_LINK_PLACEHOLDER, gamestrUrl)
-      : sharePreview.replace(GAMESTR_LINK_PLACEHOLDER, appLink);
+    const link = gamestrUrl ?? appLink;
+    const text = sharePreview.replace(GAMESTR_LINK_PLACEHOLDER, link);
+    // The snapshot's link goes on its own line above the trailing link.
+    const content = media ? withMediaLine(text, media.url, link) : text;
     try {
       const hadExistingThread = Boolean(gameThread);
       const result = await publishShareMessage({
@@ -1097,6 +1234,7 @@ export function GameView({
         recipientPubkey: opponentPubkey || "",
         gameContext: gameThreadContext,
         gameThread,
+        media,
       });
       if (result.thread) {
         setGameThread(result.thread);
@@ -1638,7 +1776,13 @@ export function GameView({
           opponentLabel={opponentLabel}
           walletConnected={isWalletConnected}
           zapsDisabled={zapsDisabled}
-          sharePreviewText={sharePreviewText.public}
+          shareText={shareText}
+          gameLink={gameLink}
+          authorName={myDisplayName}
+          authorPicture={myPicture}
+          mentionNames={opponentPubkey ? { [opponentPubkey]: opponentLabel } : undefined}
+          moveImage={moveImage}
+          moveImageStatus={moveImageStatus}
           gameThread={gameThread}
           loadingThread={loadingGameThread}
           onConfirm={handleConfirmPlay}
@@ -1703,6 +1847,12 @@ export function GameView({
           }
           myPicture={myPicture}
           opponentPicture={opponentPicture}
+          authorName={myDisplayName}
+          mentionNames={opponentPubkey ? { [opponentPubkey]: opponentLabel } : undefined}
+          previewLink={leaderboardEnabled ? GAMESTR_LINK_PLACEHOLDER : appLink}
+          resultImage={resultImage}
+          resultImageStatus={resultImageStatus}
+          onUploadResultImage={uploadResultImage}
           onClose={() => {
             setShowGameOverModal(false);
             setDevOverride(null);

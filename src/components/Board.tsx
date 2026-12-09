@@ -26,7 +26,8 @@ interface BoardProps {
   disabled?: boolean;
   isFirstMove?: boolean;
   highlightCoords?: Set<string>;
-  bonusWordCoords?: Set<string>;
+  /** Bonus-word tiles and their family (Bitcoin orange, Nostr purple). */
+  bonusWordCoords?: Map<string, "bitcoin" | "nostr">;
 }
 
 function getCellClass(multiplier: MultiplierType): string {
@@ -86,7 +87,7 @@ interface BoardCellProps {
   isDraggedOver: boolean;
   isTapTarget: boolean;
   isHighlighted: boolean;
-  isBonusWord: boolean;
+  bonusWord?: "bitcoin" | "nostr";
   isFirstMove: boolean;
   handlers: CellHandlers;
 }
@@ -105,7 +106,7 @@ const BoardCell = memo(function BoardCell({
   isDraggedOver,
   isTapTarget,
   isHighlighted,
-  isBonusWord,
+  bonusWord,
   isFirstMove,
   handlers,
 }: BoardCellProps) {
@@ -126,7 +127,7 @@ const BoardCell = memo(function BoardCell({
           isBlank={isPlacedBlank}
           isPlaced
           isHighlighted={isHighlighted}
-          isBonusWord={isBonusWord}
+          bonusWord={bonusWord}
         />
       ) : pendingLetter ? (
         <Tile
@@ -326,7 +327,7 @@ export function Board({
             selectedTileIndex !== null && !tile && !pending && !disabled
           }
           isHighlighted={Boolean(highlightCoords?.has(coord))}
-          isBonusWord={Boolean(bonusWordCoords?.has(coord))}
+          bonusWord={bonusWordCoords?.get(coord)}
           isFirstMove={isFirstMove}
           handlers={handlers}
         />,

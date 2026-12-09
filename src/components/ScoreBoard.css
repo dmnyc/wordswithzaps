@@ -56,6 +56,38 @@
     }
 }
 
+/* Opponent's avatar: only when the game header is wide enough (desktop). */
+.player-avatar-btn {
+    display: none;
+    flex: none;
+    padding: 0;
+    margin-right: -2px;
+    border: none;
+    background: none;
+    border-radius: 50%;
+    cursor: pointer;
+}
+
+.player-avatar {
+    display: block;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    object-fit: cover;
+    background: #2a2a2a;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.player-score.active .player-avatar {
+    box-shadow: 0 0 0 2px rgba(255, 204, 0, 0.7);
+}
+
+@container game-header (min-width: 800px) {
+    .player-avatar-btn {
+        display: block;
+    }
+}
+
 .player-name {
     font-size: 13px;
     font-weight: 500;

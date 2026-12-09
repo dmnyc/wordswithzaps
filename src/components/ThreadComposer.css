@@ -130,8 +130,39 @@
     border-color: rgba(255, 204, 0, 0.5);
 }
 
-.tc-input:disabled {
+.tc-input:disabled,
+.tc-input[aria-disabled="true"] {
     opacity: 0.7;
+}
+
+/* The contenteditable editor: two lines tall to start, grows to max-height. */
+.tc-editor {
+    min-height: 63px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    cursor: text;
+}
+
+.tc-editor.is-empty::before {
+    content: attr(data-placeholder);
+    position: absolute;
+    color: var(--text-muted, #7a7a7a);
+    pointer-events: none;
+}
+
+/* A mention: one atomic unit, never typed into. */
+.tc-editor .mention-pill {
+    display: inline;
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: rgba(255, 204, 0, 0.14);
+    color: #ffcc00;
+    font-weight: 600;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+    cursor: default;
+    user-select: all;
+    -webkit-user-select: all;
 }
 
 .tc-row {
@@ -232,4 +263,46 @@
     margin-top: 2px;
     padding-top: 2px;
     border-top: none;
+}
+
+/* Send countdown: red Cancel beside a Post button that fills as it runs. */
+.tc-btn.cancel {
+    background: #e5484d;
+    color: #fff;
+}
+
+.tc-btn.primary.countdown {
+    position: relative;
+    overflow: hidden;
+    min-width: 92px;
+    background: rgba(255, 204, 0, 0.28);
+    color: #0b0b0b;
+}
+
+.tc-btn-fill {
+    position: absolute;
+    inset: 0;
+    width: 0;
+    background: linear-gradient(180deg, #ffcc00, #e6b800);
+    animation: tc-countdown-fill var(--tc-countdown, 3s) linear forwards;
+    pointer-events: none;
+}
+
+.tc-btn-label {
+    position: relative;
+    font-variant-numeric: tabular-nums;
+}
+
+@keyframes tc-countdown-fill {
+    to {
+        width: 100%;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tc-btn-fill {
+        animation: none;
+        width: 100%;
+        opacity: 0.6;
+    }
 }

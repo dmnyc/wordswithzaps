@@ -464,6 +464,11 @@ export function cacheProfile(profile: NostrProfile): void {
   profileCache.set(profile.pubkey, { profile, fetchedAt: Date.now() });
 }
 
+/** A profile already loaded on this page, if any (no network). */
+export function getCachedProfile(pubkey: string): NostrProfile | null {
+  return profileCache.get(pubkey)?.profile ?? null;
+}
+
 export async function fetchProfile(
   pubkey: string,
 ): Promise<NostrProfile | null> {

@@ -1,3 +1,4 @@
+import { imetaTag, type MediaAttachment } from "./moveCardPost";
 import { nip19 } from "nostr-tools";
 import {
   createEvent,
@@ -423,6 +424,8 @@ export async function publishShareMessage(options: {
   replyTo?: string;
   gameContext?: GameThreadContext;
   gameThread?: GameThreadState | null;
+  /** An image already linked in `text`, described with a NIP-92 imeta tag. */
+  media?: MediaAttachment | null;
 }): Promise<{
   eventId?: string;
   thread?: GameThreadState | null;
@@ -431,6 +434,8 @@ export async function publishShareMessage(options: {
 }> {
   const { text, shareMode, recipientPubkey, replyTo, gameContext, gameThread } =
     options;
+  const withMedia = (tags: string[][]) =>
+    options.media ? [...tags, imetaTag(options.media)] : tags;
   const selfPubkey = getCurrentUser()?.pubkey;
 
   const recipientReadRelays = recipientPubkey
@@ -456,7 +461,7 @@ export async function publishShareMessage(options: {
       text,
       relayHintFor: await writeRelayHints([activeThread?.rootAuthor, activeThread?.lastAuthor]),
     });
-    const event = createEvent(1, text, tags);
+    const event = createEvent(1, text, withMedia(tags));
     const confirmedRelays = await publishEvent(event, {
       additionalRelays: recipientReadRelays,
     });
@@ -506,7 +511,7 @@ export async function publishShareMessage(options: {
       selfPubkey,
       text,
     });
-    const event = createEvent(1, text, tags);
+    const event = createEvent(1, text, withMedia(tags));
     const confirmedRelays = await publishEvent(event, {
       additionalRelays: recipientReadRelays,
     });
@@ -542,7 +547,7 @@ export async function publishShareMessage(options: {
       text,
       relayHintFor: await writeRelayHints([target?.author]),
     });
-    const replyEvent = createEvent(1, text, tags);
+    const replyEvent = createEvent(1, text, withMedia(tags));
     const confirmedRelays = await publishEvent(replyEvent, {
       additionalRelays: recipientReadRelays,
     });

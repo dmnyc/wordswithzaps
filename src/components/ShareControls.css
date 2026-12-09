@@ -84,3 +84,82 @@
     text-overflow: ellipsis;
 }
 
+
+/* A note as a Nostr client will show it, before it is signed. */
+.note-preview {
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    background: rgba(0, 0, 0, 0.25);
+    padding: 12px;
+    text-align: left;
+}
+
+.note-preview-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.note-preview-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    object-fit: cover;
+    background: #333;
+    flex-shrink: 0;
+}
+
+.note-preview-who {
+    min-width: 0;
+}
+
+.note-preview-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: #eaeaea;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.note-preview-meta {
+    font-size: 12px;
+    color: #8a8a8a;
+}
+
+.note-preview-body {
+    font-size: 14px;
+    line-height: 1.45;
+    color: #eaeaea;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.note-preview-mention {
+    color: #ffcc00;
+    font-weight: 600;
+}
+
+.note-preview-tag,
+.note-preview-link {
+    color: #ffcc00;
+}
+
+.note-preview-link {
+    text-decoration: underline;
+}
+
+.note-preview-image {
+    display: block;
+    width: 100%;
+    height: auto;
+    margin: 10px 0;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.note-preview-block {
+    margin: 10px 0 0;
+    white-space: normal;
+}

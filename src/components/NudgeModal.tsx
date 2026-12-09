@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { nip19 } from "nostr-tools";
 import {
   setShareToNostrDefault,
@@ -12,6 +12,7 @@ import { canDeclareAbandoned } from "../utils/gameDecay";
 import type { GameThreadState, ShareMode } from "../nostr/share";
 import Modal from "./Modal";
 import { SharePreviewBody, ShareToggle, savedTurnShareMode } from "./ShareControls";
+import { EmojiButton, EmojiPanel } from "./EmojiPicker";
 import "./NudgeModal.css";
 
 const PRESET_AMOUNTS = [21];
@@ -70,6 +71,8 @@ export function NudgeModal({
   const [isSubmitting] = useState(false);
   // null until edited, so the default text follows the idle time.
   const [zapMessageDraft, setZapMessageDraft] = useState<string | null>(null);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const zapMessageRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     if (open) {
@@ -224,9 +227,20 @@ export function NudgeModal({
               </div>
             )}
             {selectedAmount !== 0 && (
-              <label className="nudge-zap-message">
-                <span className="nudge-zap-message-label">Zap message</span>
+              <div className="nudge-zap-message">
+                <div className="nudge-zap-message-head">
+                  <label className="nudge-zap-message-label" htmlFor="nudge-zap-message">
+                    Zap message
+                  </label>
+                  <EmojiButton
+                    open={emojiOpen}
+                    onToggle={() => setEmojiOpen((o) => !o)}
+                    disabled={isSubmitting}
+                  />
+                </div>
                 <textarea
+                  id="nudge-zap-message"
+                  ref={zapMessageRef}
                   className="nudge-zap-message-input"
                   rows={2}
                   maxLength={200}
@@ -234,10 +248,31 @@ export function NudgeModal({
                   onChange={(e) => setZapMessageDraft(e.target.value)}
                   disabled={isSubmitting}
                 />
+                {emojiOpen && (
+                  <EmojiPanel
+                    onPick={(emoji) => {
+                      const el = zapMessageRef.current;
+                      const start = el?.selectionStart ?? zapMessage.length;
+                      const end = el?.selectionEnd ?? start;
+                      const next = zapMessage.slice(0, start) + emoji + zapMessage.slice(end);
+                      setEmojiOpen(false);
+                      if (next.length > 200) return;
+                      setZapMessageDraft(next);
+                      requestAnimationFrame(() => {
+                        el?.focus();
+                        el?.setSelectionRange(start + emoji.length, start + emoji.length);
+                      });
+                    }}
+                    onClose={() => {
+                      setEmojiOpen(false);
+                      zapMessageRef.current?.focus();
+                    }}
+                  />
+                )}
                 <span className="nudge-zap-message-hint">
                   The game link is added after your message.
                 </span>
-              </label>
+              </div>
             )}
           </>
         ) : onOpenWalletSettings ? (

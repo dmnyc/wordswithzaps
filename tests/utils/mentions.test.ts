@@ -1,35 +1,12 @@
 import { nip19 } from "nostr-tools";
 import { describe, expect, it } from "vitest";
-import {
-  activeMentionQuery,
-  encodeMentions,
-  followMatchScore,
-  insertMention,
-  mentionedPubkeys,
-} from "../../src/utils/mentions";
+import { encodeMentions, followMatchScore, mentionedPubkeys } from "../../src/utils/mentions";
 
 const KEITH = "b".repeat(64);
 const AMY = "c".repeat(64);
 
 describe("mentions", () => {
-  it("finds the @query being typed, only at the start of a word", () => {
-    expect(activeMentionQuery("gg @Kei", 7)).toEqual({ start: 3, query: "Kei" });
-    expect(activeMentionQuery("@", 1)).toEqual({ start: 0, query: "" });
-    expect(activeMentionQuery("mail me@home", 12)).toBeNull();
-    expect(activeMentionQuery("gg @Keith now", 13)).toBeNull();
-  });
-
-  it("puts the picked name in place of the query", () => {
-    expect(insertMention("gg @Kei!", 3, 7, "Keith Meola")).toEqual({
-      text: "gg @Keith Meola !",
-      caret: 16,
-    });
-    expect(insertMention("gg @Kei rematch?", 3, 7, "Keith Meola").text).toBe(
-      "gg @Keith Meola rematch?",
-    );
-  });
-
-  it("turns picked names into nostr: mentions, whole names only", () => {
+  it("turns a pre-pill draft's picked names into nostr: mentions, whole names only", () => {
     const npub = nip19.npubEncode(KEITH);
     const text = encodeMentions("GG @Keith Meola! cc @Keith Meolanator, @Amy", [
       { name: "Keith Meola", pubkey: KEITH },

@@ -9,11 +9,15 @@ import './motion.css'
 //   http://localhost:<port>/?demo=notifications  (&open=1 opens the panel)
 //   http://localhost:<port>/?demo=drag  (tile dragging; try it with touch)
 //   http://localhost:<port>/?demo=layout  (game screen layout, board scaling, toast)
+//   http://localhost:<port>/?demo=movecard  (the image attached to move posts)
+//   http://localhost:<port>/?demo=composer  (the reply composer and its mention pills)
 const DEMOS = {
   motion: () => import('./scripts/motion-demo'),
   notifications: () => import('./scripts/notifications-demo'),
   drag: () => import('./scripts/drag-demo'),
   layout: () => import('./scripts/layout-demo'),
+  movecard: () => import('./scripts/move-card-demo'),
+  composer: () => import('./scripts/composer-demo'),
 } as const
 
 const demoName = new URLSearchParams(window.location.search).get('demo')

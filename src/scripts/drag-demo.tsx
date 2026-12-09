@@ -11,16 +11,29 @@ import { useCallback, useMemo, useState } from "react";
 import Board from "../components/Board";
 import Rack from "../components/Rack";
 import ZoomableBoard from "../components/ZoomableBoard";
-import type { TilePlacement } from "../types/game";
+import type { BoardTile, TilePlacement } from "../types/game";
 
 const START_RACK = ["Z", "A", "P", "S", "BLANK", "E", "T"];
-const BOARD: Record<string, string> = {
+// WORDS, plus a Nostr word (RELAY, down from the R) and a Bitcoin word (SATS,
+// across, with a blank A) so the bonus colors show.
+const BOARD: Record<string, string | BoardTile> = {
   "5,7": "W",
   "6,7": "O",
   "7,7": "R",
   "8,7": "D",
   "9,7": "S",
+  "7,8": "E",
+  "7,9": "L",
+  "7,10": "A",
+  "7,11": "Y",
+  "9,8": "A",
+  "9,9": "T",
+  "9,10": { letter: "S", isBlank: true },
 };
+const BONUS = new Map<string, "bitcoin" | "nostr">([
+  ...["7,7", "7,8", "7,9", "7,10", "7,11"].map((c) => [c, "nostr"] as const),
+  ...["9,7", "9,8", "9,9", "9,10"].map((c) => [c, "bitcoin"] as const),
+]);
 
 export default function DragDemo() {
   const [rack, setRack] = useState(START_RACK);
@@ -95,6 +108,7 @@ export default function DragDemo() {
       <ZoomableBoard gameId="drag-demo">
         <Board
           board={BOARD}
+          bonusWordCoords={BONUS}
           pendingPlacements={pending}
           selectedTileIndex={selected}
           onPlaceTile={place}
