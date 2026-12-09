@@ -32,6 +32,7 @@ import {
   TbUserEdit,
 } from "react-icons/tb";
 import { presenceClass, usePresence } from "../hooks/usePresence";
+import { getSignerDisplayLabel } from "../utils/signerEnvironment";
 import "./NavBar.css";
 import PopNumber from "./motion/PopNumber";
 
@@ -384,13 +385,7 @@ export function NavBar({
                 <TbKey className="menu-icon" aria-hidden="true" />
                 Signer
                 <span className="menu-item-value muted">
-                  {connectionMethod === "nip07"
-                    ? "Extension"
-                    : connectionMethod === "private-key"
-                      ? "Private Key"
-                      : connectionMethod === "nip46"
-                        ? "Remote Signer"
-                        : "—"}
+                  {getSignerDisplayLabel(connectionMethod)}
                 </span>
               </div>
             </div>
