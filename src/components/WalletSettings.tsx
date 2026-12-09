@@ -1066,7 +1066,18 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   const [backupConfirmed, setBackupConfirmed] = useState(() => {
     const currentUser = getCurrentUser();
     if (!currentUser?.pubkey) return false;
-    return localStorage.getItem(`wwz_backup_confirmed_${currentUser.pubkey}`) === "true";
+    return (
+      localStorage.getItem(`wwz_backup_confirmed_${currentUser.pubkey}`) ===
+      "true"
+    );
+  });
+  const [backupStatusChecked, setBackupStatusChecked] = useState(() => {
+    const currentUser = getCurrentUser();
+    if (!currentUser?.pubkey) return false;
+    const stored = localStorage.getItem(
+      `wwz_backup_confirmed_${currentUser.pubkey}`,
+    );
+    return stored === "true" || stored === "false";
   });
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -1374,6 +1385,53 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
     if (view === "spark-options") scanSparkBackups();
   }, [view, scanSparkBackups]);
 
+  // Keep backup confirmation synced when Spark auto-restores while the modal
+  // is open, and silently verify against Nostr backups if localStorage has no
+  // recorded confirmation state yet.
+  useEffect(() => {
+    if (!isSparkActive) return;
+    const pubkey = getCurrentUser()?.pubkey;
+    if (!pubkey) return;
+
+    const stored = localStorage.getItem(`wwz_backup_confirmed_${pubkey}`);
+    if (stored === "true") {
+      setBackupConfirmed(true);
+      setBackupStatusChecked(true);
+      return;
+    }
+    if (stored === "false") {
+      setBackupConfirmed(false);
+      setBackupStatusChecked(true);
+      return;
+    }
+
+    let canceled = false;
+    listSparkBackups(pubkey)
+      .then((backups) => {
+        if (canceled) return;
+        if (backups.length > 0) {
+          try {
+            localStorage.setItem(`wwz_backup_confirmed_${pubkey}`, "true");
+          } catch {
+            // ignore
+          }
+          setBackupConfirmed(true);
+        }
+      })
+      .catch(() => {
+        // Relay lookup failed — fall back to showing the reminder
+      })
+      .finally(() => {
+        if (!canceled) {
+          setBackupStatusChecked(true);
+        }
+      });
+
+    return () => {
+      canceled = true;
+    };
+  }, [isSparkActive, activeWallet?.id]);
+
   const scanNwcBackups = useCallback(async () => {
     const currentUser = getCurrentUser();
     if (!currentUser?.pubkey) {
@@ -1488,12 +1546,27 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
     }
   }, [view, hasConnectedWallet]);
 
-  // Escape closes profile overlay first, then backs out of sub-views or closes modal
+  // Escape closes profile overlay or nested dialogs first, then backs out of sub-views or closes modal
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       if (document.querySelector("[data-wwz-overlay]")) return;
       if (walletToRemove || backupToDelete) return;
+      if (showMnemonic) {
+        setShowMnemonic(false);
+        setViewMnemonic(null);
+        return;
+      }
+      if (showNwcUri) {
+        setShowNwcUri(false);
+        setViewNwcUri(null);
+        setNwcUriCopied(false);
+        return;
+      }
+      if (lnAddressToDelete) {
+        setLnAddressToDelete(false);
+        return;
+      }
       if (view === "main") {
         onClose();
       } else {
@@ -1502,7 +1575,16 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [view, walletToRemove, backupToDelete, onClose, handleBack]);
+  }, [
+    view,
+    walletToRemove,
+    backupToDelete,
+    showMnemonic,
+    showNwcUri,
+    lnAddressToDelete,
+    onClose,
+    handleBack,
+  ]);
 
   // Debounced username availability check
   useEffect(() => {
@@ -1534,7 +1616,20 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       setLoadingAction("creating");
       setError(null);
       await createSparkWallet();
-      // Skip mnemonic screen — glow on "Manage Backups" nudges backup
+      const currentUser = getCurrentUser();
+      if (currentUser?.pubkey) {
+        try {
+          localStorage.setItem(
+            `wwz_backup_confirmed_${currentUser.pubkey}`,
+            "false",
+          );
+        } catch {
+          // ignore
+        }
+      }
+      setBackupConfirmed(false);
+      setBackupStatusChecked(true);
+      // Skip mnemonic screen — callout & glow on "Manage Backups" nudge backup
       setView("main");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to create wallet");
@@ -1549,6 +1644,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       setLoading(true);
       setError(null);
       await importSparkWallet(sparkMnemonic.trim());
+      markBackupConfirmed();
       setSparkMnemonic("");
       setView("main");
     } catch (e) {
@@ -1646,6 +1742,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       setLoadingAction(`restoring:${backup.id}`);
       const mnemonic = await restoreSparkBackup(currentUser.pubkey, backup);
       await importSparkWallet(mnemonic);
+      markBackupConfirmed();
       // Force sync and refresh balance after restore
       await refreshBalance(true);
       setBackupStatus("Spark wallet restored from Nostr");
@@ -1777,9 +1874,17 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   const markBackupConfirmed = () => {
     const currentUser = getCurrentUser();
     if (currentUser?.pubkey) {
-      localStorage.setItem(`wwz_backup_confirmed_${currentUser.pubkey}`, "true");
+      try {
+        localStorage.setItem(
+          `wwz_backup_confirmed_${currentUser.pubkey}`,
+          "true",
+        );
+      } catch {
+        // ignore
+      }
     }
     setBackupConfirmed(true);
+    setBackupStatusChecked(true);
   };
 
 
@@ -1970,8 +2075,10 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       view === "backup");
   const isSettingsGroup =
     view === "settings" || view === "lightning-address" || view === "backup";
+  const needsBackupReminder =
+    isSparkActive && backupStatusChecked && !backupConfirmed;
   const settingsNeedsAttention =
-    isSparkActive && (!sparkLnAddress || !backupConfirmed);
+    isSparkActive && (!sparkLnAddress || needsBackupReminder);
   const activeIdentity = getActiveWalletIdentity(activeWallet, {
     isBitcoinConnect: isBCActive,
     sparkLightningAddress: sparkLnAddress,
@@ -2274,7 +2381,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                 <div className="wallet-success">{backupStatus}</div>
               )}
 
-              {isSparkActive && !backupConfirmed && !backupCalloutDismissed && (
+              {needsBackupReminder && !backupCalloutDismissed && (
                 <div className="wallet-backup-callout">
                   <div className="wallet-backup-callout-icon">
                     <TbShieldCheck />
@@ -2289,7 +2396,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                   </div>
                   <button
                     type="button"
-                    className="wallet-btn-small primary"
+                    className="wallet-btn-small primary wallet-backup-callout-action"
                     onClick={() => setView("backup")}
                   >
                     Back up
@@ -2834,7 +2941,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                 <div className="wallet-add-options">
                   <button
                     type="button"
-                    className={`wallet-btn secondary${hasSparkWallet && !backupConfirmed ? " glow-pulse" : ""}`}
+                    className={`wallet-btn secondary${hasSparkWallet && backupStatusChecked && !backupConfirmed ? " glow-pulse" : ""}`}
                     onClick={() => setView("backup")}
                   >
                     Manage Backups
@@ -3245,118 +3352,6 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               </div>
             )}
 
-            {backupToDelete && (
-              <div className="backup-confirm-overlay">
-                <div className="backup-confirm-modal">
-                  <p>
-                    {backupToDelete === "nwc"
-                      ? "Delete Words With Zaps NWC backup from Nostr relays?"
-                      : "Delete Spark wallet backup from Nostr relays?"}
-                  </p>
-                  <p className="wallet-hint">
-                    {backupToDelete === "nwc"
-                      ? "Only Words With Zaps' backup will be removed. Backups created by Sidecar, zap.cooking, or Amethyst are untouched."
-                      : "You can create a new backup anytime."}
-                  </p>
-                  <div className="wallet-actions" style={{ marginTop: "16px" }}>
-                    <button
-                      className="wallet-btn secondary"
-                      onClick={() => setBackupToDelete(null)}
-                      disabled={loading}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      className="wallet-btn danger"
-                      onClick={handleConfirmDeleteBackup}
-                      disabled={loading}
-                    >
-                      {loading ? "Deleting..." : "Delete"}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {showNwcUri && viewNwcUri && (
-              <div className="backup-confirm-overlay">
-                <div className="mnemonic-modal">
-                  <h2>NWC Connection String</h2>
-                  <div className="nwc-uri-display">{viewNwcUri}</div>
-                  <div className="mnemonic-warnings">
-                    <p>Keep this connection string secret.</p>
-                    <p>Anyone with this URI can spend from this NWC wallet.</p>
-                  </div>
-                  <div
-                    className="wallet-actions"
-                    style={{ marginTop: "12px", justifyContent: "stretch" }}
-                  >
-                    <button
-                      className="wallet-btn secondary"
-                      onClick={handleCopyNwcUri}
-                      style={{ flex: 1 }}
-                    >
-                      {nwcUriCopied ? "Copied!" : "Copy URI"}
-                    </button>
-                    <button
-                      className="wallet-btn primary"
-                      onClick={() => {
-                        setShowNwcUri(false);
-                        setViewNwcUri(null);
-                        setNwcUriCopied(false);
-                      }}
-                      style={{ flex: 1 }}
-                    >
-                      Close
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {showMnemonic && viewMnemonic && (
-              <div className="backup-confirm-overlay">
-                <div className="mnemonic-modal">
-                  <h2>Recovery Phrase</h2>
-                  <div className="mnemonic-grid">
-                    {viewMnemonic.split(" ").map((word, i) => (
-                      <div key={i} className="mnemonic-word">
-                        <span className="mnemonic-num">{i + 1}.</span> {word}
-                      </div>
-                    ))}
-                  </div>
-                  <div className="mnemonic-warnings">
-                    <p>Keep this phrase safe and secret.</p>
-                    <p>Anyone with these words can access your funds.</p>
-                  </div>
-                  {!backupConfirmed && (
-                    <label
-                      className="wallet-checkbox-label"
-                      style={{ marginTop: "12px" }}
-                    >
-                      <input
-                        type="checkbox"
-                        onChange={(e) => {
-                          if (e.target.checked) markBackupConfirmed();
-                        }}
-                      />
-                      <span>I have saved my recovery phrase</span>
-                    </label>
-                  )}
-                  <button
-                    className="wallet-btn primary"
-                    onClick={() => {
-                      setShowMnemonic(false);
-                      setViewMnemonic(null);
-                    }}
-                    style={{ width: "100%" }}
-                  >
-                    Close
-                  </button>
-                </div>
-              </div>
-            )}
-
             {!hasSparkWallet &&
               !hasNwcWallet &&
               activeWallet?.kind !== WalletKind.NWC && (
@@ -3523,37 +3518,176 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                 return null;
               })()}
             </div>
-
-            {lnAddressToDelete && (
-              <div className="backup-confirm-overlay">
-                <div className="backup-confirm-modal">
-                  <p>Delete your @breez.tips lightning address?</p>
-                  <p className="wallet-hint">
-                    You can register a new one anytime.
-                  </p>
-                  <div className="wallet-actions" style={{ marginTop: "16px" }}>
-                    <button
-                      className="wallet-btn secondary"
-                      onClick={() => setLnAddressToDelete(false)}
-                      disabled={loading}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      className="wallet-btn danger"
-                      onClick={handleDeleteLightningAddress}
-                      disabled={loading}
-                    >
-                      {loading ? "Deleting..." : "Delete"}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
           </>
         )}
         </div>
       </div>
+
+      {backupToDelete && (
+        <div
+          className="backup-confirm-overlay"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !loading) {
+              setBackupToDelete(null);
+            }
+          }}
+        >
+          <div className="backup-confirm-modal">
+            <p>
+              {backupToDelete === "nwc"
+                ? "Delete Words With Zaps NWC backup from Nostr relays?"
+                : "Delete Spark wallet backup from Nostr relays?"}
+            </p>
+            <p className="wallet-hint">
+              {backupToDelete === "nwc"
+                ? "Only Words With Zaps' backup will be removed. Backups created by Sidecar, zap.cooking, or Amethyst are untouched."
+                : "You can create a new backup anytime."}
+            </p>
+            <div className="wallet-actions" style={{ marginTop: "16px" }}>
+              <button
+                className="wallet-btn secondary"
+                onClick={() => setBackupToDelete(null)}
+                disabled={loading}
+              >
+                Cancel
+              </button>
+              <button
+                className="wallet-btn danger"
+                onClick={handleConfirmDeleteBackup}
+                disabled={loading}
+              >
+                {loading ? "Deleting..." : "Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showNwcUri && viewNwcUri && (
+        <div
+          className="backup-confirm-overlay"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setShowNwcUri(false);
+              setViewNwcUri(null);
+              setNwcUriCopied(false);
+            }
+          }}
+        >
+          <div className="mnemonic-modal">
+            <h2>NWC Connection String</h2>
+            <div className="nwc-uri-display">{viewNwcUri}</div>
+            <div className="mnemonic-warnings">
+              <p>Keep this connection string secret.</p>
+              <p>Anyone with this URI can spend from this NWC wallet.</p>
+            </div>
+            <div
+              className="wallet-actions stretch"
+              style={{ marginTop: "12px" }}
+            >
+              <button
+                className="wallet-btn secondary"
+                onClick={handleCopyNwcUri}
+              >
+                {nwcUriCopied ? "Copied!" : "Copy URI"}
+              </button>
+              <button
+                className="wallet-btn primary"
+                onClick={() => {
+                  setShowNwcUri(false);
+                  setViewNwcUri(null);
+                  setNwcUriCopied(false);
+                }}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showMnemonic && viewMnemonic && (
+        <div
+          className="backup-confirm-overlay"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setShowMnemonic(false);
+              setViewMnemonic(null);
+            }
+          }}
+        >
+          <div className="mnemonic-modal">
+            <h2>Recovery Phrase</h2>
+            <div className="mnemonic-grid">
+              {viewMnemonic.split(" ").map((word, i) => (
+                <div key={i} className="mnemonic-word">
+                  <span className="mnemonic-num">{i + 1}.</span>
+                  <span className="mnemonic-word-text">{word}</span>
+                </div>
+              ))}
+            </div>
+            <div className="mnemonic-warnings">
+              <p>Keep this phrase safe and secret.</p>
+              <p>Anyone with these words can access your funds.</p>
+            </div>
+            {!backupConfirmed && (
+              <label className="wallet-checkbox-label mnemonic-confirm-checkbox">
+                <input
+                  type="checkbox"
+                  onChange={(e) => {
+                    if (e.target.checked) markBackupConfirmed();
+                  }}
+                />
+                <span>I have saved my recovery phrase</span>
+              </label>
+            )}
+            <button
+              className="wallet-btn primary"
+              onClick={() => {
+                setShowMnemonic(false);
+                setViewMnemonic(null);
+              }}
+              style={{ width: "100%" }}
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
+      {lnAddressToDelete && (
+        <div
+          className="backup-confirm-overlay"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !loading) {
+              setLnAddressToDelete(false);
+            }
+          }}
+        >
+          <div className="backup-confirm-modal">
+            <p>Delete your @breez.tips lightning address?</p>
+            <p className="wallet-hint">
+              You can register a new one anytime.
+            </p>
+            <div className="wallet-actions" style={{ marginTop: "16px" }}>
+              <button
+                className="wallet-btn secondary"
+                onClick={() => setLnAddressToDelete(false)}
+                disabled={loading}
+              >
+                Cancel
+              </button>
+              <button
+                className="wallet-btn danger"
+                onClick={handleDeleteLightningAddress}
+                disabled={loading}
+              >
+                {loading ? "Deleting..." : "Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {profileFor && (
         <ProfileOverlay

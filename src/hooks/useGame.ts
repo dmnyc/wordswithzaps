@@ -9,6 +9,10 @@ import {
   optimisticMovePlayed,
   optimisticGameStatusUpdated,
 } from "../nostr/games";
+import {
+  repairUncreditedBonusWords,
+  type CreditedBonusWord,
+} from "../utils/moveHistory";
 
 const TOTAL_TILES_IN_BAG = Object.values(TILE_DISTRIBUTION).reduce(
   (sum, count) => sum + count,
@@ -38,6 +42,7 @@ export interface UseGameReturn {
 
   // Dev tools
   repairRack: () => Promise<string[]>;
+  repairBonusWords: () => Promise<CreditedBonusWord[]>;
 }
 
 export function useGame(): UseGameReturn {
@@ -770,6 +775,31 @@ export function useGame(): UseGameReturn {
     return repairedRack;
   }, [gameState, playerRack]);
 
+  // Dev: retroactively credit any uncredited Bitcoin/Nostr bonus words in history
+  const repairBonusWords = useCallback(async (): Promise<
+    CreditedBonusWord[]
+  > => {
+    if (!gameState || !syncRef.current || !lastEventIdRef.current) {
+      throw new Error("Game not ready");
+    }
+
+    const { state: repairedState, credited } =
+      repairUncreditedBonusWords(gameState);
+    if (credited.length === 0) {
+      return [];
+    }
+
+    const eventId = await syncRef.current.publishGameState(
+      repairedState,
+      lastEventIdRef.current,
+    );
+
+    setGameState(repairedState);
+    setLastEventId(eventId);
+
+    return credited;
+  }, [gameState]);
+
   return {
     gameState,
     playerRack,
@@ -787,6 +817,7 @@ export function useGame(): UseGameReturn {
     deleteGame,
     validateMove: validateMoveAction,
     repairRack,
+    repairBonusWords,
   };
 }
 

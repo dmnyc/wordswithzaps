@@ -21,7 +21,7 @@ import { validateMove, applyPlacements, findAllWords } from "./Board";
  * Stateless pure functions - no side effects
  */
 export class GameEngine {
-  private static readonly MAX_HISTORY_ENTRIES = 60;
+  private static readonly MAX_HISTORY_ENTRIES = 200;
   /**
    * Initialize a new game between two players
    */
@@ -130,9 +130,11 @@ export class GameEngine {
     // Find all words and calculate score
     const words = findAllWords(state.board, placements);
     let score = words.reduce((sum, w) => sum + w.score, 0);
+    const isBingo = placements.length === RACK_SIZE;
+    const totalZapBonus = words.reduce((sum, w) => sum + w.zapBonus, 0);
 
     // Bingo bonus
-    if (placements.length === RACK_SIZE) {
+    if (isBingo) {
       score += BINGO_BONUS;
     }
 
@@ -154,6 +156,13 @@ export class GameEngine {
     const bonusWordCoords = [
       ...new Set(bonusWordEntries.flatMap((w) => w.coords)),
     ];
+    const wordScores = words.map((w) => ({
+      word: w.word,
+      score: w.score,
+      ...(w.isBonus ? { isBonus: true } : {}),
+    }));
+    const now = Date.now();
+    const priorHistory = this.withPreviousTurnTimestamp(state);
 
     // Update scores
     const isPlayerOne = state.meta.playerOne === playerPubkey;
@@ -165,7 +174,7 @@ export class GameEngine {
         ? state.scoring.p2Score + score
         : state.scoring.p2Score,
       history: [
-        ...state.scoring.history,
+        ...priorHistory,
         {
           player: playerPubkey,
           word: words.map((w) => w.word).join(", "),
@@ -174,6 +183,10 @@ export class GameEngine {
           bonusWords: bonusWords.length > 0 ? bonusWords : undefined,
           bonusWordCoords:
             bonusWordCoords.length > 0 ? bonusWordCoords : undefined,
+          bingo: isBingo ? true : undefined,
+          zapBonus: totalZapBonus > 0 ? totalZapBonus : undefined,
+          wordScores: wordScores.length > 0 ? wordScores : undefined,
+          timestamp: now,
         } as MoveHistory,
       ].slice(-GameEngine.MAX_HISTORY_ENTRIES),
     };
@@ -184,7 +197,7 @@ export class GameEngine {
       turn: {
         index: state.turn.index + 1,
         activePlayer: opponent,
-        timestamp: Date.now(),
+        timestamp: now,
         lastMoveHash: previousEventId,
       },
       board: newBoard,
@@ -202,6 +215,32 @@ export class GameEngine {
   }
 
   /**
+   * Preserve the previous turn's `state.turn.timestamp` on the last history
+   * entry if that entry came from an older client that didn't store per-move
+   * timestamps, so advancing `state.turn.timestamp` never loses it.
+   */
+  private static withPreviousTurnTimestamp(state: GameState): MoveHistory[] {
+    const { history } = state.scoring;
+    const prevTs = state.turn.timestamp;
+    if (
+      history.length === 0 ||
+      state.turn.index <= 0 ||
+      typeof prevTs !== "number" ||
+      !Number.isFinite(prevTs) ||
+      prevTs <= 0
+    ) {
+      return history;
+    }
+    const last = history[history.length - 1];
+    if (typeof last.timestamp === "number" && last.timestamp > 0) {
+      return history;
+    }
+    const updated = [...history];
+    updated[updated.length - 1] = { ...last, timestamp: prevTs };
+    return updated;
+  }
+
+  /**
    * Handle a pass (skip turn)
    */
   static applyPass(
@@ -210,24 +249,27 @@ export class GameEngine {
     previousEventId: string,
   ): GameState {
     const opponent = this.getOpponent(state, playerPubkey);
+    const now = Date.now();
+    const priorHistory = this.withPreviousTurnTimestamp(state);
 
     return {
       ...state,
       turn: {
         index: state.turn.index + 1,
         activePlayer: opponent,
-        timestamp: Date.now(),
+        timestamp: now,
         lastMoveHash: previousEventId,
       },
       scoring: {
         ...state.scoring,
         history: [
-          ...state.scoring.history,
+          ...priorHistory,
           {
             player: playerPubkey,
             word: "(PASS)",
             score: 0,
             coords: [],
+            timestamp: now,
           },
         ].slice(-GameEngine.MAX_HISTORY_ENTRIES),
       },
@@ -260,25 +302,28 @@ export class GameEngine {
     const newBag = shuffleArray([...tempBag, ...tilesToExchange]);
 
     const opponent = this.getOpponent(state, playerPubkey);
+    const now = Date.now();
+    const priorHistory = this.withPreviousTurnTimestamp(state);
 
     const newState: GameState = {
       ...state,
       turn: {
         index: state.turn.index + 1,
         activePlayer: opponent,
-        timestamp: Date.now(),
+        timestamp: now,
         lastMoveHash: previousEventId,
       },
       tileBag: newBag,
       scoring: {
         ...state.scoring,
         history: [
-          ...state.scoring.history,
+          ...priorHistory,
           {
             player: playerPubkey,
             word: `(EXCHANGE ${tilesToExchange.length})`,
             score: 0,
             coords: [],
+            timestamp: now,
           },
         ].slice(-GameEngine.MAX_HISTORY_ENTRIES),
       },

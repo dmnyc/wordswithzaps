@@ -169,6 +169,8 @@ export function LoginScreen({
 
   const [signerEnv, setSignerEnv] = useState(() => detectSignerEnvironment());
   const [showOtherSignInOptions, setShowOtherSignInOptions] = useState(false);
+  const [keySignInOpen, setKeySignInOpen] = useState(false);
+  const [encryptedSheetOpen, setEncryptedSheetOpen] = useState(false);
 
   const privateKeyKind = classifyPrivateKeyInput(nsecInput);
   const starterPoolOrder = useMemo(
@@ -230,6 +232,7 @@ export function LoginScreen({
     setBackupSaved({});
     setSavedConfirmed(false);
     setShowPrivateKey(false);
+    setEncryptedSheetOpen(false);
     setView("create-profile");
   }, [generateKeypair]);
 
@@ -554,6 +557,8 @@ export function LoginScreen({
     setNcryptPassword("");
     setIsDecrypting(false);
     setNsecError(null);
+    setKeySignInOpen(false);
+    setEncryptedSheetOpen(false);
     setNip46Waiting(false);
     setNostrConnectUri(null);
     nostrConnectSessionRef.current = null;
@@ -681,135 +686,143 @@ export function LoginScreen({
   );
 
   const keySignInDetails = (
-    <details
-      className="login-key-signin"
-      onToggle={(e) => {
-        if (!e.currentTarget.open) {
-          setNsecError(null);
-          setScanningKey(false);
-        }
-      }}
-    >
-      <summary>
+    <details className="login-key-signin" open={keySignInOpen}>
+      <summary
+        onClick={(e) => {
+          e.preventDefault();
+          setKeySignInOpen((prev) => {
+            const next = !prev;
+            if (!next) {
+              setNsecError(null);
+              setScanningKey(false);
+            }
+            return next;
+          });
+        }}
+      >
         <span className="login-key-signin-icon" aria-hidden="true">
           <KeyIcon />
         </span>
         Sign in with key
       </summary>
 
-      {nsecError && <div className="login-error">{nsecError}</div>}
-
-      <input
-        type={privateKeyKind === "ncryptsec" ? "text" : "password"}
-        className="login-input"
-        placeholder="nsec1... or ncryptsec1..."
-        aria-label="Your secret key"
-        value={nsecInput}
-        onChange={(e) => {
-          setNsecInput(e.target.value);
-          setNsecError(null);
-          setKeyFromSheet(false);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && privateKeyKind === "nsec") {
-            handleNsecLogin();
-          }
-        }}
-        autoComplete="off"
-        spellCheck={false}
-      />
-
-      {scanningKey ? (
-        <KeyScanner
-          onFound={handleKeyFound}
-          onCancel={() => setScanningKey(false)}
-        />
-      ) : (
-        <div className="login-scan-row">
-          <button
-            type="button"
-            className="login-scan-btn"
-            onClick={() => {
-              setNsecError(null);
-              setScanningKey(true);
-            }}
-            disabled={isDecrypting || isConnecting}
-          >
-            <CameraIcon />
-            Scan QR code
-          </button>
-          <button
-            type="button"
-            className="login-scan-btn"
-            onClick={() => keyFileRef.current?.click()}
-            disabled={readingKeyFile || isDecrypting || isConnecting}
-          >
-            <ClipboardIcon />
-            {readingKeyFile ? "Reading..." : "Choose file"}
-          </button>
-          <input
-            ref={keyFileRef}
-            type="file"
-            accept="image/*,application/pdf,.pdf"
-            hidden
-            onChange={handleKeyFile}
-          />
-        </div>
-      )}
-
-      {keyFromSheet && privateKeyKind === "nsec" && (
-        <div className="login-encrypted-note">
-          Key found on your backup sheet. Tap Sign in.
-        </div>
-      )}
-
-      {privateKeyKind === "ncryptsec" && (
+      {keySignInOpen && (
         <>
-          <div className="login-encrypted-note">
-            Encrypted key (<span className="login-nowrap">NIP-49</span>)
-            detected. Enter its password to unlock it.
-          </div>
+          {nsecError && <div className="login-error">{nsecError}</div>}
+
           <input
-            type="password"
+            type={privateKeyKind === "ncryptsec" ? "text" : "password"}
             className="login-input"
-            placeholder="Password"
-            value={ncryptPassword}
+            placeholder="nsec1... or ncryptsec1..."
+            aria-label="Your secret key"
+            value={nsecInput}
             onChange={(e) => {
-              setNcryptPassword(e.target.value);
+              setNsecInput(e.target.value);
               setNsecError(null);
+              setKeyFromSheet(false);
             }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && ncryptPassword) {
+              if (e.key === "Enter" && privateKeyKind === "nsec") {
                 handleNsecLogin();
               }
             }}
-            autoFocus
+            autoComplete="off"
+            spellCheck={false}
           />
+
+          {scanningKey ? (
+            <KeyScanner
+              onFound={handleKeyFound}
+              onCancel={() => setScanningKey(false)}
+            />
+          ) : (
+            <div className="login-scan-row">
+              <button
+                type="button"
+                className="login-scan-btn"
+                onClick={() => {
+                  setNsecError(null);
+                  setScanningKey(true);
+                }}
+                disabled={isDecrypting || isConnecting}
+              >
+                <CameraIcon />
+                Scan QR code
+              </button>
+              <button
+                type="button"
+                className="login-scan-btn"
+                onClick={() => keyFileRef.current?.click()}
+                disabled={readingKeyFile || isDecrypting || isConnecting}
+              >
+                <ClipboardIcon />
+                {readingKeyFile ? "Reading..." : "Choose file"}
+              </button>
+              <input
+                ref={keyFileRef}
+                type="file"
+                accept="image/*,application/pdf,.pdf"
+                hidden
+                onChange={handleKeyFile}
+              />
+            </div>
+          )}
+
+          {keyFromSheet && privateKeyKind === "nsec" && (
+            <div className="login-encrypted-note">
+              Key found on your backup sheet. Tap Sign in.
+            </div>
+          )}
+
+          {privateKeyKind === "ncryptsec" && (
+            <>
+              <div className="login-encrypted-note">
+                Encrypted key (<span className="login-nowrap">NIP-49</span>)
+                detected. Enter its password to unlock it.
+              </div>
+              <input
+                type="password"
+                className="login-input"
+                placeholder="Password"
+                value={ncryptPassword}
+                onChange={(e) => {
+                  setNcryptPassword(e.target.value);
+                  setNsecError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && ncryptPassword) {
+                    handleNsecLogin();
+                  }
+                }}
+                autoFocus
+              />
+            </>
+          )}
+
+          <button
+            className="login-btn login-btn-full"
+            onClick={handleNsecLogin}
+            disabled={
+              !nsecInput.trim() ||
+              (privateKeyKind === "ncryptsec" && !ncryptPassword) ||
+              isDecrypting ||
+              isConnecting
+            }
+          >
+            {isDecrypting
+              ? "Unlocking..."
+              : isConnecting
+                ? "Connecting..."
+                : "Sign in"}
+          </button>
+
+          <p className="login-hint">
+            Paste the key from your backup sheet: an <code>nsec</code>, or an{" "}
+            <code>ncryptsec</code> and its password. It stays on this device and
+            is never sent to a server. A signer app or extension keeps it safer.
+          </p>
         </>
       )}
-
-      <button
-        className="login-btn login-btn-full"
-        onClick={handleNsecLogin}
-        disabled={
-          !nsecInput.trim() ||
-          (privateKeyKind === "ncryptsec" && !ncryptPassword) ||
-          isDecrypting ||
-          isConnecting
-        }
-      >
-        {isDecrypting
-          ? "Unlocking..."
-          : isConnecting
-            ? "Connecting..."
-            : "Sign in"}
-      </button>
-
-      <p className="login-hint">
-        Paste the key from your backup sheet: an <code>nsec</code>, or an{" "}
-        <code>ncryptsec</code> and its password. It stays on this device and is
-        never sent to a server. A signer app or extension keeps it safer.
-      </p>
     </details>
   );
 
@@ -1254,58 +1267,67 @@ export function LoginScreen({
               </p>
             </div>
 
-            <details className="login-advanced">
-              <summary>
+            <details className="login-advanced" open={encryptedSheetOpen}>
+              <summary
+                onClick={(e) => {
+                  e.preventDefault();
+                  setEncryptedSheetOpen((prev) => !prev);
+                }}
+              >
                 <span>
                   Or save a <span className="login-nowrap">password-protected</span>{" "}
                   encrypted sheet{" "}
                   <span className="login-nowrap login-nip">(ncryptsec)</span>
                 </span>
               </summary>
-              <p className="login-backup-caption">
-                Locks your key with a password, so the sheet is safe to store
-                anywhere. You&apos;ll need both the sheet and the
-                password to sign in, and not every Nostr app accepts it.
-              </p>
-              <input
-                type="password"
-                className="login-input login-input-compact"
-                placeholder="Choose a password (8+ characters)"
-                autoComplete="new-password"
-                value={backupPassword}
-                onChange={(e) => {
-                  setBackupPassword(e.target.value);
-                  setBackupError(null);
-                }}
-                disabled={isSavingSheet !== null}
-              />
-              <input
-                type="password"
-                className="login-input login-input-compact"
-                placeholder="Type it again"
-                autoComplete="new-password"
-                value={backupPasswordConfirm}
-                onChange={(e) => {
-                  setBackupPasswordConfirm(e.target.value);
-                  setBackupError(null);
-                }}
-                disabled={isSavingSheet !== null}
-              />
-              <button
-                className={`login-btn-secondary login-encrypted-btn${backupSaved.encrypted ? " saved" : ""}`}
-                onClick={downloadEncryptedSheet}
-                disabled={
-                  !backupPassword ||
-                  !backupPasswordConfirm ||
-                  isSavingSheet !== null
-                }
-              >
-                {isSavingSheet === "encrypted"
-                  ? "Encrypting..."
-                  : backupSaved.encrypted
-                    ? "✓ Encrypted sheet saved"
-                    : "Download encrypted sheet"}
-              </button>
+              {encryptedSheetOpen && (
+                <>
+                  <p className="login-backup-caption">
+                    Locks your key with a password, so the sheet is safe to
+                    store anywhere. You&apos;ll need both the sheet and the
+                    password to sign in, and not every Nostr app accepts it.
+                  </p>
+                  <input
+                    type="password"
+                    className="login-input login-input-compact"
+                    placeholder="Choose a password (8+ characters)"
+                    autoComplete="new-password"
+                    value={backupPassword}
+                    onChange={(e) => {
+                      setBackupPassword(e.target.value);
+                      setBackupError(null);
+                    }}
+                    disabled={isSavingSheet !== null}
+                  />
+                  <input
+                    type="password"
+                    className="login-input login-input-compact"
+                    placeholder="Type it again"
+                    autoComplete="new-password"
+                    value={backupPasswordConfirm}
+                    onChange={(e) => {
+                      setBackupPasswordConfirm(e.target.value);
+                      setBackupError(null);
+                    }}
+                    disabled={isSavingSheet !== null}
+                  />
+                  <button
+                    className={`login-btn-secondary login-encrypted-btn${backupSaved.encrypted ? " saved" : ""}`}
+                    onClick={downloadEncryptedSheet}
+                    disabled={
+                      !backupPassword ||
+                      !backupPasswordConfirm ||
+                      isSavingSheet !== null
+                    }
+                  >
+                    {isSavingSheet === "encrypted"
+                      ? "Encrypting..."
+                      : backupSaved.encrypted
+                        ? "✓ Encrypted sheet saved"
+                        : "Download encrypted sheet"}
+                  </button>
+                </>
+              )}
             </details>
 
             <label

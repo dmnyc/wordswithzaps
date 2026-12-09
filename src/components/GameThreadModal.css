@@ -40,13 +40,13 @@
 }
 
 .thread-toolbar a,
-.thread-content a {
+.thread-content a:not(.note-game-link) {
     color: var(--accent);
     text-decoration: none;
 }
 
 .thread-toolbar a:hover,
-.thread-content a:hover {
+.thread-content a:not(.note-game-link):hover {
     text-decoration: underline;
 }
 

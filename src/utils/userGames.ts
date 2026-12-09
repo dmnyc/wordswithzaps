@@ -26,6 +26,64 @@ export function isGameEnded(game: GameSummary): boolean {
   );
 }
 
+export interface GameScorePreview {
+  myScore: number;
+  opponentScore: number;
+  isEnded: boolean;
+  isMyTurn: boolean;
+  opponentPubkey?: string;
+  opponentName?: string;
+}
+
+/**
+ * Extract the player-oriented score preview for a game summary.
+ * Returns null if the current user is not a participant or scores aren't known yet.
+ */
+export function getGameScorePreview(
+  game: GameSummary,
+  myPubkey: string | null | undefined,
+): GameScorePreview | null {
+  if (
+    !myPubkey ||
+    typeof game.p1Score !== "number" ||
+    typeof game.p2Score !== "number"
+  ) {
+    return null;
+  }
+  const me = myPubkey.toLowerCase();
+  const p1 = (game.playerOne || game.creatorPubkey || "").toLowerCase();
+  const p2 = (game.playerTwo || "").toLowerCase();
+  const isParticipant =
+    p1 === me ||
+    p2 === me ||
+    game.players.some((p) => p.toLowerCase() === me);
+  if (!isParticipant) return null;
+
+  let isPlayerOne: boolean;
+  if (p1) {
+    isPlayerOne = p1 === me;
+  } else if (p2) {
+    isPlayerOne = p2 !== me;
+  } else {
+    return null;
+  }
+
+  const ended = isGameEnded(game);
+  const opponentPubkey =
+    game.opponentPubkey ||
+    (isPlayerOne ? game.playerTwo : game.playerOne || game.creatorPubkey) ||
+    game.players.find((p) => p.toLowerCase() !== me) ||
+    undefined;
+
+  return {
+    myScore: isPlayerOne ? game.p1Score : game.p2Score,
+    opponentScore: isPlayerOne ? game.p2Score : game.p1Score,
+    isEnded: ended,
+    isMyTurn: !ended && game.activePlayer?.toLowerCase() === me,
+    opponentPubkey,
+  };
+}
+
 /**
  * Normalize a timestamp that may be in Unix seconds or milliseconds to Unix seconds.
  */

@@ -1,6 +1,7 @@
 import { useState, useSyncExternalStore } from "react";
 import { getDevToolsVisible, subscribeAppSettings } from "../settings/appSettings";
 import type { Achievement } from "../utils/achievements";
+import type { CreditedBonusWord } from "../utils/moveHistory";
 import "./DevTools.css";
 
 interface DevToolsProps {
@@ -19,6 +20,7 @@ interface DevToolsProps {
   onTriggerBonusCelebration: () => void;
   onTriggerAchievement: (achievement: Achievement) => void;
   onRepairRack?: () => Promise<string[]>;
+  onRepairBonusWords?: () => Promise<CreditedBonusWord[]>;
   onPlaceBonusWord?: () => void;
   onClearBonusWord?: () => void;
 }
@@ -79,11 +81,16 @@ export function DevTools({
   onTriggerBonusCelebration,
   onTriggerAchievement,
   onRepairRack,
+  onRepairBonusWords,
   onPlaceBonusWord,
   onClearBonusWord,
 }: DevToolsProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [repairStatus, setRepairStatus] = useState<string | null>(null);
+  const [bonusRepairBusy, setBonusRepairBusy] = useState(false);
+  const [bonusRepairStatus, setBonusRepairStatus] = useState<string | null>(
+    null,
+  );
   const visible = useSyncExternalStore(subscribeAppSettings, getDevToolsVisible);
 
   if (import.meta.env.PROD || !visible) return null;
@@ -160,16 +167,50 @@ export function DevTools({
             ))}
           </div>
 
-          {onPlaceBonusWord && (
+          {(onPlaceBonusWord || onRepairBonusWords) && (
             <div className="dev-tools-section">
               <div className="dev-tools-section-title">Bonus Words</div>
-              <button type="button" onClick={onPlaceBonusWord}>
-                Place BITCOIN
-              </button>
+              {onPlaceBonusWord && (
+                <button type="button" onClick={onPlaceBonusWord}>
+                  Place BITCOIN
+                </button>
+              )}
               {onClearBonusWord && (
                 <button type="button" onClick={onClearBonusWord}>
                   Clear bonus tiles
                 </button>
+              )}
+              {onRepairBonusWords && (
+                <button
+                  type="button"
+                  disabled={bonusRepairBusy}
+                  onClick={async () => {
+                    setBonusRepairBusy(true);
+                    setBonusRepairStatus("Scanning history...");
+                    try {
+                      const credited = await onRepairBonusWords();
+                      if (credited.length === 0) {
+                        setBonusRepairStatus("No missed bonus words found");
+                      } else {
+                        const summary = credited
+                          .map((c) => `${c.word} (+${c.pointsAdded})`)
+                          .join(", ");
+                        setBonusRepairStatus(`Credited: ${summary}`);
+                      }
+                    } catch (err) {
+                      setBonusRepairStatus(
+                        `Failed: ${err instanceof Error ? err.message : String(err)}`,
+                      );
+                    } finally {
+                      setBonusRepairBusy(false);
+                    }
+                  }}
+                >
+                  {bonusRepairBusy ? "Crediting..." : "Credit missed bonus words"}
+                </button>
+              )}
+              {bonusRepairStatus && (
+                <div className="dev-tools-status">{bonusRepairStatus}</div>
               )}
             </div>
           )}

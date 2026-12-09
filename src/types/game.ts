@@ -16,6 +16,12 @@ export interface TurnInfo {
   lastMoveHash: string; // hash of the previous event ID
 }
 
+export interface MoveWordScore {
+  word: string;
+  score: number;
+  isBonus?: boolean;
+}
+
 export interface MoveHistory {
   player: string; // hex pubkey
   word: string;
@@ -23,6 +29,14 @@ export interface MoveHistory {
   coords: string[]; // Array of "x,y"
   bonusWords?: string[]; // Bonus words played (bitcoin/nostr easter egg)
   bonusWordCoords?: string[]; // All tile coords forming bonus words ("x,y")
+  /** True when all 7 rack tiles were played (Zapathon +42 bonus). */
+  bingo?: boolean;
+  /** Total Zap-square bonus points awarded on this turn (+21 per word touching a newly placed ZAP square). */
+  zapBonus?: number;
+  /** Individual words formed on this turn and their points. */
+  wordScores?: MoveWordScore[];
+  /** Unix timestamp (ms) when this turn was played. */
+  timestamp?: number;
 }
 
 export interface Scoring {

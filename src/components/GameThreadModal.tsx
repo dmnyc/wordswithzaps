@@ -19,6 +19,7 @@ import { isBlockLink, splitNoteContent, trimAroundBlocks } from "../utils/noteCo
 import { nostrClientById, noteLinkIn } from "../utils/nostrClients";
 import { getDefaultNostrClient, subscribeAppSettings } from "../settings/appSettings";
 import type { NostrProfile } from "../types/nostr";
+import type { GameScorePreview } from "../utils/userGames";
 import { getModeration, subscribeToModeration } from "../stores/moderationStore";
 import "./GameThreadModal.css";
 
@@ -26,6 +27,7 @@ interface GameThreadModalProps {
   open: boolean;
   onClose: () => void;
   gameContext?: GameThreadContext;
+  currentGameScore?: GameScorePreview | null;
   gameThread: GameThreadState | null;
   myPubkey: string;
   opponentPubkey?: string;
@@ -58,6 +60,7 @@ export function GameThreadModal({
   open,
   onClose,
   gameContext,
+  currentGameScore,
   gameThread,
   myPubkey,
   opponentPubkey,
@@ -365,6 +368,8 @@ export function GameThreadModal({
                         url={seg.url}
                         blur={post.pubkey !== myPubkey && !follows?.has(post.pubkey)}
                         currentGameId={gameContext?.gameId}
+                        currentGameScore={currentGameScore}
+                        resolveName={(pk) => profiles[pk]?.displayName || profiles[pk]?.name || undefined}
                       />
                     ) : (
                       <button

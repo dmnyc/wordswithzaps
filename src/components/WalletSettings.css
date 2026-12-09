@@ -335,18 +335,24 @@
     left: 0;
     right: 0;
     bottom: 0;
-    background: rgba(0, 0, 0, 0.7);
+    padding: 16px;
+    box-sizing: border-box;
+    background: rgba(0, 0, 0, 0.76);
     display: flex;
     align-items: center;
     justify-content: center;
-    z-index: 1100;
+    z-index: 1600;
+    overscroll-behavior: contain;
 }
 
 .backup-confirm-modal {
     background: #1f1f1f;
-    border-radius: 12px;
-    padding: 24px;
-    max-width: 320px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    padding: 22px 20px;
+    width: 100%;
+    max-width: 340px;
+    box-sizing: border-box;
     text-align: center;
 }
 
@@ -364,6 +370,7 @@
     border: none;
     border-radius: 8px;
     cursor: pointer;
+    overflow-wrap: anywhere;
     transition: background 0.15s;
 }
 
@@ -434,6 +441,7 @@
 .wallet-checkbox-label input[type="checkbox"] {
     width: 18px;
     height: 18px;
+    flex-shrink: 0;
     accent-color: #ffcc00;
     cursor: pointer;
 }
@@ -474,6 +482,7 @@
 
 .wallet-input {
     width: 100%;
+    box-sizing: border-box;
     background: rgba(0, 0, 0, 0.3);
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 8px;
@@ -500,6 +509,10 @@
     justify-content: flex-end;
 }
 
+.wallet-actions.stretch .wallet-btn {
+    flex: 1;
+}
+
 .wallet-settings-warning {
     color: #ff8f8f;
     background: rgba(255, 91, 91, 0.1);
@@ -511,10 +524,15 @@
 
 .mnemonic-modal {
     background: linear-gradient(160deg, #1f1f1f 0%, #141414 100%);
+    border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 16px;
-    padding: 32px;
-    width: 420px;
-    max-width: 90vw;
+    padding: 28px 24px;
+    width: 100%;
+    max-width: 420px;
+    max-height: min(88vh, 640px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    box-sizing: border-box;
 }
 
 .mnemonic-modal h2 {
@@ -526,16 +544,16 @@
 
 .mnemonic-display {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
     margin-bottom: 16px;
 }
 
 .mnemonic-grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
-    margin-bottom: 20px;
+    margin-bottom: 18px;
 }
 
 .mnemonic-warnings {
@@ -549,19 +567,36 @@
     margin: 4px 0;
 }
 
+.mnemonic-confirm-checkbox {
+    margin: 0 0 14px;
+}
+
 .mnemonic-word {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
     background: rgba(0, 0, 0, 0.4);
-    padding: 10px 8px;
-    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    padding: 9px 10px;
+    border-radius: 8px;
     color: #fff;
     font-family: monospace;
-    font-size: 14px;
-    text-align: center;
+    font-size: 13.5px;
+    text-align: left;
+    min-width: 0;
 }
 
 .mnemonic-num {
-    color: #5a5a5a;
-    margin-right: 4px;
+    color: #6a6a6a;
+    font-size: 12px;
+    min-width: 22px;
+    text-align: right;
+    flex-shrink: 0;
+}
+
+.mnemonic-word-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 /* Wallet Option Cards */
@@ -754,6 +789,8 @@
     border-radius: 4px;
     font-size: 11px;
     font-weight: 500;
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 
 .backup-found-badge {
@@ -1375,7 +1412,14 @@
 .wallet-backup-callout-sub {
     color: #9e9e9e;
     font-size: 11px;
-    line-height: 1.3;
+    line-height: 1.35;
+}
+
+.wallet-backup-callout-action {
+    border-radius: 8px;
+    padding: 7px 14px;
+    font-weight: 600;
+    flex-shrink: 0;
 }
 
 .wallet-callout-dismiss {
@@ -1735,6 +1779,8 @@
     gap: 6px 12px;
     color: #8a8a8a;
     font-size: 11px;
+    word-break: break-word;
+    overflow-wrap: anywhere;
 }
 
 .transaction-detail-actions {
@@ -1746,37 +1792,6 @@
 .load-more-btn {
     margin-top: 8px;
     width: 100%;
-}
-
-@media (max-width: 520px) {
-    .wallet-settings-overlay {
-        padding: 12px;
-    }
-
-    .wallet-home-modal {
-        height: min(700px, 92vh);
-        max-height: 92vh;
-    }
-
-    .wallet-balance-frame {
-        padding: 14px 16px 14px;
-    }
-
-    .wallet-balance-frame.compact {
-        padding: 10px 16px;
-    }
-
-    .wallet-scroll {
-        padding: 14px 16px 18px;
-    }
-
-    .wallet-hero-amount {
-        font-size: 32px;
-    }
-
-    .wallet-balance-frame.compact .wallet-hero-amount {
-        font-size: 27px;
-    }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1837,6 +1852,8 @@
 
 .ln-address-input {
     flex: 1;
+    min-width: 0;
+    width: 0;
     background: rgba(0, 0, 0, 0.3);
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-right: none;
@@ -1866,6 +1883,7 @@
     font-family: monospace;
     font-size: 14px;
     white-space: nowrap;
+    flex-shrink: 0;
 }
 
 .ln-address-status {
@@ -1908,103 +1926,6 @@
     color: #68d391;
     font-size: 13px;
     margin: 12px 0 0;
-}
-
-@media (max-width: 480px) {
-    .wallet-settings-modal {
-        padding: 24px;
-    }
-
-    .mnemonic-display {
-        grid-template-columns: repeat(2, 1fr);
-    }
-
-    .wallet-actions {
-        flex-direction: column;
-    }
-
-    .wallet-actions .wallet-btn {
-        width: 100%;
-    }
-
-    .wallet-option {
-        padding: 14px;
-    }
-
-    .wallet-option-icon {
-        width: 36px;
-        height: 36px;
-    }
-
-    .wallet-option-icon svg {
-        width: 18px;
-        height: 18px;
-    }
-
-    .transactions-list {
-        max-height: 300px;
-    }
-
-    .transaction-item {
-        padding: 10px;
-        gap: 10px;
-    }
-
-    .transaction-icon {
-        width: 28px;
-        height: 28px;
-        font-size: 14px;
-    }
-
-    .tx-avatar {
-        width: 28px;
-        height: 28px;
-    }
-
-    .transaction-name {
-        font-size: 12px;
-    }
-
-    .transaction-description {
-        font-size: 11px;
-    }
-
-    .transaction-info:not(:has(.transaction-name)) .transaction-description {
-        font-size: 12px;
-    }
-
-    .amount-incoming,
-    .amount-outgoing,
-    .amount-swap {
-        font-size: 12px;
-    }
-
-    .wallet-item-actions .btn-label,
-    .ln-address-value .btn-label {
-        display: none;
-    }
-
-    .wallet-item-actions .btn-icon,
-    .ln-address-value .btn-icon {
-        display: inline;
-        font-size: 14px;
-        line-height: 1;
-    }
-
-    /* Only the buttons that swap their label for an icon; text buttons like
-       Copy keep their normal size. */
-    .wallet-item-actions .wallet-btn-small,
-    .ln-address-value .wallet-btn-small,
-    .wallet-active-badge {
-        width: 28px;
-        height: 28px;
-        padding: 0;
-        font-size: 14px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        border-radius: 6px;
-    }
 }
 
 /* Funds view styles */
@@ -2155,6 +2076,8 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
     margin-bottom: 12px;
 }
 
@@ -2176,6 +2099,11 @@
     background: #ffffff;
     border-radius: 12px;
     margin-bottom: 12px;
+}
+
+.receive-qr-container svg {
+    max-width: 100%;
+    height: auto;
 }
 
 .receive-address-display {
@@ -2286,26 +2214,6 @@
     color: #7a7a7a;
     text-align: center;
     margin: 0;
-}
-
-@media (max-width: 480px) {
-    .receive-presets {
-        gap: 6px;
-    }
-
-    .receive-preset-btn {
-        min-width: 60px;
-        padding: 8px 10px;
-        font-size: 12px;
-    }
-
-    .receive-qr-container {
-        padding: 12px;
-    }
-
-    .receive-invoice-text {
-        font-size: 11px;
-    }
 }
 
 /* Glow pulse for buttons needing attention */
@@ -2546,6 +2454,8 @@
     font-weight: 500;
     cursor: pointer;
     padding: 0;
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 
 .nwc-recheck-link:hover:not(:disabled) {
@@ -2603,6 +2513,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 8px;
     padding: 10px 12px;
     border-radius: 8px;
@@ -2642,4 +2553,340 @@
     overflow-y: auto;
     margin-bottom: 14px;
     user-select: all;
+}
+
+/* Unified mobile pass for all wallet screens */
+@media (max-width: 520px) {
+    .wallet-settings-overlay {
+        padding: 10px;
+    }
+
+    .wallet-settings-modal:not(.wallet-home-modal) {
+        padding: 20px 16px;
+        border-radius: 14px;
+    }
+
+    .wallet-home-modal {
+        padding: 0;
+        height: min(700px, 92dvh);
+        max-height: 92dvh;
+        border-radius: 14px;
+    }
+
+    .wallet-settings-modal h2 {
+        font-size: 20px;
+        margin-bottom: 14px;
+    }
+
+    .wallet-subview-header {
+        margin: -6px -4px 12px;
+    }
+
+    /* Pinned balance header */
+    .wallet-balance-frame {
+        padding: 14px 14px 12px;
+    }
+
+    .wallet-balance-frame.compact {
+        padding: 10px 14px;
+    }
+
+    .wallet-scroll {
+        padding: 12px 14px 16px;
+    }
+
+    .wallet-hero-amount {
+        font-size: 30px;
+    }
+
+    .wallet-balance-frame.compact .wallet-hero-amount {
+        font-size: 24px;
+    }
+
+    .wallet-hero-bolt {
+        height: 20px;
+    }
+
+    .wallet-balance-frame.compact .wallet-hero-bolt {
+        height: 17px;
+    }
+
+    .wallet-icon-btn {
+        width: 30px;
+        height: 30px;
+    }
+
+    .wallet-icon-btn svg {
+        width: 16px;
+        height: 16px;
+    }
+
+    .wallet-provider-bar {
+        gap: 6px;
+    }
+
+    .wallet-provider-chip {
+        font-size: 12px;
+    }
+
+    .wallet-address-copy-btn {
+        font-size: 11.5px;
+    }
+
+    .wallet-quick-actions {
+        gap: 8px;
+        margin-top: 12px;
+    }
+
+    /* Backup reminder callout */
+    .wallet-backup-callout {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-areas:
+            "icon text dismiss"
+            "action action action";
+        align-items: start;
+        column-gap: 10px;
+        row-gap: 10px;
+        padding: 12px;
+    }
+
+    .wallet-backup-callout-icon {
+        grid-area: icon;
+        margin-top: 1px;
+    }
+
+    .wallet-backup-callout-text {
+        grid-area: text;
+        gap: 2px;
+    }
+
+    .wallet-backup-callout-sub {
+        font-size: 12px;
+    }
+
+    .wallet-callout-dismiss {
+        grid-area: dismiss;
+        margin: -2px -4px 0 0;
+    }
+
+    .wallet-backup-callout-action {
+        grid-area: action;
+        width: 100%;
+        padding: 9px 14px;
+        font-size: 13px;
+    }
+
+    /* Payment history */
+    .transaction-item {
+        padding: 10px 12px;
+    }
+
+    .transaction-row-main {
+        gap: 10px;
+    }
+
+    .transaction-icon,
+    .tx-avatar-btn,
+    .tx-avatar {
+        width: 34px;
+        height: 34px;
+    }
+
+    .tx-incoming svg,
+    .tx-outgoing svg {
+        width: 17px;
+        height: 17px;
+    }
+
+    .tx-dir-badge {
+        width: 15px;
+        height: 15px;
+    }
+
+    .tx-dir-badge svg {
+        width: 9px;
+        height: 9px;
+    }
+
+    .transaction-header-line {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 1px;
+    }
+
+    .transaction-name-btn,
+    .transaction-title {
+        font-size: 13.5px;
+        line-height: 1.25;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+    }
+
+    .transaction-handle {
+        font-size: 11.5px;
+        max-width: 100%;
+    }
+
+    .amount-incoming,
+    .amount-outgoing,
+    .amount-swap {
+        font-size: 13px;
+    }
+
+    /* Recovery phrase & NWC URI modals */
+    .backup-confirm-overlay {
+        padding: 12px;
+    }
+
+    .backup-confirm-modal {
+        padding: 20px 16px;
+    }
+
+    .mnemonic-modal {
+        padding: 20px 16px;
+        border-radius: 14px;
+    }
+
+    .mnemonic-modal h2 {
+        font-size: 18px;
+        margin-bottom: 14px;
+    }
+
+    .mnemonic-display,
+    .mnemonic-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px;
+        margin-bottom: 14px;
+    }
+
+    .mnemonic-word {
+        padding: 8px 10px;
+        font-size: 13px;
+    }
+
+    .nwc-uri-display {
+        font-size: 11.5px;
+        padding: 10px;
+        max-height: 140px;
+    }
+
+    /* Buttons, forms & action rows */
+    .wallet-actions,
+    .backup-actions {
+        flex-direction: column;
+    }
+
+    .wallet-actions .wallet-btn,
+    .backup-actions .wallet-btn {
+        flex: none;
+        width: 100%;
+    }
+
+    .wallet-input {
+        font-size: 16px;
+    }
+
+    /* Disconnected options, settings, NWC & Spark subviews */
+    .wallet-option {
+        padding: 12px 14px;
+    }
+
+    .wallet-option-icon {
+        width: 36px;
+        height: 36px;
+    }
+
+    .wallet-option-icon svg {
+        width: 18px;
+        height: 18px;
+    }
+
+    .wallet-item {
+        padding: 12px;
+        gap: 10px;
+    }
+
+    .stable-balance-card {
+        padding: 12px;
+        gap: 12px;
+    }
+
+    .nwc-backup-option {
+        padding: 12px;
+        gap: 8px;
+    }
+
+    .wallet-item-actions .btn-label,
+    .ln-address-value .btn-label {
+        display: none;
+    }
+
+    .wallet-item-actions .btn-icon,
+    .ln-address-value .btn-icon {
+        display: inline;
+        font-size: 14px;
+        line-height: 1;
+    }
+
+    .wallet-item-actions .wallet-btn-small,
+    .ln-address-value .wallet-btn-small,
+    .wallet-active-badge {
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        font-size: 14px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 6px;
+    }
+
+    /* Lightning address */
+    .ln-address-item {
+        padding: 12px;
+    }
+
+    .ln-address-input,
+    .ln-address-domain {
+        padding: 10px;
+        font-size: 13px;
+    }
+
+    /* Receive & Send screens */
+    .asset-tab-btn {
+        font-size: 12.5px;
+        padding: 8px 10px;
+        white-space: nowrap;
+    }
+
+    .receive-section,
+    .receive-invoice-container {
+        padding: 12px;
+        margin-bottom: 12px;
+    }
+
+    .receive-qr-container {
+        padding: 12px;
+    }
+
+    .receive-presets {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+    }
+
+    .receive-preset-btn {
+        min-width: 0;
+        padding: 9px 6px;
+        font-size: 12.5px;
+    }
+
+    .receive-address-text,
+    .receive-invoice-text {
+        font-size: 11.5px;
+    }
 }

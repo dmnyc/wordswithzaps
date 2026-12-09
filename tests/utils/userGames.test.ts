@@ -4,6 +4,7 @@ import {
   countOtherGamesWaitingOnMe,
   filterLobbyGames,
   formatLobbyGameMeta,
+  getGameScorePreview,
   normalizeTimestampSeconds,
 } from "../../src/utils/userGames";
 import type { GameSummary } from "../../src/nostr/games";
@@ -284,5 +285,87 @@ describe("filterLobbyGames", () => {
     expect(
       filterLobbyGames([gameAlice, gameBob], "#6bf8", profiles, ME),
     ).toEqual([gameAlice]);
+  });
+});
+
+describe("getGameScorePreview", () => {
+  it("orients scores from player one and player two perspectives", () => {
+    const asP1 = makeGame({
+      playerOne: ME,
+      playerTwo: ALICE,
+      p1Score: 142,
+      p2Score: 118,
+      activePlayer: ME,
+      status: "active",
+    });
+    expect(getGameScorePreview(asP1, ME)).toEqual({
+      myScore: 142,
+      opponentScore: 118,
+      isEnded: false,
+      isMyTurn: true,
+      opponentPubkey: ALICE,
+    });
+
+    const asP2 = makeGame({
+      playerOne: ALICE,
+      playerTwo: ME,
+      p1Score: 142,
+      p2Score: 118,
+      activePlayer: ALICE,
+      status: "active",
+    });
+    expect(getGameScorePreview(asP2, ME)).toEqual({
+      myScore: 118,
+      opponentScore: 142,
+      isEnded: false,
+      isMyTurn: false,
+      opponentPubkey: ALICE,
+    });
+  });
+
+  it("marks ended games as ended and never as your turn", () => {
+    const completed = makeGame({
+      playerOne: ME,
+      playerTwo: ALICE,
+      p1Score: 310,
+      p2Score: 280,
+      activePlayer: ME,
+      status: "completed",
+    });
+    expect(getGameScorePreview(completed, ME)).toEqual({
+      myScore: 310,
+      opponentScore: 280,
+      isEnded: true,
+      isMyTurn: false,
+      opponentPubkey: ALICE,
+    });
+  });
+
+  it("returns null when scores, pubkey, or participant match are missing", () => {
+    expect(
+      getGameScorePreview(
+        makeGame({ playerOne: ME, p1Score: undefined, p2Score: 50 }),
+        ME,
+      ),
+    ).toBeNull();
+    expect(
+      getGameScorePreview(
+        makeGame({ playerOne: ME, p1Score: 50, p2Score: 40 }),
+        null,
+      ),
+    ).toBeNull();
+    expect(
+      getGameScorePreview(
+        makeGame({
+          playerOne: ALICE,
+          playerTwo: BOB,
+          players: [ALICE, BOB],
+          opponentPubkey: BOB,
+          p1Score: 50,
+          p2Score: 40,
+        }),
+        ME,
+      ),
+    ).toBeNull();
   });
 });
