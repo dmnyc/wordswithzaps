@@ -143,37 +143,72 @@
     }
 }
 
-.rack-slot.drag-over {
-    background: rgba(255, 204, 0, 0.2);
-    box-shadow: inset 0 0 0 2px rgba(255, 204, 0, 0.5);
+/* Magnetic rack reordering: slots stay anchored like wood grooves while
+   tile carriers smoothly glide aside to open a landing pocket. */
+.rack-tile-carrier {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1;
 }
 
-/* Insertion bar in the gap where a dragged rack tile will land. */
-.rack-slot.drop-before::after,
-.rack-slot.drop-after::after {
-    content: "";
-    position: absolute;
-    top: -4px;
-    bottom: -4px;
-    width: 4px;
-    border-radius: 2px;
-    background: #ffcc00;
-    box-shadow: 0 0 8px rgba(255, 204, 0, 0.8);
-    pointer-events: none;
+.rack-tile-carrier.shifted {
     z-index: 2;
 }
 
-.rack-slot.drop-before::after {
-    left: -4px;
+.rack.reordering .rack-tile-carrier,
+.rack.settling .rack-tile-carrier {
+    transition: transform 220ms cubic-bezier(0.2, 0.9, 0.25, 1);
+    will-change: transform;
 }
 
-.rack-slot.drop-after::after {
-    right: -4px;
+/* While rearranging inside the rack, the lifted tile leaves its groove open so
+   neighbors can glide right across it without overlapping a faded copy. */
+.rack-slot.drag-source-hidden .rack-tile-carrier {
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* Keep grooves calm while dragging so only the open landing pocket glows. */
+.rack.dragging .rack-slot:hover:not(.empty),
+.rack.dragging .rack-slot.selected {
+    transform: none;
+    animation: none;
+}
+
+.rack.dragging .rack-slot.selected {
+    box-shadow: none;
+}
+
+.rack.dragging .rack-slot .tile:hover {
+    transform: none;
+    box-shadow:
+        0 2px 3px rgba(0, 0, 0, 0.25),
+        inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+/* Open recessed groove waiting for the dragged tile to float into place. */
+.rack-slot.drop-pocket {
+    background: rgba(255, 204, 0, 0.14);
+    box-shadow:
+        inset 0 0 0 1.5px rgba(255, 204, 0, 0.55),
+        0 0 10px rgba(255, 204, 0, 0.18);
+    transition:
+        background 140ms ease,
+        box-shadow 140ms ease;
 }
 
 /* A board tile dragged back over the rack. */
 .rack.drag-over {
     box-shadow: 0 0 0 2px rgba(255, 204, 0, 0.6);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rack.reordering .rack-tile-carrier,
+    .rack.settling .rack-tile-carrier {
+        transition: none;
+    }
 }
 
 /* Mobile responsive breakpoints */

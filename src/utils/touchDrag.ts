@@ -10,22 +10,49 @@
  * TOUCH_DROP_EVENT.
  */
 
+import { isPointInRackDragZone } from "./rackMotion";
+
 export type TileDragPayload =
   | { source: "rack"; index: number }
   | { source: "board"; x: number; y: number };
+
+export interface TouchDragRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
 
 export const TOUCH_DROP_EVENT = "wwz-touch-drop";
 
 export interface TouchDropDetail {
   payload: TileDragPayload;
+  clientX?: number;
+  clientY?: number;
+  ghostRect?: TouchDragRect | null;
+}
+
+export interface TouchDragMoveInfo {
+  clientX: number;
+  clientY: number;
+  overBoard: boolean;
+}
+
+export interface TouchDragEndInfo {
+  dropped: boolean;
+  clientX: number;
+  clientY: number;
+  ghostRect: TouchDragRect | null;
 }
 
 export interface TouchDragOptions {
   payload: TileDragPayload;
   /** Called when the finger starts dragging. Return false to cancel. */
   onStart?: () => boolean | void;
-  /** Called when the drag ends, dropped or not. */
-  onEnd?: () => void;
+  /** Called as the finger moves during an active drag. */
+  onMove?: (info: TouchDragMoveInfo) => void;
+  /** Called when the drag ends, dropped or not (after drop dispatch). */
+  onEnd?: (info: TouchDragEndInfo) => void;
 }
 
 /** Movement (px) before a touch counts as a drag rather than a tap. */
@@ -58,9 +85,8 @@ interface Highlight {
 /**
  * What to highlight for a drop on `target`, or null for nothing:
  * - an empty board square;
- * - for a rack tile over another rack slot, an insertion bar on the side of
- *   that slot where the tile will land;
  * - for a board tile over the rack, the whole rack (it goes back to its spot).
+ * Rack-to-rack reordering highlights are driven magnetically by Rack itself.
  */
 function highlightFor(
   target: HTMLElement,
@@ -75,13 +101,7 @@ function highlightFor(
     const rack = target.closest<HTMLElement>("[data-rack]");
     return rack ? { el: rack, classes: ["drag-over"] } : null;
   }
-  if (!target.hasAttribute("data-rack-slot")) return null;
-  const index = Number(target.dataset.rackSlot);
-  if (index === payload.index) return null;
-  return {
-    el: target,
-    classes: ["drag-over", rackDropSide(payload.index, index)],
-  };
+  return null;
 }
 
 /**
@@ -127,6 +147,8 @@ export function attachTouchDrag(
   let touchId: number | null = null;
   let startX = 0;
   let startY = 0;
+  let lastX = 0;
+  let lastY = 0;
   let dragging = false;
   let ghost: HTMLElement | null = null;
   let highlighted: Highlight | null = null;
@@ -200,6 +222,12 @@ export function attachTouchDrag(
     ghost.style.transform = `translate(${x}px, ${y - LIFT}px) translate(-50%, -50%) scale(1.25)`;
   };
 
+  const captureGhostRect = (): TouchDragRect | null => {
+    if (!ghost) return null;
+    const r = ghost.getBoundingClientRect();
+    return { left: r.left, top: r.top, width: r.width, height: r.height };
+  };
+
   const beginDrag = (x: number, y: number) => {
     if (!active || active.onStart?.() === false) {
       reset();
@@ -221,17 +249,32 @@ export function attachTouchDrag(
     navigator.vibrate?.(10);
   };
 
-  const reset = () => {
+  const cleanupVisuals = () => {
     setHighlight(null);
     ghost?.remove();
     ghost = null;
     if (dragging) {
       el.classList.remove("dragging");
-      active?.onEnd?.();
     }
+  };
+
+  const reset = (endInfo?: TouchDragEndInfo) => {
+    const wasDragging = dragging;
+    const prevActive = active;
+    cleanupVisuals();
     dragging = false;
     touchId = null;
     active = null;
+    if (wasDragging) {
+      prevActive?.onEnd?.(
+        endInfo ?? {
+          dropped: false,
+          clientX: lastX,
+          clientY: lastY,
+          ghostRect: null,
+        },
+      );
+    }
   };
 
   const onTouchStart = (e: TouchEvent) => {
@@ -246,6 +289,8 @@ export function attachTouchDrag(
     touchId = touch.identifier;
     startX = touch.clientX;
     startY = touch.clientY;
+    lastX = startX;
+    lastY = startY;
     active = options;
   };
 
@@ -253,6 +298,8 @@ export function attachTouchDrag(
     if (touchId === null) return;
     const touch = findTouch(e.changedTouches);
     if (!touch) return;
+    lastX = touch.clientX;
+    lastY = touch.clientY;
 
     if (!dragging) {
       if (e.touches.length > 1) {
@@ -270,30 +317,72 @@ export function attachTouchDrag(
     e.preventDefault();
     e.stopPropagation();
     moveGhost(touch.clientX, touch.clientY);
-    setHighlight(targetAt(touch.clientX, touch.clientY));
+    const target = targetAt(touch.clientX, touch.clientY);
+    setHighlight(target);
+    active?.onMove?.({
+      clientX: touch.clientX,
+      clientY: touch.clientY,
+      overBoard: Boolean(target?.hasAttribute("data-cell")),
+    });
   };
 
   const onTouchEnd = (e: TouchEvent) => {
     if (touchId === null) return;
     const touch = findTouch(e.changedTouches);
     if (!touch) return;
+    lastX = touch.clientX;
+    lastY = touch.clientY;
 
     if (dragging) {
       e.preventDefault();
       e.stopPropagation();
       suppressClickUntil = Date.now() + 400;
       const payload = active?.payload;
-      const target =
+      const prevActive = active;
+      const ghostRect = captureGhostRect();
+      let target =
         e.type === "touchend" ? targetAt(touch.clientX, touch.clientY) : null;
-      reset();
+      // Keep horizontal rack reorders locked to the rack even if the thumb
+      // drifts slightly above or below the rack row.
+      if (!target && e.type === "touchend" && payload?.source === "rack") {
+        const rackEl = document.querySelector<HTMLElement>("[data-rack]");
+        if (
+          rackEl &&
+          isPointInRackDragZone(
+            touch.clientX,
+            touch.clientY,
+            rackEl.getBoundingClientRect(),
+          )
+        ) {
+          target = rackEl;
+        }
+      }
+
+      cleanupVisuals();
+      dragging = false;
+      touchId = null;
+      active = null;
+
+      const dropped = Boolean(target && payload);
       if (target && payload) {
         target.dispatchEvent(
           new CustomEvent<TouchDropDetail>(TOUCH_DROP_EVENT, {
             bubbles: true,
-            detail: { payload },
+            detail: {
+              payload,
+              clientX: touch.clientX,
+              clientY: touch.clientY,
+              ghostRect,
+            },
           }),
         );
       }
+      prevActive?.onEnd?.({
+        dropped,
+        clientX: touch.clientX,
+        clientY: touch.clientY,
+        ghostRect,
+      });
       return;
     }
     reset();
@@ -326,12 +415,16 @@ export function attachTouchDrag(
 /** Listens for touch drops inside `el`. Returns a cleanup function. */
 export function onTouchDrop(
   el: HTMLElement,
-  handler: (payload: TileDragPayload, target: HTMLElement) => void,
+  handler: (
+    payload: TileDragPayload,
+    target: HTMLElement,
+    detail: TouchDropDetail,
+  ) => void,
 ): () => void {
   const listener = (e: Event) => {
     const detail = (e as CustomEvent<TouchDropDetail>).detail;
     if (detail?.payload && e.target instanceof HTMLElement) {
-      handler(detail.payload, e.target);
+      handler(detail.payload, e.target, detail);
     }
   };
   el.addEventListener(TOUCH_DROP_EVENT, listener);
