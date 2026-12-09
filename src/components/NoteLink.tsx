@@ -1,7 +1,10 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { mediaKind } from "../utils/noteContent";
 import ImageLightbox from "./ImageLightbox";
 import { gameIdOfLink, shortLinkLabel } from "../utils/shareUrl";
+import { getCurrentUser } from "../nostr/client";
+import { getUserGamesSnapshot, subscribeUserGames } from "../stores/userGamesStore";
+import { getGameScorePreview, type GameScorePreview } from "../utils/userGames";
 import "./NoteLink.css";
 
 interface NoteLinkProps {
@@ -16,11 +19,101 @@ interface NoteLinkProps {
   onOpenGame?: (gameId: string) => void;
   /** The game on screen: a link to it says so instead of offering to open it. */
   currentGameId?: string;
+  /** Live score for the game currently on screen (preferred over cached summaries). */
+  currentGameScore?: GameScorePreview | null;
+  /** Optional display name lookup for an opponent pubkey (returns undefined if unknown). */
+  resolveName?: (pubkey: string) => string | undefined;
 }
 
 // Media you've chosen to show stays shown for the rest of the visit, even as
 // the bell closes and reopens.
 const revealed = new Set<string>();
+
+interface GameLinkCardProps {
+  url: string;
+  gameId: string;
+  here: boolean;
+  onOpenGame?: (gameId: string) => void;
+  currentGameScore?: GameScorePreview | null;
+  resolveName?: (pubkey: string) => string | undefined;
+}
+
+function GameLinkCard({
+  url,
+  gameId,
+  here,
+  onOpenGame,
+  currentGameScore,
+  resolveName,
+}: GameLinkCardProps) {
+  const { games } = useSyncExternalStore(
+    subscribeUserGames,
+    getUserGamesSnapshot,
+    getUserGamesSnapshot,
+  );
+  const myPubkey = getCurrentUser()?.pubkey;
+  const score =
+    (here && currentGameScore) ||
+    (() => {
+      const summary = games.find((g) => g.gameId === gameId);
+      return summary ? getGameScorePreview(summary, myPubkey) : null;
+    })();
+  const opponentName =
+    score?.opponentName ||
+    (score?.opponentPubkey ? resolveName?.(score.opponentPubkey) : undefined);
+
+  const body = (
+    <>
+      <span className="note-game-tile" aria-hidden="true">
+        Z
+      </span>
+      <span className="note-game-text">
+        <span className="note-game-title">{here ? "This game" : "Words With Zaps game"}</span>
+        {score ? (
+          <span className="note-game-score">
+            <span className="note-game-score-players">
+              You <span className="note-game-score-num">{score.myScore}</span>
+              {" \u2013 "}
+              <span className="note-game-score-num">{score.opponentScore}</span>
+              {opponentName ? ` ${opponentName}` : ""}
+            </span>
+            {score.isEnded ? (
+              <span className="note-game-status">{" \u00b7 Final"}</span>
+            ) : score.isMyTurn ? (
+              <span className="note-game-status turn">{" \u00b7 Your turn"}</span>
+            ) : null}
+          </span>
+        ) : (
+          <span className="note-game-id">#{gameId.slice(0, 8)}</span>
+        )}
+      </span>
+      {!here && <span className="note-game-open">Open ›</span>}
+    </>
+  );
+  if (here) {
+    return (
+      <span className="note-game-link here" title="You're looking at this game">
+        {body}
+      </span>
+    );
+  }
+  return (
+    <a
+      className="note-game-link"
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={url}
+      onClick={(event) => {
+        if (!onOpenGame) return;
+        event.preventDefault();
+        onOpenGame(gameId);
+      }}
+    >
+      {body}
+    </a>
+  );
+}
 
 /**
  * A link in a note: an image or video shown inline when it points at one,
@@ -35,6 +128,8 @@ export default function NoteLink({
   blur = false,
   onOpenGame,
   currentGameId,
+  currentGameScore,
+  resolveName,
 }: NoteLinkProps) {
   const [failed, setFailed] = useState(false);
   const [shown, setShown] = useState(() => revealed.has(url));
@@ -94,41 +189,15 @@ export default function NoteLink({
   // A link to a game reads as the game, not a wall of ids.
   const gameId = gameIdOfLink(url);
   if (gameId) {
-    const here = gameId === currentGameId;
-    const body = (
-      <>
-        <span className="note-game-tile" aria-hidden="true">
-          Z
-        </span>
-        <span className="note-game-text">
-          <span className="note-game-title">{here ? "This game" : "Words With Zaps game"}</span>
-          <span className="note-game-id">#{gameId.slice(0, 8)}</span>
-        </span>
-        {!here && <span className="note-game-open">Open ›</span>}
-      </>
-    );
-    if (here) {
-      return (
-        <span className="note-game-link here" title="You're looking at this game">
-          {body}
-        </span>
-      );
-    }
     return (
-      <a
-        className="note-game-link"
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-        title={url}
-        onClick={(event) => {
-          if (!onOpenGame) return;
-          event.preventDefault();
-          onOpenGame(gameId);
-        }}
-      >
-        {body}
-      </a>
+      <GameLinkCard
+        url={url}
+        gameId={gameId}
+        here={gameId === currentGameId}
+        onOpenGame={onOpenGame}
+        currentGameScore={currentGameScore}
+        resolveName={resolveName}
+      />
     );
   }
 

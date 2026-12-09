@@ -232,6 +232,7 @@ export default function NotificationPanel({
           showMedia={linkify}
           blur={author !== myPubkey && !follows?.has(author)}
           onOpenGame={onOpenGame ? (gameId) => openGame(gameId, author) : undefined}
+          resolveName={nameOf}
         />
       ) : (
         <button

@@ -67,6 +67,7 @@ import { canDeclareAbandoned, getDecayTier } from "../utils/gameDecay";
 import {
   countOtherGamesWaitingOnMe,
   normalizeTimestampSeconds,
+  type GameScorePreview,
 } from "../utils/userGames";
 import { useUserGames } from "../hooks/useUserGames";
 import { patchUserGameState } from "../stores/userGamesStore";
@@ -302,6 +303,27 @@ export function GameView({
       playerTwo: gameState?.meta.playerTwo || opponentPubkey || undefined,
     };
   }, [gameId, gameState?.meta.playerOne, gameState?.meta.playerTwo, opponentPubkey]);
+
+  const currentGameScore = useMemo<GameScorePreview | null>(() => {
+    if (!gameState || !myPubkey) return null;
+    const isPlayerOne =
+      gameState.meta.playerOne.toLowerCase() === myPubkey.toLowerCase();
+    const isEnded = gameState.meta.status !== "active";
+    return {
+      myScore: isPlayerOne
+        ? gameState.scoring.p1Score
+        : gameState.scoring.p2Score,
+      opponentScore: isPlayerOne
+        ? gameState.scoring.p2Score
+        : gameState.scoring.p1Score,
+      isEnded,
+      isMyTurn:
+        !isEnded &&
+        gameState.turn.activePlayer.toLowerCase() === myPubkey.toLowerCase(),
+      opponentPubkey: opponentPubkey || undefined,
+      opponentName: opponentDisplayName || undefined,
+    };
+  }, [gameState, myPubkey, opponentPubkey, opponentDisplayName]);
 
   // The game's address, tagged on zaps sent from this game.
   const gameAddress = useMemo(
@@ -2158,6 +2180,7 @@ export function GameView({
         open={showThreadModal}
         onClose={() => setShowThreadModal(false)}
         gameContext={gameThreadContext}
+        currentGameScore={currentGameScore}
         gameThread={gameThread}
         myPubkey={myPubkey}
         opponentPubkey={opponentPubkey || undefined}
