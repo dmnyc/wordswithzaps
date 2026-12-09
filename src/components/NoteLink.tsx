@@ -62,32 +62,68 @@ function GameLinkCard({
     score?.opponentName ||
     (score?.opponentPubkey ? resolveName?.(score.opponentPubkey) : undefined);
 
+  const statusLabel = score
+    ? score.isEnded
+      ? "Final"
+      : score.isMyTurn
+        ? "Your turn"
+        : "Waiting"
+    : null;
+
   const body = (
     <>
       <span className="note-game-tile" aria-hidden="true">
         Z
       </span>
       <span className="note-game-text">
-        <span className="note-game-title">{here ? "This game" : "Words With Zaps game"}</span>
+        <span className="note-game-title">
+          {score && opponentName ? (
+            <>
+              <span className="note-game-vs">You vs</span>{" "}
+              <span className="note-game-opponent">{opponentName}</span>
+            </>
+          ) : here ? (
+            "This game"
+          ) : (
+            "Words With Zaps game"
+          )}
+        </span>
         {score ? (
-          <span className="note-game-score">
-            <span className="note-game-score-players">
-              You <span className="note-game-score-num">{score.myScore}</span>
-              {" \u2013 "}
+          <span className="note-game-meta">
+            <span className="note-game-score">
+              {!opponentName && <span className="note-game-vs">You </span>}
+              <span className="note-game-score-num mine">{score.myScore}</span>
+              <span className="note-game-score-dash">–</span>
               <span className="note-game-score-num">{score.opponentScore}</span>
-              {opponentName ? ` ${opponentName}` : ""}
             </span>
-            {score.isEnded ? (
-              <span className="note-game-status">{" \u00b7 Final"}</span>
-            ) : score.isMyTurn ? (
-              <span className="note-game-status turn">{" \u00b7 Your turn"}</span>
-            ) : null}
+            {statusLabel && (
+              <span
+                className={`note-game-pill ${
+                  score.isEnded ? "ended" : score.isMyTurn ? "turn" : "waiting"
+                }`}
+              >
+                {statusLabel}
+              </span>
+            )}
           </span>
         ) : (
           <span className="note-game-id">#{gameId.slice(0, 8)}</span>
         )}
       </span>
-      {!here && <span className="note-game-open">Open ›</span>}
+      {!here && (
+        <svg
+          className="note-game-chevron"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.25"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <polyline points="9 18 15 12 9 6" />
+        </svg>
+      )}
     </>
   );
   if (here) {

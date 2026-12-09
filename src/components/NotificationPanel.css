@@ -283,7 +283,7 @@
     overflow-wrap: anywhere;
 }
 
-.notification-item-comment a {
+.notification-item-comment a:not(.note-game-link) {
     color: var(--accent-soft, #ffd84d);
 }
 
