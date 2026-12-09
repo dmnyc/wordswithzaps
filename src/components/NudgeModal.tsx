@@ -73,6 +73,7 @@ export function NudgeModal({
   const [zapMessageDraft, setZapMessageDraft] = useState<string | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const zapMessageRef = useRef<HTMLTextAreaElement>(null);
+  const customInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (open) {
@@ -201,30 +202,35 @@ export function NudgeModal({
                   {amount}
                 </button>
               ))}
-              <button
-                className={`zap-amount-btn ${selectedAmount === "custom" ? "active" : ""}`}
-                onClick={() => setSelectedAmount("custom")}
-                type="button"
-                disabled={isSubmitting}
-              >
-                Custom
-              </button>
-            </div>
-            {selectedAmount === "custom" && (
-              <div className="zap-custom-row">
-                {customAmountInvalid && (
-                  <span className="zap-custom-error">Enter a zap amount.</span>
-                )}
+              {selectedAmount === "custom" ? (
                 <input
-                  className="zap-custom-input"
+                  ref={customInputRef}
+                  className={`zap-amount-btn zap-amount-custom-input active${customAmountInvalid ? " invalid" : ""}`}
                   type="number"
+                  inputMode="numeric"
                   min={1}
-                  placeholder="Custom sats"
+                  placeholder="sats"
+                  aria-label="Custom zap amount in sats"
                   value={customAmount}
                   onChange={(e) => setCustomAmount(e.target.value.slice(0, 6))}
                   disabled={isSubmitting}
                 />
-              </div>
+              ) : (
+                <button
+                  className="zap-amount-btn"
+                  onClick={() => {
+                    setSelectedAmount("custom");
+                    requestAnimationFrame(() => customInputRef.current?.focus());
+                  }}
+                  type="button"
+                  disabled={isSubmitting}
+                >
+                  Custom
+                </button>
+              )}
+            </div>
+            {selectedAmount === "custom" && customAmountInvalid && (
+              <p className="zap-custom-error-line">Enter a zap amount.</p>
             )}
             {selectedAmount !== 0 && (
               <div className="nudge-zap-message">
@@ -292,7 +298,32 @@ export function NudgeModal({
         ) : null}
 
         <div className="nudge-share-stack">
-          <h3>Share</h3>
+          <div className="nudge-share-head">
+            <h3>Share</h3>
+            <label className="nudge-save-setting">
+              <input
+                type="checkbox"
+                checked={saveShareSetting}
+                disabled={isSubmitting}
+                onChange={() => {
+                  setSaveShareSetting((prev) => {
+                    const next = !prev;
+                    setSaveShareSettingDefault(next);
+                    if (next) {
+                      if (shareMode === "none") {
+                        setShareToNostrDefault(false);
+                      } else {
+                        setShareToNostrDefault(true);
+                        setShareMethodDefault(shareMode as ShareMethod);
+                      }
+                    }
+                    return next;
+                  });
+                }}
+              />
+              <span>Save share setting</span>
+            </label>
+          </div>
           <ShareToggle value={shareMode} onChange={setShareMode} disabled={isSubmitting} />
         </div>
 
@@ -313,29 +344,6 @@ export function NudgeModal({
         )}
 
         <div className="nudge-actions">
-          <label className="nudge-save-setting">
-            <input
-              type="checkbox"
-              checked={saveShareSetting}
-              disabled={isSubmitting}
-              onChange={() => {
-                setSaveShareSetting((prev) => {
-                  const next = !prev;
-                  setSaveShareSettingDefault(next);
-                  if (next) {
-                    if (shareMode === "none") {
-                      setShareToNostrDefault(false);
-                    } else {
-                      setShareToNostrDefault(true);
-                      setShareMethodDefault(shareMode as ShareMethod);
-                    }
-                  }
-                  return next;
-                });
-              }}
-            />
-            <span>Save share setting</span>
-          </label>
           <button
             className="nudge-btn primary"
             onClick={handleConfirm}

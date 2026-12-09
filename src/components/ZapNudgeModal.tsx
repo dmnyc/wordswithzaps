@@ -84,6 +84,7 @@ export function ZapNudgeModal({
   const [includeImage, setIncludeImage] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const isMountedRef = useRef(true);
+  const customInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (open) {
@@ -224,41 +225,69 @@ export function ZapNudgeModal({
                     {amount}
                   </button>
                 ))}
-                <button
-                  className={`zap-amount-btn ${selectedAmount === "custom" ? "active" : ""}`}
-                  onClick={() => setSelectedAmount("custom")}
-                  type="button"
-                  disabled={isSubmitting}
-                >
-                  Custom
-                </button>
-              </div>
-              {selectedAmount === "custom" && (
-                <div className="zap-custom-row">
-                  {customAmountInvalid && (
-                    <span className="zap-custom-error">
-                      Enter a zap amount.
-                    </span>
-                  )}
+                {selectedAmount === "custom" ? (
                   <input
-                    className="zap-custom-input"
+                    ref={customInputRef}
+                    className={`zap-amount-btn zap-amount-custom-input active${customAmountInvalid ? " invalid" : ""}`}
                     type="number"
+                    inputMode="numeric"
                     min={1}
-                    placeholder="Custom sats"
+                    placeholder="sats"
+                    aria-label="Custom zap amount in sats"
                     value={customAmount}
                     disabled={isSubmitting}
                     onChange={(event) =>
                       setCustomAmount(event.target.value.slice(0, 6))
                     }
                   />
-                </div>
+                ) : (
+                  <button
+                    className="zap-amount-btn"
+                    onClick={() => {
+                      setSelectedAmount("custom");
+                      requestAnimationFrame(() => customInputRef.current?.focus());
+                    }}
+                    type="button"
+                    disabled={isSubmitting}
+                  >
+                    Custom
+                  </button>
+                )}
+              </div>
+              {selectedAmount === "custom" && customAmountInvalid && (
+                <p className="zap-custom-error-line">Enter a zap amount.</p>
               )}
             </>
           )}
         </div>
 
         <div className="zap-share-stack">
-          <h3>Share</h3>
+          <div className="zap-share-head">
+            <h3>Share</h3>
+            <label className="zap-save-setting">
+              <input
+                type="checkbox"
+                checked={saveShareSetting}
+                disabled={isSubmitting}
+                onChange={() => {
+                  setSaveShareSetting((prev) => {
+                    const next = !prev;
+                    setSaveShareSettingDefault(next);
+                    if (next) {
+                      if (shareMode === "none") {
+                        setShareToNostrDefault(false);
+                      } else {
+                        setShareToNostrDefault(true);
+                        setShareMethodDefault(shareMode);
+                      }
+                    }
+                    return next;
+                  });
+                }}
+              />
+              <span>Save share setting</span>
+            </label>
+          </div>
           <ShareToggle value={shareMode} onChange={setShareMode} disabled={isSubmitting} />
         </div>
         {shareMode !== "none" && (
@@ -289,56 +318,29 @@ export function ZapNudgeModal({
                 The snapshot couldn&apos;t be drawn, so this post is text only.
               </p>
             )}
-            {imageReady && (
-              <label className="zap-image-toggle">
-                <input
-                  type="checkbox"
-                  checked={includeImage}
-                  disabled={isSubmitting}
-                  onChange={() => {
-                    setIncludeImage((prev) => !prev);
-                    setError(null);
-                  }}
-                />
-                <span>Include snapshot</span>
-                {includeImage && (
-                  <span className="zap-image-hint">Uploads to Blossom when you post.</span>
-                )}
-              </label>
-            )}
           </div>
         )}
 
         {error && (
-          <p className="zap-error" role="alert">
-            {error}
-          </p>
+          <div className="zap-error" role="alert">
+            <span>{error}</span>
+            {withImage && (
+              <button
+                type="button"
+                className="zap-error-action"
+                disabled={isSubmitting}
+                onClick={() => {
+                  setIncludeImage(false);
+                  setError(null);
+                }}
+              >
+                Post without snapshot
+              </button>
+            )}
+          </div>
         )}
 
         <div className="zap-actions">
-          <label className="zap-save-setting">
-            <input
-              type="checkbox"
-              checked={saveShareSetting}
-              disabled={isSubmitting}
-              onChange={() => {
-                setSaveShareSetting((prev) => {
-                  const next = !prev;
-                  setSaveShareSettingDefault(next);
-                  if (next) {
-                    if (shareMode === "none") {
-                      setShareToNostrDefault(false);
-                    } else {
-                      setShareToNostrDefault(true);
-                      setShareMethodDefault(shareMode);
-                    }
-                  }
-                  return next;
-                });
-              }}
-            />
-            <span>Save share setting</span>
-          </label>
           <button
             className="zap-btn primary"
             disabled={isSubmitting || waitingForImage}

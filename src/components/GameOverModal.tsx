@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   getZapNudgeDefaultAmount,
   setZapNudgeDefaultAmount,
@@ -88,6 +88,7 @@ export function GameOverModal({
     return saved > 0 && !PRESET_AMOUNTS.includes(saved) ? String(saved) : "";
   });
   const [isSending, setIsSending] = useState(false);
+  const customInputRef = useRef<HTMLInputElement>(null);
 
   // Share state
   const [willShare, setWillShare] = useState(
@@ -155,7 +156,7 @@ export function GameOverModal({
       } catch (err) {
         const reason = err instanceof Error ? err.message : "unknown error";
         setError(
-          `The snapshot didn't upload (${reason}). Nothing was posted. Try again, or uncheck "Include snapshot".`,
+          `The snapshot didn't upload (${reason}). Nothing was posted.`,
         );
         setIsSending(false);
         return;
@@ -310,23 +311,6 @@ export function GameOverModal({
                   The snapshot couldn&apos;t be drawn, so this post is text only.
                 </p>
               )}
-              {imageReady && onUploadResultImage && (
-                <label className="zap-image-toggle">
-                  <input
-                    type="checkbox"
-                    checked={includeImage}
-                    disabled={isSending}
-                    onChange={() => {
-                      setIncludeImage((prev) => !prev);
-                      setError(null);
-                    }}
-                  />
-                  <span>Include snapshot</span>
-                  {includeImage && (
-                    <span className="zap-image-hint">Uploads to Blossom when you post.</span>
-                  )}
-                </label>
-              )}
             </div>
           )}
         </div>
@@ -373,30 +357,35 @@ export function GameOverModal({
                 {amount}
               </button>
             ))}
-            <button
-              className={`zap-amount-btn ${selectedAmount === "custom" ? "active" : ""}`}
-              onClick={() => setSelectedAmount("custom")}
-              type="button"
-            >
-              Custom
-            </button>
-          </div>
-          {selectedAmount === "custom" && (
-            <div className="zap-custom-row">
-              {customAmountInvalid && (
-                <span className="zap-custom-error">Enter a zap amount.</span>
-              )}
+            {selectedAmount === "custom" ? (
               <input
-                className="zap-custom-input"
+                ref={customInputRef}
+                className={`zap-amount-btn zap-amount-custom-input active${customAmountInvalid ? " invalid" : ""}`}
                 type="number"
+                inputMode="numeric"
                 min={1}
-                placeholder="Custom sats"
+                placeholder="sats"
+                aria-label="Custom zap amount in sats"
                 value={customAmount}
                 onChange={(event) =>
                   setCustomAmount(event.target.value.slice(0, 6))
                 }
               />
-            </div>
+            ) : (
+              <button
+                className="zap-amount-btn"
+                onClick={() => {
+                  setSelectedAmount("custom");
+                  requestAnimationFrame(() => customInputRef.current?.focus());
+                }}
+                type="button"
+              >
+                Custom
+              </button>
+            )}
+          </div>
+          {selectedAmount === "custom" && customAmountInvalid && (
+            <p className="zap-custom-error-line">Enter a zap amount.</p>
           )}
         </div>
       ) : !isAbandoned && onOpenWalletSettings ? (
@@ -412,9 +401,22 @@ export function GameOverModal({
       ) : null}
 
       {error && (
-        <p className="zap-error" role="alert">
-          {error}
-        </p>
+        <div className="zap-error" role="alert">
+          <span>{error}</span>
+          {withImage && (
+            <button
+              type="button"
+              className="zap-error-action"
+              disabled={isSending}
+              onClick={() => {
+                setIncludeImage(false);
+                setError(null);
+              }}
+            >
+              Post without snapshot
+            </button>
+          )}
+        </div>
       )}
 
       <button

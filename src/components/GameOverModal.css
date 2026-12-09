@@ -262,3 +262,12 @@
 .gameover-creator-btn:hover {
     color: var(--accent-soft);
 }
+
+@media (max-width: 520px) {
+    .gameover-action-btn {
+        width: 100%;
+        min-height: 48px;
+        padding: 14px 20px;
+        font-size: 15px;
+    }
+}

@@ -135,6 +135,65 @@
     color: #ffcc00;
 }
 
+.zap-amount-custom-input,
+.zap-amount-custom-input.active {
+    box-sizing: border-box;
+    text-align: center;
+    font-family: inherit;
+    font-weight: 600;
+    min-width: 0;
+    outline: none;
+    background-color: rgba(0, 0, 0, 0.38);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffcc00' stroke-opacity='0.65' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z'/%3E%3Cpath d='m15 5 4 4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    background-size: 13px 13px;
+    padding-left: 12px;
+    padding-right: 30px;
+    color: #ffcc00;
+    box-shadow:
+        inset 0 0 0 1.5px rgba(255, 204, 0, 0.65),
+        inset 0 2px 4px rgba(0, 0, 0, 0.45);
+    appearance: textfield;
+    -moz-appearance: textfield;
+}
+
+.zap-amount-custom-input:hover {
+    background-color: rgba(0, 0, 0, 0.46);
+}
+
+.zap-amount-custom-input::placeholder {
+    color: rgba(255, 204, 0, 0.55);
+    font-weight: 500;
+}
+
+.zap-amount-custom-input:focus {
+    background-color: rgba(0, 0, 0, 0.5);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffcc00' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z'/%3E%3Cpath d='m15 5 4 4'/%3E%3C/svg%3E");
+    box-shadow:
+        inset 0 0 0 1.5px #ffcc00,
+        inset 0 2px 4px rgba(0, 0, 0, 0.45);
+}
+
+.zap-amount-custom-input.invalid {
+    box-shadow:
+        inset 0 0 0 1.5px rgba(255, 143, 143, 0.75),
+        inset 0 2px 4px rgba(0, 0, 0, 0.45);
+}
+
+.zap-amount-custom-input::-webkit-outer-spin-button,
+.zap-amount-custom-input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+.zap-custom-error-line {
+    color: #ff8f8f;
+    font-size: 12px;
+    margin: 6px 0 0;
+    text-align: right;
+}
+
 .zap-custom-input {
     width: 140px;
     border-radius: 8px;
@@ -193,6 +252,13 @@
     margin-bottom: 18px;
 }
 
+.zap-share-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
 .zap-share-stack h3 {
     color: #9a9a9a;
     font-size: 12px;
@@ -242,6 +308,15 @@
     flex-wrap: wrap;
 }
 
+.zap-modal .zap-actions .zap-btn.primary {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 12px 20px;
+    font-size: 15px;
+    border-radius: 10px;
+}
+
 .zap-btn {
     border: none;
     padding: 10px 16px;
@@ -258,9 +333,10 @@
 .zap-save-setting {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     color: #9a9a9a;
     font-size: 12px;
+    cursor: pointer;
 }
 
 .zap-save-setting input {
@@ -330,6 +406,13 @@
         font-size: 13px;
     }
 
+    .zap-amount-custom-input,
+    .zap-amount-custom-input.active {
+        padding: 10px 26px 10px 10px;
+        background-position: right 10px center;
+        background-size: 12px 12px;
+    }
+
     .zap-section {
         margin-bottom: 12px;
     }
@@ -337,6 +420,27 @@
     .zap-summary {
         padding: 12px;
         margin-bottom: 14px;
+    }
+
+    .zap-actions {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+    }
+
+    .zap-save-setting {
+        font-size: 13px;
+        min-height: 28px;
+    }
+
+    .zap-modal .zap-actions .zap-btn.primary,
+    .zap-btn.primary {
+        width: 100%;
+        min-width: 0;
+        min-height: 48px;
+        padding: 14px 20px;
+        font-size: 15px;
+        border-radius: 10px;
     }
 }
 
@@ -350,22 +454,6 @@
     margin: 8px 0 0;
 }
 
-.zap-image-toggle {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px 8px;
-    margin-top: 10px;
-    font-size: 13px;
-    color: #eaeaea;
-    cursor: pointer;
-}
-
-.zap-image-hint {
-    font-size: 12px;
-    color: #8a8a8a;
-}
-
 .zap-error {
     margin: -6px 0 14px;
     padding: 10px 12px;
@@ -374,4 +462,23 @@
     background: rgba(255, 90, 90, 0.12);
     color: #ffb4b4;
     font-size: 13px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.zap-error-action {
+    background: rgba(255, 255, 255, 0.1);
+    border: none;
+    border-radius: 6px;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 10px;
+    cursor: pointer;
+}
+
+.zap-error-action:hover {
+    background: rgba(255, 255, 255, 0.18);
 }
