@@ -4,6 +4,7 @@ import {
   getCurrentUser,
   onUserRelaysLoaded,
   subscribeToEvents,
+  normalizeRelayUrl,
 } from "../nostr/client";
 import {
   fetchGameThread,
@@ -99,6 +100,10 @@ export function Lobby({
   } | null>(null);
   const refreshTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isLoadingRef = useRef(false);
+  // Relays the last load looked on; a later relay list only triggers a new
+  // load if it adds relays to these.
+  const searchedRelaysRef = useRef<Set<string>>(new Set());
+  const reloadQueuedRef = useRef(false);
 
   const { createGame } = useGame();
   const { zapUser, state: walletState } = useWallet();
@@ -126,11 +131,24 @@ export function Lobby({
 
   const loadGames = useCallback(async () => {
     if (!user?.pubkey) return;
+    // One load at a time; a request meanwhile runs once when it finishes.
+    if (isLoadingRef.current) {
+      reloadQueuedRef.current = true;
+      return;
+    }
     isLoadingRef.current = true;
     setIsLoadingGames(true);
     try {
       const cached = loadCachedGames(user.pubkey);
-      const results = await fetchUserGames(user.pubkey, 200, cached);
+      const results = await fetchUserGames(user.pubkey, 200, cached, {
+        // Show games as their latest state comes in.
+        onUpdate: (known) => {
+          if (known.length > 0) setGames(known);
+        },
+        onRelays: (urls) => {
+          searchedRelaysRef.current = new Set(urls.map(normalizeRelayUrl));
+        },
+      });
       setGames(results);
       saveCachedGames(user.pubkey, results);
     } catch (err) {
@@ -138,6 +156,10 @@ export function Lobby({
     } finally {
       isLoadingRef.current = false;
       setIsLoadingGames(false);
+      if (reloadQueuedRef.current) {
+        reloadQueuedRef.current = false;
+        void loadGames();
+      }
     }
   }, [user?.pubkey]);
 
@@ -172,7 +194,10 @@ export function Lobby({
       nip65Sub = subscribeToEvents(filter, () => scheduleRefresh(), undefined, {
         relayUrls: relays,
       });
-      loadGames();
+      // The lobby's own load already looks on your relay list, so only load
+      // again when this adds relays it didn't search.
+      const searched = searchedRelaysRef.current;
+      if (relays.some((r) => !searched.has(normalizeRelayUrl(r)))) loadGames();
     });
 
     const intervalId = window.setInterval(() => {
@@ -664,6 +689,32 @@ export function Lobby({
     <div className="lobby">
       {error && <div className="lobby-error">{error}</div>}
 
+      {/* While a returning user's wallet is restoring, say so quietly instead
+          of asking them to set one up. */}
+      {!isWalletConnected && walletChecking && (
+        <p className="wallet-checking" role="status">
+          <svg viewBox="0 0 24 24" fill="currentColor" width="12" height="12" aria-hidden="true">
+            <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />
+          </svg>
+          Looking for your wallet…
+        </p>
+      )}
+
+      {/* Wallet setup prompt once no wallet was found (Spark, NWC, or
+          Bitcoin Connect; isWalletConnected covers all of them). */}
+      {!isWalletConnected && !walletChecking && onOpenWallet && (
+        <div className="wallet-prompt">
+          <p className="wallet-prompt-title">Words With Zaps is better with zaps!</p>
+          <p className="wallet-prompt-desc">Connect a wallet for the full experience.</p>
+          <button className="wallet-prompt-btn" onClick={onOpenWallet}>
+            <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18" aria-hidden="true">
+              <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />
+            </svg>
+            Set Up Wallet
+          </button>
+        </div>
+      )}
+
       {/* New Game (top so it's not buried below long game lists) */}
       <div className="new-game-section">
         <h2>New Game</h2>
@@ -840,32 +891,6 @@ export function Lobby({
           </div>
         )}
       </div>
-
-      {/* While a returning user's wallet is restoring, say so quietly instead
-          of asking them to set one up. */}
-      {!isWalletConnected && walletChecking && (
-        <p className="wallet-checking" role="status">
-          <svg viewBox="0 0 24 24" fill="currentColor" width="12" height="12" aria-hidden="true">
-            <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />
-          </svg>
-          Looking for your wallet…
-        </p>
-      )}
-
-      {/* Wallet setup prompt once no wallet was found (Spark, NWC, or
-          Bitcoin Connect; isWalletConnected covers all of them). */}
-      {!isWalletConnected && !walletChecking && onOpenWallet && (
-        <div className="wallet-prompt">
-          <p className="wallet-prompt-title">Words With Zaps is better with zaps!</p>
-          <p className="wallet-prompt-desc">Connect a wallet for the full experience.</p>
-          <button className="wallet-prompt-btn" onClick={onOpenWallet}>
-            <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18" aria-hidden="true">
-              <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />
-            </svg>
-            Set Up Wallet
-          </button>
-        </div>
-      )}
 
       {nudgeTarget && (
         <NudgeModal

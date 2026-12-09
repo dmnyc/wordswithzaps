@@ -121,12 +121,50 @@ const TERMINAL_STATUSES: Set<GameStatus> = new Set([
   "deleted",
 ]);
 
+/**
+ * Step timings for the lobby load, logged in dev or when
+ * localStorage.wwz_debug_lobby is "1" (so it can be turned on in production).
+ */
+function lobbyTimer(): (step: string, detail?: string) => void {
+  let on = false;
+  try {
+    on = Boolean(import.meta.env?.DEV) || globalThis.localStorage?.getItem("wwz_debug_lobby") === "1";
+  } catch {
+    on = false;
+  }
+  if (!on) return () => {};
+  const start = performance.now();
+  let last = start;
+  return (step, detail) => {
+    const now = performance.now();
+    console.info(
+      `[lobby] ${step}: ${Math.round(now - last)}ms (total ${Math.round(now - start)}ms)${detail ? ` · ${detail}` : ""}`,
+    );
+    last = now;
+  };
+}
+
+export interface FetchUserGamesOptions {
+  /**
+   * Called while games are still being checked, with every game whose state
+   * is known so far (new information as it lands, cached data otherwise).
+   * The returned list is the final word.
+   */
+  onUpdate?: (games: GameSummary[]) => void;
+  /** The relays the games were looked up on. */
+  onRelays?: (relayUrls: string[]) => void;
+}
+
 export async function fetchUserGames(
   pubkey: string,
   limit: number = 200,
   cachedGames?: GameSummary[],
+  options: FetchUserGamesOptions = {},
 ): Promise<GameSummary[]> {
+  const mark = lobbyTimer();
   const relayUrls = await getDiscoveryRelayUrls([pubkey]);
+  options.onRelays?.(relayUrls);
+  mark("your relays", `${relayUrls.length} relays`);
 
   // Step 1: Discover games via #p query, with an authors fallback for relays
   // that are inconsistent about indexing p-tags on addressable events.
@@ -155,6 +193,7 @@ export async function fetchUserGames(
     ),
   ]);
 
+  mark("find games", `${taggedEvents.length} tagged + ${authoredEvents.length} authored events`);
   const events = Array.from(
     new Map(
       [...taggedEvents, ...authoredEvents].map((event) => [
@@ -235,6 +274,7 @@ export async function fetchUserGames(
           () => relayUrls,
         )
       : relayUrls;
+  mark("opponents' relays", `${activeOpponents.length} opponents, ${step2RelayUrls.length} relays`);
 
   // Batch #d queries for active/non-cached games (parallel)
   const D_TAG_BATCH_SIZE = 20;
@@ -281,6 +321,7 @@ export async function fetchUserGames(
     }),
   );
 
+  mark("latest moves", `${gamesToQuery.length} games checked`);
   const summaries = Array.from(map.values()).sort(
     (a, b) => b.updatedAt - a.updatedAt,
   );
@@ -294,6 +335,25 @@ export async function fetchUserGames(
       }
     }
   }
+
+  // While decrypting, report what's known so far: decrypted games as they
+  // land, and the cached copy of everything else (brand-new games appear
+  // once decrypted, so an ended game never flashes up as active).
+  const cachedById = new Map((cachedGames ?? []).map((g) => [g.gameId, g]));
+  let updateTimer: ReturnType<typeof setTimeout> | null = null;
+  let decrypted = 0;
+  const knownSoFar = (): GameSummary[] =>
+    summaries
+      .map((s) => (s.status ? { ...s } : cachedById.get(s.gameId)))
+      .filter((g): g is GameSummary => Boolean(g))
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  const scheduleUpdate = () => {
+    if (!options.onUpdate || updateTimer) return;
+    updateTimer = setTimeout(() => {
+      updateTimer = null;
+      options.onUpdate?.(knownSoFar());
+    }, 250);
+  };
 
   // Step 3: Decrypt latest state to get status + turn info (parallel)
   // Use cache to skip decryption for events we've already processed
@@ -347,11 +407,15 @@ export async function fetchUserGames(
         }
 
         summaryCache.set(summary.eventId, { ...summary });
+        decrypted += 1;
+        scheduleUpdate();
       } catch {
         // Skip if decryption fails
       }
     }),
   );
+  if (updateTimer) clearTimeout(updateTimer);
+  mark("decrypt", `${decrypted} decrypted, ${summaries.length - decrypted} from cache`);
 
   // Each move is a new event id; drop cached entries for older moves of the
   // games we just saw so the cache doesn't grow with every turn played.
