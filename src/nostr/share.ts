@@ -53,6 +53,58 @@ export interface ThreadEventLike {
 
 const HEX_64_RE = /^[0-9a-f]{64}$/i;
 const THREAD_STORAGE_PREFIX = "wwz_game_thread_";
+const THREAD_SEEN_PREFIX = "wwz_game_thread_seen_";
+
+// --- How many posts of each game thread you've seen ---
+// The thread button's badge is the posts you haven't seen: the thread's post
+// count minus this. Opening the thread catches it up, and your own posts
+// count as seen.
+const _seenCache = new Map<string, number>();
+const seenListeners = new Set<() => void>();
+
+export function getThreadSeenCount(gameId: string | undefined): number {
+  if (!gameId) return 0;
+  const mem = _seenCache.get(gameId);
+  if (mem !== undefined) return mem;
+  let n = 0;
+  try {
+    n = Number(window.localStorage.getItem(`${THREAD_SEEN_PREFIX}${gameId}`)) || 0;
+  } catch {
+    // Ignore storage errors
+  }
+  _seenCache.set(gameId, n);
+  return n;
+}
+
+function setThreadSeenCount(gameId: string, count: number): void {
+  if (count === getThreadSeenCount(gameId)) return;
+  _seenCache.set(gameId, count);
+  try {
+    window.localStorage.setItem(`${THREAD_SEEN_PREFIX}${gameId}`, String(count));
+  } catch {
+    // Ignore storage errors
+  }
+  seenListeners.forEach((l) => l());
+}
+
+/** You've seen the thread up to `postCount` posts. Never goes down. */
+export function markThreadSeen(gameId: string | undefined, postCount: number): void {
+  if (!gameId) return;
+  if (postCount > getThreadSeenCount(gameId)) setThreadSeenCount(gameId, postCount);
+}
+
+/** You posted to the thread: your post is not news to you. */
+function noteOwnThreadPost(gameId: string | undefined): void {
+  if (!gameId) return;
+  setThreadSeenCount(gameId, getThreadSeenCount(gameId) + 1);
+}
+
+export function subscribeThreadSeen(listener: () => void): () => void {
+  seenListeners.add(listener);
+  return () => {
+    seenListeners.delete(listener);
+  };
+}
 const _threadCache = new Map<string, GameThreadState>();
 
 /**
@@ -493,6 +545,7 @@ export async function publishShareMessage(options: {
           };
       if (gameContext?.gameId) {
         saveGameThreadCache(gameContext.gameId, updatedThread);
+        noteOwnThreadPost(gameContext.gameId);
       }
     }
 
@@ -529,6 +582,7 @@ export async function publishShareMessage(options: {
         postCount: 1,
         relayHint: Array.from(confirmedRelays)[0]?.url,
       });
+      noteOwnThreadPost(gameContext.gameId);
     }
 
     return {
@@ -566,6 +620,7 @@ export async function publishShareMessage(options: {
         postCount: (existing?.postCount || 0) + 1,
         relayHint: target.relayHint || Array.from(confirmedRelays)[0]?.url,
       });
+      noteOwnThreadPost(gameContext.gameId);
     }
 
     return {
@@ -748,6 +803,7 @@ export async function publishThreadReply(options: {
       postCount: (cached?.postCount || 0) + 1,
       relayHint: cached?.relayHint || (isRelayHint(relays[0]) ? relays[0] : undefined),
     });
+    noteOwnThreadPost(gameId);
   }
 
   return { eventId: event.id, relays };
