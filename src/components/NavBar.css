@@ -128,56 +128,6 @@
     color: #68d391;
 }
 
-.wallet-menu-balances {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 6px 10px 8px;
-    border-top: 1px solid rgba(255, 255, 255, 0.06);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-    font-size: 12px;
-}
-
-.wallet-menu-balance-row {
-    display: flex;
-    justify-content: space-between;
-    color: #cfcfcf;
-    font-weight: 500;
-}
-
-.wallet-menu-balance-row.usdb {
-    color: #68d391;
-}
-
-.wallet-menu {
-    position: absolute;
-    right: 0;
-    top: calc(100% + 10px);
-    min-width: 190px;
-    background: #1a1a1a;
-    border: none;
-    border-radius: 10px;
-    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4);
-    padding: 6px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    z-index: 950;
-}
-
-.wallet-menu-header {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 10px 6px;
-    color: #cfcfcf;
-    font-size: 12px;
-}
-
-.wallet-menu-title {
-    font-weight: 600;
-}
-
 .menu-item.icon-row {
     display: flex;
     align-items: center;

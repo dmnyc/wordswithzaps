@@ -720,6 +720,9 @@ export async function listBitcoinConnectTransactions(options: {
       amountSats: t.amount || 0,
       feesSats: typeof t.fees_paid === "number" ? t.fees_paid : undefined,
       description: t.description,
+      invoice: t.invoice || undefined,
+      paymentHash: t.payment_hash || undefined,
+      preimage: t.preimage || undefined,
       timestamp,
       status,
     };

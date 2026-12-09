@@ -2,7 +2,9 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useWallet } from "../hooks/useWallet";
 import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
 import UserAvatar from "./UserAvatar";
+import ProfileOverlay from "./ProfileOverlay";
 import { WalletKind, type Transaction } from "../types/wallet";
+import type { NostrProfile } from "../types/nostr";
 import {
   backupSparkToNostr,
   listSparkBackups,
@@ -34,15 +36,45 @@ import {
 } from "../wallet/spark";
 import { loadMnemonic } from "../wallet/spark/storage";
 import { getTransactionHistory } from "../wallet/walletManager";
+import {
+  enrichTransactionsWithZapReceipts,
+  formatWalletCounterparty,
+  sanitizeDescription,
+} from "../wallet/zapHistory";
+import {
+  getActiveWalletIdentity,
+  getStoredWalletIdentity,
+} from "../wallet/walletIdentity";
 import { getCurrentUser } from "../nostr/client";
-import { fetchProfile, updateProfileLightningAddress } from "../nostr/profiles";
+import {
+  fetchProfile,
+  getCachedProfile,
+  updateProfileLightningAddress,
+} from "../nostr/profiles";
+import {
+  getBalanceHidden,
+  setBalanceHidden,
+  subscribeAppSettings,
+} from "../settings/appSettings";
 import {
   SparkLogo,
   NwcLogo,
   BitcoinConnectLogo,
 } from "./icons/WalletIcons";
 import { QRCodeSVG } from "qrcode.react";
-import { TbRefresh } from "react-icons/tb";
+import {
+  TbArrowDownLeft,
+  TbArrowLeft,
+  TbArrowUpRight,
+  TbCheck,
+  TbCopy,
+  TbEye,
+  TbEyeOff,
+  TbRefresh,
+  TbSettings,
+  TbShieldCheck,
+  TbX,
+} from "react-icons/tb";
 import {
   sendPayment,
   createInvoice,
@@ -61,13 +93,14 @@ interface WalletSettingsProps {
 
 type ViewState =
   | "main"
+  | "settings"
+  | "receive"
+  | "send"
   | "spark-options"
   | "spark-restore-phrase"
   | "nwc-options"
   | "backup"
-  | "transactions"
-  | "lightning-address"
-  | "funds";
+  | "lightning-address";
 
 interface WalletOptionCardProps {
   icon: React.ReactNode;
@@ -464,6 +497,10 @@ function FundsView({
   };
 
   const handleSubBack = () => {
+    if (initialSubView !== "main") {
+      onBack();
+      return;
+    }
     setSubView("main");
     setError(null);
     setInvoice(null);
@@ -861,6 +898,18 @@ function FundsView({
                   Scan QR code or copy invoice to receive {invoiceLabel}
                 </p>
               </div>
+              <button
+                type="button"
+                className="wallet-btn secondary"
+                style={{ width: "100%", marginTop: "12px" }}
+                onClick={() => {
+                  setInvoice(null);
+                  setInvoiceLabel("");
+                  setError(null);
+                }}
+              >
+                Create Another Invoice
+              </button>
             </>
           )}
         </>
@@ -994,6 +1043,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
     importSparkWallet,
     reconnectSparkWallet,
     hasSparkWallet,
+    sparkLightningAddress,
     setStableBalance,
     connectNwcWallet,
     reconnectNwcWallet,
@@ -1059,11 +1109,21 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   // Transaction history state
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loadingTransactions, setLoadingTransactions] = useState(false);
+  const [enrichingZaps, setEnrichingZaps] = useState(false);
   const [hasMoreTransactions, setHasMoreTransactions] = useState(false);
   const [expandedTxId, setExpandedTxId] = useState<string | null>(null);
-  const [zapProfiles, setZapProfiles] = useState<
-    Map<string, { name?: string; picture?: string }>
-  >(new Map());
+  const [zapProfiles, setZapProfiles] = useState<Map<string, NostrProfile>>(
+    new Map(),
+  );
+  const [profileFor, setProfileFor] = useState<string | null>(null);
+  const [hideBalance, setHideBalance] = useState(getBalanceHidden);
+  const [isHistoryScrolled, setIsHistoryScrolled] = useState(false);
+  const [backupCalloutDismissed, setBackupCalloutDismissed] = useState(false);
+  const [refreshingWallet, setRefreshingWallet] = useState(false);
+  const loadingTxRef = useRef(false);
+  const enrichmentGenRef = useRef(0);
+  const inFlightProfilesRef = useRef<Set<string>>(new Set());
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
   // People you have played, for the "From an opponent" zap label.
   const opponents = useMemo(
     () => opponentsOf(getCurrentUser()?.pubkey),
@@ -1071,6 +1131,12 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
     [transactions],
   );
   const TRANSACTIONS_PER_PAGE = 30;
+
+  useEffect(() => {
+    return subscribeAppSettings(() => {
+      setHideBalance(getBalanceHidden());
+    });
+  }, []);
 
   // Wallet removal confirmation state
   const [walletToRemove, setWalletToRemove] = useState<{
@@ -1091,9 +1157,11 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   const [showNwcUri, setShowNwcUri] = useState(false);
   const [viewNwcUri, setViewNwcUri] = useState<string | null>(null);
   const [nwcUriCopied, setNwcUriCopied] = useState(false);
-  // Lightning address state
+  const [headerAddressCopied, setHeaderAddressCopied] = useState(false);
+  const headerCopyTimerRef = useRef<number | null>(null);
+  // Lightning address state (stays synced with reactive Spark SDK state)
   const [sparkLnAddress, setSparkLnAddress] = useState<string | null>(
-    getSparkLightningAddress,
+    () => sparkLightningAddress ?? getSparkLightningAddress(),
   );
   const [sparkLnAddressLoading, setSparkLnAddressLoading] = useState(false);
   const [profileLnAddress, setProfileLnAddress] = useState<string | null>(null);
@@ -1105,10 +1173,58 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   const [lnAddressToDelete, setLnAddressToDelete] = useState(false);
   const balanceKnown = state.balance !== undefined && state.balance !== null;
 
-  // Load transactions when entering transactions view
+  useEffect(() => {
+    setSparkLnAddress(sparkLightningAddress);
+  }, [sparkLightningAddress]);
+
+  useEffect(() => {
+    return () => {
+      if (headerCopyTimerRef.current !== null) {
+        window.clearTimeout(headerCopyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCopyHeaderAddress = useCallback(
+    async (address: string) => {
+      try {
+        await navigator.clipboard.writeText(address);
+        setHeaderAddressCopied(true);
+        if (headerCopyTimerRef.current !== null) {
+          window.clearTimeout(headerCopyTimerRef.current);
+        }
+        headerCopyTimerRef.current = window.setTimeout(() => {
+          setHeaderAddressCopied(false);
+          headerCopyTimerRef.current = null;
+        }, 1800);
+        onToast?.("Lightning address copied", "success");
+      } catch {
+        onToast?.("Failed to copy address", "error");
+      }
+    },
+    [onToast],
+  );
+
+  const isBCActive = !activeWallet && bitcoinConnectConnected;
+  const isNwcActive = activeWallet?.kind === WalletKind.NWC;
+  const isSparkActive = activeWallet?.kind === WalletKind.SPARK;
+  const hasConnectedWallet = Boolean(activeWallet || bitcoinConnectConnected);
+  const canShowHistory =
+    isSparkActive ||
+    (isNwcActive && nwcCapabilities.history) ||
+    (isBCActive && bitcoinConnectCapabilities.history);
+  const canReceive =
+    isSparkActive ||
+    (isNwcActive && nwcCapabilities.receive) ||
+    (isBCActive && bitcoinConnectCapabilities.receive);
+  const canSend =
+    isSparkActive || (isNwcActive && nwcCapabilities.pay) || isBCActive;
+
+  // Load transactions (and progressively enrich with Nostr kind 9735 zap receipts)
   const loadTransactions = useCallback(
-    async (reset = false) => {
-      if (loadingTransactions) return;
+    async (reset = false, forceRefreshReceipts = false) => {
+      if (loadingTxRef.current) return;
+      loadingTxRef.current = true;
       setLoadingTransactions(true);
       try {
         const offset = reset ? 0 : transactions.length;
@@ -1119,50 +1235,114 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
         if (reset) {
           setTransactions(result.transactions);
         } else {
-          setTransactions((prev) => [...prev, ...result.transactions]);
+          setTransactions((prev) => {
+            const seen = new Set(prev.map((t) => t.id));
+            const added = result.transactions.filter((t) => !seen.has(t.id));
+            return [...prev, ...added];
+          });
         }
         setHasMoreTransactions(result.hasMore);
+
+        // Enrich with kind 9735 zap receipts from relays in the background so
+        // history renders immediately and pfps/handles/messages fill in live.
+        const myPubkey = getCurrentUser()?.pubkey;
+        if (myPubkey && result.transactions.length > 0) {
+          const gen = ++enrichmentGenRef.current;
+          setEnrichingZaps(true);
+          enrichTransactionsWithZapReceipts(myPubkey, result.transactions, {
+            forceRefresh: forceRefreshReceipts,
+          })
+            .then((enriched) => {
+              if (gen !== enrichmentGenRef.current) return;
+              const byId = new Map(enriched.map((t) => [t.id, t]));
+              setTransactions((prev) =>
+                prev.map((tx) => {
+                  const next = byId.get(tx.id);
+                  if (!next) return tx;
+                  return {
+                    ...tx,
+                    zapPubkey: tx.zapPubkey || next.zapPubkey,
+                    zapComment: tx.zapComment || next.zapComment,
+                    zapGameId: tx.zapGameId || next.zapGameId,
+                  };
+                }),
+              );
+            })
+            .catch(() => {})
+            .finally(() => {
+              if (gen === enrichmentGenRef.current) {
+                setEnrichingZaps(false);
+              }
+            });
+        }
       } catch (e) {
         console.error("Failed to load transactions:", e);
       } finally {
+        loadingTxRef.current = false;
         setLoadingTransactions(false);
       }
     },
-    [loadingTransactions, transactions.length],
+    [transactions.length],
   );
 
+  // Auto-load history whenever the wallet home view is active with a connected wallet
+  const activeWalletKey = activeWallet?.id || (bitcoinConnectConnected ? "bc" : "");
   useEffect(() => {
-    if (view === "transactions") {
-      loadTransactions(true);
+    setIsHistoryScrolled(false);
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
     }
-  }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (view === "main" && hasConnectedWallet && canShowHistory) {
+      void loadTransactions(true);
+    } else if (!hasConnectedWallet) {
+      setTransactions([]);
+      setHasMoreTransactions(false);
+    }
+  }, [view, activeWalletKey, canShowHistory]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Fetch profiles for zap transactions
+  // Hydrate cached profiles immediately, then fetch missing profiles for zap transactions
   useEffect(() => {
-    const pubkeys = new Set<string>();
+    const missing = new Set<string>();
+    const cachedHits: Array<[string, NostrProfile]> = [];
+
     for (const tx of transactions) {
-      if (tx.zapPubkey && !zapProfiles.has(tx.zapPubkey)) {
-        pubkeys.add(tx.zapPubkey);
+      const pk = tx.zapPubkey;
+      if (!pk || zapProfiles.has(pk)) continue;
+      const cached = getCachedProfile(pk);
+      if (cached) {
+        cachedHits.push([pk, cached]);
+      } else if (!inFlightProfilesRef.current.has(pk)) {
+        missing.add(pk);
       }
     }
-    if (pubkeys.size === 0) return;
+
+    if (cachedHits.length > 0) {
+      setZapProfiles((prev) => {
+        const next = new Map(prev);
+        for (const [pk, profile] of cachedHits) next.set(pk, profile);
+        return next;
+      });
+    }
+
+    if (missing.size === 0) return;
 
     let canceled = false;
-    for (const pubkey of pubkeys) {
+    for (const pubkey of missing) {
+      inFlightProfilesRef.current.add(pubkey);
       fetchProfile(pubkey)
         .then((profile) => {
-          if (canceled) return;
+          if (canceled || !profile) return;
           setZapProfiles((prev) => {
             const next = new Map(prev);
-            next.set(pubkey, {
-              name: profile?.displayName || profile?.name || undefined,
-              picture: profile?.picture || undefined,
-            });
+            next.set(pubkey, profile);
             return next;
           });
         })
         .catch(() => {
-          // Ignore — we'll just show the fallback arrow icon
+          // Ignore — fallback short npub + default avatar will render
+        })
+        .finally(() => {
+          inFlightProfilesRef.current.delete(pubkey);
         });
     }
     return () => {
@@ -1241,14 +1421,21 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
     }
   }, [view, hasNwcWallet, activeWallet?.kind]);
 
-  // Load lightning addresses when entering lightning-address or funds view
+  // Load lightning addresses when needed (main/settings for status dot, receive, lightning-address)
   useEffect(() => {
-    if (view === "lightning-address" || view === "funds") {
+    if (
+      view === "lightning-address" ||
+      view === "receive" ||
+      view === "settings" ||
+      view === "main"
+    ) {
       // Get Spark lightning address - first check cached, then refresh from SDK
       const cachedSparkAddr = getSparkLightningAddress();
-      setSparkLnAddress(cachedSparkAddr);
+      if (cachedSparkAddr) {
+        setSparkLnAddress(cachedSparkAddr);
+      }
 
-      if (hasSparkWallet) {
+      if (hasSparkWallet || isSparkActive) {
         // If no cached address, show loading while we fetch from SDK
         if (!cachedSparkAddr && view === "lightning-address") {
           setSparkLnAddressLoading(true);
@@ -1283,7 +1470,39 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
         setLnAddressToDelete(false);
       }
     }
-  }, [view, hasSparkWallet]);
+  }, [view, hasSparkWallet, isSparkActive]);
+
+  // Back navigation destination for sub-views
+  const handleBack = useCallback(() => {
+    setError(null);
+    setBackupStatus(null);
+    if (view === "spark-restore-phrase") {
+      setView("spark-options");
+    } else if (
+      view === "lightning-address" ||
+      (view === "backup" && hasConnectedWallet)
+    ) {
+      setView("settings");
+    } else {
+      setView("main");
+    }
+  }, [view, hasConnectedWallet]);
+
+  // Escape closes profile overlay first, then backs out of sub-views or closes modal
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (document.querySelector("[data-wwz-overlay]")) return;
+      if (walletToRemove || backupToDelete) return;
+      if (view === "main") {
+        onClose();
+      } else {
+        handleBack();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [view, walletToRemove, backupToDelete, onClose, handleBack]);
 
   // Debounced username availability check
   useEffect(() => {
@@ -1529,10 +1748,29 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
 
       setWalletToRemove(null);
       setClearFromBrowser(true);
+      setView("main");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to remove wallet");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleRefreshAll = async () => {
+    if (refreshingWallet) return;
+    setRefreshingWallet(true);
+    try {
+      const [balance] = await Promise.all([
+        refreshBalance(true),
+        canShowHistory ? loadTransactions(true, true) : Promise.resolve(),
+      ]);
+      if (balance !== null) {
+        onToast?.("Wallet synced", "success");
+      } else {
+        onToast?.("Balance sync failed", "error");
+      }
+    } finally {
+      setRefreshingWallet(false);
     }
   };
 
@@ -1652,9 +1890,12 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
 
   // Get the active wallet's lightning address
   const getActiveWalletLightningAddress = (): string | null => {
+    if (isBCActive) return bitcoinConnectLightningAddress;
     if (!activeWallet) return null;
     if (activeWallet.kind === WalletKind.SPARK) return sparkLnAddress;
-    if (activeWallet.kind === WalletKind.NWC) return nwcLightningAddress;
+    if (activeWallet.kind === WalletKind.NWC) {
+      return nwcLightningAddress || activeWallet.data?.lud16 || null;
+    }
     return null;
   };
 
@@ -1719,26 +1960,708 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
     );
   }
 
-  return (
-    <div className="wallet-settings-overlay t-overlay-in">
-      <div className="wallet-settings-modal t-overlay-panel-in">
-        <button
-          className="wallet-settings-close"
-          onClick={() => {
-            if (view === "main") {
-              onClose();
-            } else {
-              setView("main");
-              setError(null);
-              setBackupStatus(null);
-              setTransactions([]);
-            }
-          }}
-        >
-          &times;
-        </button>
+  const showPinnedBalanceFrame =
+    hasConnectedWallet &&
+    (view === "main" ||
+      view === "receive" ||
+      view === "send" ||
+      view === "settings" ||
+      view === "lightning-address" ||
+      view === "backup");
+  const isSettingsGroup =
+    view === "settings" || view === "lightning-address" || view === "backup";
+  const settingsNeedsAttention =
+    isSparkActive && (!sparkLnAddress || !backupConfirmed);
+  const activeIdentity = getActiveWalletIdentity(activeWallet, {
+    isBitcoinConnect: isBCActive,
+    sparkLightningAddress: sparkLnAddress,
+    nwcLightningAddress,
+    bitcoinConnectLightningAddress,
+  });
+  const subviewBackLabel =
+    view === "lightning-address" || (view === "backup" && hasConnectedWallet)
+      ? "Settings"
+      : "Activity";
 
-        {view === "main" && (
+  return (
+    <div
+      className="wallet-settings-overlay t-overlay-in"
+      onClick={(e) => {
+        if (
+          e.target === e.currentTarget &&
+          !document.querySelector("[data-wwz-overlay]")
+        ) {
+          onClose();
+        }
+      }}
+    >
+      <div
+        className={`wallet-settings-modal t-overlay-panel-in${showPinnedBalanceFrame ? " wallet-home-modal" : ""}`}
+      >
+        {/* Top bar when disconnected */}
+        {!showPinnedBalanceFrame && (
+          <div className="wallet-subview-header">
+            {view !== "main" ? (
+              <button
+                type="button"
+                className="wallet-back-btn"
+                onClick={handleBack}
+              >
+                <TbArrowLeft />
+                <span>Back</span>
+              </button>
+            ) : (
+              <span />
+            )}
+            <button
+              type="button"
+              className="wallet-icon-btn"
+              onClick={onClose}
+              aria-label="Close wallet"
+              title="Close"
+            >
+              <TbX />
+            </button>
+          </div>
+        )}
+
+        {/* Consolidated pinned balance frame: prominent top-left balance + full-width wallet identity bar */}
+        {showPinnedBalanceFrame && (
+          <div
+            className={`wallet-balance-frame${view === "main" && isHistoryScrolled ? " compact" : ""}`}
+          >
+            <div className="wallet-frame-top">
+              <div className="wallet-hero-balance">
+                {hideBalance ? (
+                  <div className="wallet-hero-primary">
+                    <span className="wallet-hero-amount masked">
+                      &bull;&bull;&bull;&bull;
+                    </span>
+                    <span className="wallet-hero-unit">
+                      {isSparkActive && state.stableBalanceActive
+                        ? "USDB"
+                        : "sats"}
+                    </span>
+                  </div>
+                ) : isSparkActive && state.stableBalanceActive ? (
+                  <div className="wallet-hero-primary">
+                    <span className="wallet-hero-amount usdb">
+                      ${state.usdbBalanceFormatted ?? "0.00"}
+                    </span>
+                    <span className="wallet-hero-unit usdb">USDB</span>
+                    <span className="usdb-auto-badge">Auto</span>
+                  </div>
+                ) : (
+                  <div className="wallet-hero-primary">
+                    <img
+                      src="/assets/bolt-yellow.svg"
+                      alt=""
+                      className="wallet-hero-bolt"
+                    />
+                    <span className="wallet-hero-amount">
+                      {balanceKnown
+                        ? (state.balance ?? 0).toLocaleString()
+                        : "..."}
+                    </span>
+                    <span className="wallet-hero-unit">sats</span>
+                  </div>
+                )}
+
+                {!hideBalance &&
+                  isSparkActive &&
+                  state.stableBalanceActive &&
+                  balanceKnown &&
+                  (state.balance ?? 0) > 0 && (
+                    <span className="wallet-hero-secondary">
+                      <img
+                        src="/assets/bolt-yellow.svg"
+                        alt=""
+                        className="wallet-hero-sub-bolt"
+                      />
+                      <span>{(state.balance ?? 0).toLocaleString()} sats</span>
+                    </span>
+                  )}
+
+                {!hideBalance &&
+                  isSparkActive &&
+                  !state.stableBalanceActive &&
+                  hasPositiveRawAmount(state.usdbBalanceRaw) && (
+                    <span className="wallet-hero-secondary usdb">
+                      <span>${state.usdbBalanceFormatted ?? "0.00"} USDB</span>
+                    </span>
+                  )}
+              </div>
+
+              <div className="wallet-frame-actions">
+                <button
+                  type="button"
+                  className="wallet-icon-btn"
+                  onClick={() => setBalanceHidden(!hideBalance)}
+                  aria-label={hideBalance ? "Show balance" : "Hide balance"}
+                  title={hideBalance ? "Show balance" : "Hide balance"}
+                >
+                  {hideBalance ? <TbEyeOff /> : <TbEye />}
+                </button>
+                <button
+                  type="button"
+                  className={`wallet-icon-btn${refreshingWallet || loadingTransactions ? " is-spinning" : ""}`}
+                  onClick={handleRefreshAll}
+                  disabled={refreshingWallet}
+                  aria-label="Refresh balance and activity"
+                  title="Refresh balance and activity"
+                >
+                  <TbRefresh />
+                </button>
+                <button
+                  type="button"
+                  className={`wallet-icon-btn${isSettingsGroup ? " active" : ""}${settingsNeedsAttention ? " has-attention" : ""}`}
+                  onClick={() => {
+                    setError(null);
+                    setBackupStatus(null);
+                    setView(isSettingsGroup ? "main" : "settings");
+                  }}
+                  aria-label={
+                    isSettingsGroup ? "Back to Activity" : "Wallet settings"
+                  }
+                  title={
+                    isSettingsGroup ? "Back to Activity" : "Wallet settings"
+                  }
+                >
+                  <TbSettings />
+                </button>
+                <button
+                  type="button"
+                  className="wallet-icon-btn"
+                  onClick={onClose}
+                  aria-label="Close wallet"
+                  title="Close"
+                >
+                  <TbX />
+                </button>
+              </div>
+            </div>
+
+            <div className="wallet-provider-bar">
+              <button
+                type="button"
+                className={`wallet-provider-chip${isSettingsGroup ? " active" : ""}`}
+                onClick={() => {
+                  setError(null);
+                  setBackupStatus(null);
+                  setView(isSettingsGroup ? "main" : "settings");
+                }}
+                title={`${activeIdentity.fullLabel} — ${isSettingsGroup ? "Back to Activity" : "Wallet settings"}`}
+              >
+                <span
+                  className={`wallet-provider-icon ${
+                    isBCActive
+                      ? "bitcoin-connect"
+                      : isNwcActive
+                        ? "nwc"
+                        : "spark"
+                  }`}
+                >
+                  {isBCActive ? (
+                    <BitcoinConnectLogo />
+                  ) : isNwcActive ? (
+                    <NwcLogo />
+                  ) : (
+                    <SparkLogo />
+                  )}
+                </span>
+                <span className="wallet-provider-type">
+                  {activeIdentity.chipPrimary}
+                </span>
+                {activeIdentity.chipDetail && (
+                  <>
+                    <span className="wallet-provider-sep" aria-hidden="true">
+                      &middot;
+                    </span>
+                    <span className="wallet-provider-detail">
+                      {activeIdentity.chipDetail}
+                    </span>
+                  </>
+                )}
+              </button>
+
+              {activeIdentity.lightningAddress && (
+                <button
+                  type="button"
+                  className={`wallet-address-copy-btn${headerAddressCopied ? " copied" : ""}`}
+                  onClick={() =>
+                    void handleCopyHeaderAddress(
+                      activeIdentity.lightningAddress!,
+                    )
+                  }
+                  title={`Copy ${activeIdentity.lightningAddress}`}
+                  aria-label={`Copy lightning address ${activeIdentity.lightningAddress}`}
+                >
+                  <span className="wallet-address-text">
+                    {activeIdentity.lightningAddress}
+                  </span>
+                  <span className="wallet-address-copy-icon" aria-hidden="true">
+                    {headerAddressCopied ? <TbCheck /> : <TbCopy />}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {(canReceive || canSend) &&
+              (view === "main" || view === "receive" || view === "send") && (
+                <div className="wallet-quick-actions">
+                  {canReceive && (
+                    <button
+                      type="button"
+                      className={`wallet-quick-btn receive${view === "receive" ? " active" : ""}`}
+                      onClick={() => {
+                        setError(null);
+                        setBackupStatus(null);
+                        setView(view === "receive" ? "main" : "receive");
+                      }}
+                    >
+                      <TbArrowDownLeft className="wallet-quick-icon" />
+                      <span>Receive</span>
+                    </button>
+                  )}
+                  {canSend && (
+                    <button
+                      type="button"
+                      className={`wallet-quick-btn send${view === "send" ? " active" : ""}`}
+                      onClick={() => {
+                        setError(null);
+                        setBackupStatus(null);
+                        setView(view === "send" ? "main" : "send");
+                      }}
+                    >
+                      <TbArrowUpRight className="wallet-quick-icon" />
+                      <span>Send</span>
+                    </button>
+                  )}
+                </div>
+              )}
+          </div>
+        )}
+
+        <div
+          ref={scrollContainerRef}
+          className={
+            showPinnedBalanceFrame ? "wallet-scroll" : "wallet-disconnected-body"
+          }
+          onScroll={
+            showPinnedBalanceFrame
+              ? (e) => setIsHistoryScrolled(e.currentTarget.scrollTop > 20)
+              : undefined
+          }
+        >
+          {showPinnedBalanceFrame && view !== "main" && (
+            <div className="wallet-inline-nav">
+              <button
+                type="button"
+                className="wallet-inline-back"
+                onClick={handleBack}
+              >
+                <TbArrowLeft />
+                <span>{subviewBackLabel}</span>
+              </button>
+            </div>
+          )}
+
+          {/* Connected Wallet Home: Activity */}
+          {view === "main" && hasConnectedWallet && (
+            <>
+              {error && <div className="wallet-error">{error}</div>}
+              {backupStatus && (
+                <div className="wallet-success">{backupStatus}</div>
+              )}
+
+              {isSparkActive && !backupConfirmed && !backupCalloutDismissed && (
+                <div className="wallet-backup-callout">
+                  <div className="wallet-backup-callout-icon">
+                    <TbShieldCheck />
+                  </div>
+                  <div className="wallet-backup-callout-text">
+                    <span className="wallet-backup-callout-title">
+                      Back up your wallet
+                    </span>
+                    <span className="wallet-backup-callout-sub">
+                      Save your recovery phrase or back up to Nostr
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="wallet-btn-small primary"
+                    onClick={() => setView("backup")}
+                  >
+                    Back up
+                  </button>
+                  <button
+                    type="button"
+                    className="wallet-callout-dismiss"
+                    onClick={() => setBackupCalloutDismissed(true)}
+                    aria-label="Dismiss backup reminder"
+                    title="Dismiss"
+                  >
+                    <TbX />
+                  </button>
+                </div>
+              )}
+
+              <div className="wallet-activity-section">
+                <div className="wallet-activity-header">
+                  <h3>Activity</h3>
+                  {enrichingZaps && (
+                    <span className="wallet-activity-syncing">
+                      Syncing zaps&hellip;
+                    </span>
+                  )}
+                </div>
+
+                {!canShowHistory ? (
+                  <p className="wallet-empty">
+                    Transaction history isn&apos;t available for this wallet
+                    connection.
+                  </p>
+                ) : loadingTransactions && transactions.length === 0 ? (
+                  <p className="wallet-empty">
+                    <Shimmer text="Loading activity..." />
+                  </p>
+                ) : transactions.length === 0 ? (
+                  <p className="wallet-empty">No transactions yet</p>
+                ) : (
+                  <div className="transactions-list">
+                    {transactions.map((tx) => {
+                      const zapProfile = tx.zapPubkey
+                        ? zapProfiles.get(tx.zapPubkey)
+                        : undefined;
+                      const counterparty = tx.zapPubkey
+                        ? formatWalletCounterparty(zapProfile, tx.zapPubkey)
+                        : null;
+                      // An auto-converted token leg is a swap inside your own
+                      // wallet (sats to USDB or back), not money in or out.
+                      const isSwap = Boolean(tx.isSwap);
+                      const unit =
+                        tx.asset === "token"
+                          ? tx.tokenTicker || "token"
+                          : "sats";
+                      const swapTitle = isSwap
+                        ? tx.type === "incoming"
+                          ? `Swapped to ${unit}`
+                          : `Swapped from ${unit}`
+                        : undefined;
+                      const tokenTitle =
+                        tx.asset === "token"
+                          ? `${tx.tokenTicker || "Token"} ${tx.type === "incoming" ? "received" : "sent"}`
+                          : undefined;
+                      const rawComment = tx.zapComment?.trim() || "";
+                      const rawDesc = sanitizeDescription(tx.description) || "";
+                      const messageText =
+                        rawComment ||
+                        (rawDesc && rawDesc !== tx.lnAddress ? rawDesc : "");
+                      const zapKind = tx.zapGameId
+                        ? "game"
+                        : tx.zapPubkey && tx.type === "incoming"
+                          ? zapKindOf(
+                              { gameId: tx.zapGameId, pubkey: tx.zapPubkey },
+                              opponents,
+                            )
+                          : "other";
+                      const isExpanded = expandedTxId === tx.id;
+                      const fallbackTitle =
+                        tx.lnAddress ||
+                        swapTitle ||
+                        tokenTitle ||
+                        (tx.type === "incoming" ? "Received" : "Sent");
+
+                      return (
+                        <div
+                          key={tx.id}
+                          className={`transaction-item${isExpanded ? " expanded" : ""}`}
+                          onClick={() =>
+                            setExpandedTxId(isExpanded ? null : tx.id)
+                          }
+                        >
+                          <div className="transaction-row-main">
+                            <div className="transaction-icon">
+                              {tx.zapPubkey ? (
+                                <button
+                                  type="button"
+                                  className="tx-avatar-btn"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setProfileFor(tx.zapPubkey!);
+                                  }}
+                                  title={`View ${counterparty?.primary || "profile"}`}
+                                  aria-label={`View ${counterparty?.primary || "profile"}`}
+                                >
+                                  <UserAvatar
+                                    src={zapProfile?.picture}
+                                    alt={counterparty?.primary || ""}
+                                    className="tx-avatar"
+                                  />
+                                  <span
+                                    className={`tx-dir-badge ${tx.type === "incoming" ? "in" : "out"}`}
+                                    aria-hidden="true"
+                                  >
+                                    {tx.type === "incoming" ? (
+                                      <TbArrowDownLeft />
+                                    ) : (
+                                      <TbArrowUpRight />
+                                    )}
+                                  </span>
+                                </button>
+                              ) : isSwap ? (
+                                <span className="tx-swap" aria-label="Swap">
+                                  ⇄
+                                </span>
+                              ) : tx.type === "incoming" ? (
+                                <span
+                                  className="tx-incoming"
+                                  aria-label="Received"
+                                >
+                                  <TbArrowDownLeft />
+                                </span>
+                              ) : (
+                                <span
+                                  className="tx-outgoing"
+                                  aria-label="Sent"
+                                >
+                                  <TbArrowUpRight />
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="transaction-info">
+                              <div className="transaction-header-line">
+                                {tx.zapPubkey && counterparty ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="transaction-name-btn"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setProfileFor(tx.zapPubkey!);
+                                      }}
+                                    >
+                                      {counterparty.primary}
+                                    </button>
+                                    {counterparty.handle && (
+                                      <span
+                                        className="transaction-handle"
+                                        title={counterparty.handle}
+                                      >
+                                        {counterparty.handle}
+                                      </span>
+                                    )}
+                                  </>
+                                ) : (
+                                  <span className="transaction-title">
+                                    {fallbackTitle}
+                                  </span>
+                                )}
+                              </div>
+
+                              {messageText ? (
+                                <span
+                                  className={`transaction-zap-message${rawComment ? " is-zap-comment" : ""}${isExpanded ? " is-expanded" : ""}`}
+                                >
+                                  {messageText}
+                                </span>
+                              ) : tx.zapPubkey ? (
+                                <span className="transaction-zap-fallback">
+                                  {tx.type === "incoming"
+                                    ? "Zapped you"
+                                    : "You zapped"}
+                                </span>
+                              ) : null}
+
+                              <span className="transaction-date">
+                                <span>{formatTxTime(tx.timestamp)}</span>
+                                <ZapKindBadge kind={zapKind} />
+                                {tx.conversionNote && (
+                                  <span
+                                    className={`transaction-conversion-badge${isSwap ? " swap" : ""}`}
+                                  >
+                                    {tx.conversionNote}
+                                  </span>
+                                )}
+                              </span>
+                            </div>
+
+                            <div className="transaction-amount">
+                              <span
+                                className={
+                                  isSwap
+                                    ? "amount-swap"
+                                    : tx.type === "incoming"
+                                      ? "amount-incoming"
+                                      : "amount-outgoing"
+                                }
+                              >
+                                {hideBalance
+                                  ? "•••"
+                                  : `${isSwap ? "" : tx.type === "incoming" ? "+" : "-"}${
+                                      tx.asset === "token" &&
+                                      tx.tokenAmountFormatted
+                                        ? formatTokenTx(tx)
+                                        : `${tx.amountSats.toLocaleString()} sats`
+                                    }`}
+                              </span>
+                              {!hideBalance &&
+                                tx.asset === "token" &&
+                                tx.tokenAmountFormatted && (
+                                  <span
+                                    className="transaction-unit"
+                                    title={`${tx.tokenAmountFormatted} ${tx.tokenTicker || ""}`.trim()}
+                                  >
+                                    {tx.tokenTicker || "Token"}
+                                  </span>
+                                )}
+                              {!hideBalance &&
+                                tx.feesSats !== undefined &&
+                                tx.feesSats > 0 && (
+                                  <span className="transaction-fee">
+                                    Fee: {tx.feesSats} sats
+                                  </span>
+                                )}
+                            </div>
+                          </div>
+
+                          {isExpanded && (
+                            <div className="transaction-details">
+                              {messageText && (
+                                <div className="transaction-detail-block">
+                                  <span className="transaction-message-label">
+                                    {rawComment ? "Zap Message" : "Note"}
+                                  </span>
+                                  <span className="transaction-message-text">
+                                    {messageText}
+                                  </span>
+                                </div>
+                              )}
+                              <div className="transaction-detail-meta">
+                                <span>
+                                  {new Date(
+                                    tx.timestamp * 1000,
+                                  ).toLocaleString()}
+                                </span>
+                                {tx.lnAddress && <span>{tx.lnAddress}</span>}
+                                {!hideBalance &&
+                                  tx.feesSats !== undefined &&
+                                  tx.feesSats > 0 && (
+                                    <span>Fee: {tx.feesSats} sats</span>
+                                  )}
+                              </div>
+                              {tx.zapPubkey && (
+                                <div className="transaction-detail-actions">
+                                  <button
+                                    type="button"
+                                    className="wallet-btn-small"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setProfileFor(tx.zapPubkey!);
+                                    }}
+                                  >
+                                    View Profile
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                    {hasMoreTransactions && (
+                      <button
+                        type="button"
+                        className="wallet-btn secondary load-more-btn"
+                        onClick={() => loadTransactions(false)}
+                        disabled={loadingTransactions}
+                      >
+                        {loadingTransactions ? "Loading..." : "Load More"}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+
+        {/* Disconnected Home: Connect a Wallet */}
+        {view === "main" && !hasConnectedWallet && (
+          <>
+            <h2>Connect a Wallet</h2>
+
+            {error && <div className="wallet-error">{error}</div>}
+            {backupStatus && (
+              <div className="wallet-success">{backupStatus}</div>
+            )}
+
+            <div className="wallet-section">
+              <div className="wallet-options">
+                <WalletOptionCard
+                  icon={<SparkLogo />}
+                  iconClass="spark"
+                  title={
+                    hasSparkWallet
+                      ? "Reconnect Non-Custodial Wallet"
+                      : "Non-Custodial Wallet"
+                  }
+                  subtitle={
+                    hasSparkWallet
+                      ? "Saved in browser (Spark)"
+                      : "Breez SDK + Spark"
+                  }
+                  badge={hasSparkWallet ? undefined : "Best for new users"}
+                  onClick={
+                    hasSparkWallet
+                      ? handleReconnectSpark
+                      : () => setView("spark-options")
+                  }
+                />
+                <WalletOptionCard
+                  icon={<NwcLogo />}
+                  iconClass="nwc"
+                  title="Nostr Wallet Connect"
+                  subtitle="Paste or restore a saved wallet string"
+                  onClick={() => {
+                    setError(null);
+                    setBackupStatus(null);
+                    setView("nwc-options");
+                  }}
+                />
+                <WalletOptionCard
+                  icon={<BitcoinConnectLogo />}
+                  iconClass="bitcoin-connect"
+                  title="Bitcoin Connect"
+                  subtitle="Link an external wallet"
+                  onClick={connectBitcoinConnect}
+                />
+              </div>
+            </div>
+
+            <div className="wallet-section">
+              <h3>Backup &amp; Restore</h3>
+              <div className="wallet-add-options">
+                <button
+                  type="button"
+                  className="wallet-btn secondary"
+                  onClick={() => setView("backup")}
+                >
+                  Manage Backups
+                </button>
+              </div>
+            </div>
+
+            <p className="wallet-disclaimer">
+              <strong>IMPORTANT:</strong> Words With Zaps never holds user
+              funds. You manage your own wallet and are responsible for securing
+              it properly.
+            </p>
+          </>
+        )}
+
+        {/* Settings sub-view */}
+        {view === "settings" && (
           <>
             <h2>Wallet Settings</h2>
 
@@ -1747,114 +2670,17 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               <div className="wallet-success">{backupStatus}</div>
             )}
 
-            {/* Balance */}
-            {(activeWallet || bitcoinConnectConnected) && (
-              <>
-                <div className="wallet-balance">
-                  <span className="balance-label">Balance</span>
-                  <span className="balance-amount">
-                    <img
-                      src="/assets/bolt-yellow.svg"
-                      alt=""
-                      className="balance-bolt"
-                    />
-                    {balanceKnown
-                      ? (state.balance ?? 0).toLocaleString()
-                      : "..."}
-                  </span>
-                  {activeWallet?.kind === WalletKind.SPARK &&
-                    (state.stableBalanceActive ||
-                      hasPositiveRawAmount(state.usdbBalanceRaw)) && (
-                      <div className="usdb-balance-pill">
-                        <span className="usdb-symbol">$</span>
-                        <span className="usdb-amount">
-                          {state.usdbBalanceFormatted ?? "0.00"}
-                        </span>
-                        <span className="usdb-unit">USDB</span>
-                        {state.stableBalanceActive && (
-                          <span className="usdb-auto-badge">Auto</span>
-                        )}
-                      </div>
-                    )}
-                </div>
-                {/* Action buttons row.
-                    Spark: full Manage Funds + History + Refresh.
-                    NWC / Bitcoin Connect: only show buttons the connected
-                    wallet supports (capabilities feature-detected via
-                    NIP-47 get_info / kind 13194). */}
-                {(() => {
-                  const isBC = !activeWallet && bitcoinConnectConnected;
-                  const isNwc = activeWallet?.kind === WalletKind.NWC;
-                  const isSpark = activeWallet?.kind === WalletKind.SPARK;
-                  const showFunds =
-                    isSpark ||
-                    (isNwc && (nwcCapabilities.receive || nwcCapabilities.pay)) ||
-                    (isBC && bitcoinConnectCapabilities.receive);
-                  const showHistory =
-                    isSpark ||
-                    (isNwc && nwcCapabilities.history) ||
-                    (isBC && bitcoinConnectCapabilities.history);
-                  const showRefresh = isSpark || isNwc || isBC;
-                  if (!showFunds && !showHistory && !showRefresh) return null;
-                  const fundsLabel = isBC
-                    ? "Top Up"
-                    : isNwc
-                      ? nwcCapabilities.pay && nwcCapabilities.receive
-                        ? "Manage Funds"
-                        : nwcCapabilities.receive
-                          ? "Top Up"
-                          : "Send"
-                      : "Manage Funds";
-                  return (
-                    <div className="balance-actions-row">
-                      {showFunds && (
-                        <button
-                          className="balance-action-btn"
-                          onClick={() => setView("funds")}
-                        >
-                          {fundsLabel}
-                        </button>
-                      )}
-                      {showHistory && (
-                        <button
-                          className="balance-action-btn"
-                          onClick={() => setView("transactions")}
-                        >
-                          History
-                        </button>
-                      )}
-                      {showRefresh && (
-                        <button
-                          className={`balance-action-btn icon ${loading ? "is-loading" : ""}`}
-                          onClick={async () => {
-                            const balance = await refreshBalance(true);
-                            if (balance !== null) {
-                              onToast?.("Balance synced", "success");
-                            } else {
-                              onToast?.("Balance sync failed", "error");
-                            }
-                          }}
-                          disabled={loading}
-                          aria-label="Sync balance"
-                          title="Sync balance"
-                        >
-                          <TbRefresh />
-                        </button>
-                      )}
-                    </div>
-                  );
-                })()}
-              </>
-            )}
-
             {/* Connected Wallet */}
             {(wallets.length > 0 || bitcoinConnectConnected) && (
               <div className="wallet-section">
                 <h3>Connected Wallet</h3>
                 <div className="wallet-list">
-                  {/* Embedded / managed wallets (Spark & NWC) */}
                   {wallets.map((wallet) => {
                     const isNwc = wallet.kind === WalletKind.NWC;
+                    const identity = getStoredWalletIdentity(wallet, {
+                      sparkLightningAddress: sparkLnAddress,
+                      nwcLightningAddress,
+                    });
                     return (
                       <div
                         key={wallet.id}
@@ -1866,22 +2692,31 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                           {isNwc ? <NwcLogo /> : <SparkLogo />}
                         </div>
                         <div className="wallet-item-info">
-                          <span className="wallet-item-name">
-                            {wallet.name}
-                          </span>
-                          <span className="wallet-item-type">
-                            {isNwc
-                              ? wallet.data?.lud16 || "NWC"
-                              : "Non-custodial"}
+                          <div className="wallet-item-title-row">
+                            <span className="wallet-item-name">
+                              {identity.title}
+                            </span>
+                            {identity.typeBadge && (
+                              <span className="wallet-type-tag">
+                                {identity.typeBadge}
+                              </span>
+                            )}
+                          </div>
+                          <span
+                            className="wallet-item-type"
+                            title={identity.subtitle}
+                          >
+                            {identity.subtitle}
                           </span>
                         </div>
                         <div className="wallet-item-actions">
                           <button
+                            type="button"
                             className="wallet-btn-small danger"
                             onClick={() =>
                               setWalletToRemove({
                                 id: wallet.id,
-                                name: wallet.name,
+                                name: identity.fullLabel,
                                 kind: wallet.kind,
                               })
                             }
@@ -1894,143 +2729,111 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                       </div>
                     );
                   })}
-                  {/* Bitcoin Connect external wallet */}
-                  {bitcoinConnectConnected && (
-                    <div className="wallet-item active">
-                      <div className="wallet-item-icon bitcoin-connect">
-                        <BitcoinConnectLogo />
-                      </div>
-                      <div className="wallet-item-info">
-                        <span className="wallet-item-name">
-                          Bitcoin Connect
-                        </span>
-                        <span className="wallet-item-type">External</span>
-                      </div>
-                      <div className="wallet-item-actions">
-                        <button
-                          className="wallet-btn-small danger"
-                          onClick={() =>
-                            setWalletToRemove({
-                              id: "bitcoin-connect",
-                              name: "Bitcoin Connect",
-                              kind: WalletKind.SPARK, // placeholder kind for external wallet
-                            })
-                          }
-                          title="Remove wallet"
-                        >
-                          <span className="btn-label">Remove</span>
-                          <span className="btn-icon">&times;</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
+                  {bitcoinConnectConnected &&
+                    (() => {
+                      const bcIdentity = getActiveWalletIdentity(null, {
+                        isBitcoinConnect: true,
+                        bitcoinConnectLightningAddress,
+                      });
+                      return (
+                        <div className="wallet-item active">
+                          <div className="wallet-item-icon bitcoin-connect">
+                            <BitcoinConnectLogo />
+                          </div>
+                          <div className="wallet-item-info">
+                            <div className="wallet-item-title-row">
+                              <span className="wallet-item-name">
+                                {bcIdentity.title}
+                              </span>
+                            </div>
+                            <span
+                              className="wallet-item-type"
+                              title={bcIdentity.subtitle}
+                            >
+                              {bcIdentity.subtitle}
+                            </span>
+                          </div>
+                          <div className="wallet-item-actions">
+                            <button
+                              type="button"
+                              className="wallet-btn-small danger"
+                              onClick={() =>
+                                setWalletToRemove({
+                                  id: "bitcoin-connect",
+                                  name: bcIdentity.fullLabel,
+                                  kind: WalletKind.SPARK,
+                                })
+                              }
+                              title="Remove wallet"
+                            >
+                              <span className="btn-label">Remove</span>
+                              <span className="btn-icon">&times;</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()}
                 </div>
               </div>
             )}
 
-            {/* Stable Balance (USDB) - show when Spark wallet connected */}
-            {activeWallet?.kind === WalletKind.SPARK &&
-              !bitcoinConnectConnected && (
-                <div className="wallet-section">
-                  <h3>Stable Balance (USDB)</h3>
-                  <div className="stable-balance-card">
-                    <div className="stable-balance-info">
-                      <span className="stable-balance-title">
-                        Auto-convert to USDB
-                      </span>
-                      <span className="stable-balance-desc">
-                        Hold incoming payments as USD-pegged USDB on Spark.
-                        Zaps convert back to sats automatically.
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={Boolean(state.stableBalanceActive)}
-                      className={`stable-toggle-switch ${state.stableBalanceActive ? "active" : ""}`}
-                      onClick={handleToggleStableBalance}
-                      disabled={togglingStableBalance || loading}
-                      title={
-                        state.stableBalanceActive
-                          ? "Disable USDB Stable Balance"
-                          : "Enable USDB Stable Balance"
-                      }
-                    >
-                      <span className="stable-toggle-knob" />
-                    </button>
+            {/* Stable Balance (USDB) - Spark only */}
+            {isSparkActive && !bitcoinConnectConnected && (
+              <div className="wallet-section">
+                <h3>Stable Balance (USDB)</h3>
+                <div className="stable-balance-card">
+                  <div className="stable-balance-info">
+                    <span className="stable-balance-title">
+                      Auto-convert to USDB
+                    </span>
+                    <span className="stable-balance-desc">
+                      Hold incoming payments as USD-pegged USDB on Spark. Zaps
+                      convert back to sats automatically.
+                    </span>
                   </div>
-                </div>
-              )}
-
-            {/* Lightning Address - show when Spark wallet connected */}
-            {activeWallet?.kind === WalletKind.SPARK &&
-              !bitcoinConnectConnected && (
-                <div className="wallet-section">
-                  <h3>Lightning Address</h3>
                   <button
-                    className={`wallet-btn secondary${!sparkLnAddress ? " glow-pulse" : ""}`}
-                    onClick={() => setView("lightning-address")}
-                    style={{ width: "100%" }}
+                    type="button"
+                    role="switch"
+                    aria-checked={Boolean(state.stableBalanceActive)}
+                    className={`stable-toggle-switch ${state.stableBalanceActive ? "active" : ""}`}
+                    onClick={handleToggleStableBalance}
+                    disabled={togglingStableBalance || loading}
+                    title={
+                      state.stableBalanceActive
+                        ? "Disable USDB Stable Balance"
+                        : "Enable USDB Stable Balance"
+                    }
                   >
-                    Manage Lightning Address
+                    <span className="stable-toggle-knob" />
                   </button>
                 </div>
-              )}
-
-            {/* Add Wallet */}
-            {!bitcoinConnectConnected && wallets.length === 0 && (
-              <div className="wallet-section">
-                <h3>Add Wallet</h3>
-                <div className="wallet-options">
-                  <WalletOptionCard
-                    icon={<SparkLogo />}
-                    iconClass="spark"
-                    title={
-                      hasSparkWallet
-                        ? "Reconnect Non-Custodial Wallet"
-                        : "Non-Custodial Wallet"
-                    }
-                    subtitle={
-                      hasSparkWallet
-                        ? "Saved in browser (Spark)"
-                        : "Breez SDK + Spark"
-                    }
-                    badge={hasSparkWallet ? undefined : "Best for new users"}
-                    onClick={
-                      hasSparkWallet
-                        ? handleReconnectSpark
-                        : () => setView("spark-options")
-                    }
-                  />
-                  <WalletOptionCard
-                    icon={<NwcLogo />}
-                    iconClass="nwc"
-                    title="Nostr Wallet Connect"
-                    subtitle="Paste or restore a saved wallet string"
-                    onClick={() => {
-                      setError(null);
-                      setBackupStatus(null);
-                      setView("nwc-options");
-                    }}
-                  />
-                  {/* External wallet option - only show if no embedded wallet */}
-                  <WalletOptionCard
-                    icon={<BitcoinConnectLogo />}
-                    iconClass="bitcoin-connect"
-                    title="Bitcoin Connect"
-                    subtitle="Link an external wallet"
-                    onClick={connectBitcoinConnect}
-                  />
-                </div>
               </div>
             )}
 
-            {/* Backup - hide when external Bitcoin Connect wallet is connected */}
+            {/* Lightning Address - Spark only */}
+            {isSparkActive && !bitcoinConnectConnected && (
+              <div className="wallet-section">
+                <h3>Lightning Address</h3>
+                <button
+                  type="button"
+                  className={`wallet-btn secondary${!sparkLnAddress ? " glow-pulse" : ""}`}
+                  onClick={() => setView("lightning-address")}
+                  style={{ width: "100%" }}
+                >
+                  {sparkLnAddress
+                    ? `Manage (${sparkLnAddress})`
+                    : "Set Up Lightning Address"}
+                </button>
+              </div>
+            )}
+
+            {/* Backup & Restore */}
             {!bitcoinConnectConnected && (
               <div className="wallet-section">
-                <h3>Backup & Restore</h3>
+                <h3>Backup &amp; Restore</h3>
                 <div className="wallet-add-options">
                   <button
+                    type="button"
                     className={`wallet-btn secondary${hasSparkWallet && !backupConfirmed ? " glow-pulse" : ""}`}
                     onClick={() => setView("backup")}
                   >
@@ -2040,13 +2843,46 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               </div>
             )}
 
-            {/* Disclaimer */}
             <p className="wallet-disclaimer">
               <strong>IMPORTANT:</strong> Words With Zaps never holds user
               funds. You manage your own wallet and are responsible for securing
               it properly.
             </p>
           </>
+        )}
+
+        {/* Receive / Send direct sub-views */}
+        {(view === "receive" || view === "send") && (
+          <FundsView
+            key={view}
+            balance={state.balance}
+            usdbBalanceFormatted={state.usdbBalanceFormatted}
+            usdbBalanceRaw={state.usdbBalanceRaw}
+            stableBalanceActive={Boolean(state.stableBalanceActive)}
+            isSparkWallet={isSparkActive}
+            lightningAddress={
+              isBCActive
+                ? bitcoinConnectLightningAddress
+                : getActiveWalletLightningAddress()
+            }
+            initialSubView={view}
+            hideSend={!canSend}
+            hideReceive={!canReceive}
+            title={view === "receive" ? "Receive" : "Send"}
+            onBack={() => {
+              setView("main");
+              if (canShowHistory) {
+                void loadTransactions(true, true);
+              }
+            }}
+            onBalanceChange={() => {
+              void refreshBalance(true);
+              if (canShowHistory) {
+                void loadTransactions(true, true);
+              }
+            }}
+            onToast={onToast}
+          />
         )}
 
         {view === "spark-options" && (
@@ -2058,7 +2894,6 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
             </p>
 
             <div className="spark-options-list">
-              {/* Show backup list if backups found */}
               {!checkingBackup && sparkBackups.length > 0 && (
                 <>
                   <p className="wallet-section-label">Restore from Nostr</p>
@@ -2087,27 +2922,31 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               {checkingBackup && (
                 <BackupSearchStatus detail="Checking your relays for a wallet you backed up before. This can take a few seconds." />
               )}
-              {!checkingBackup && sparkBackupsChecked && sparkBackups.length === 0 && (
-                <div className="nwc-no-backups-row">
-                  <span className="wallet-hint" style={{ margin: 0 }}>
-                    No saved wallet found on your relays.
-                  </span>
-                  <button
-                    type="button"
-                    className="nwc-recheck-link"
-                    onClick={scanSparkBackups}
-                    disabled={loading}
-                  >
-                    Check again
-                  </button>
-                </div>
-              )}
+              {!checkingBackup &&
+                sparkBackupsChecked &&
+                sparkBackups.length === 0 && (
+                  <div className="nwc-no-backups-row">
+                    <span className="wallet-hint" style={{ margin: 0 }}>
+                      No saved wallet found on your relays.
+                    </span>
+                    <button
+                      type="button"
+                      className="nwc-recheck-link"
+                      onClick={scanSparkBackups}
+                      disabled={loading}
+                    >
+                      Check again
+                    </button>
+                  </div>
+                )}
               <button
                 className={`spark-option-btn${sparkBackups.length === 0 && !checkingBackup ? " primary" : ""}`}
                 onClick={handleCreateSpark}
                 disabled={loading || checkingBackup}
               >
-                {loadingAction === "creating" ? "Creating..." : "Create New Wallet"}
+                {loadingAction === "creating"
+                  ? "Creating..."
+                  : "Create New Wallet"}
               </button>
               <button
                 className="spark-option-btn"
@@ -2196,9 +3035,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               {!checkingNwcBackups && nwcBackups.length > 0 && (
                 <>
                   <div className="nwc-backup-header-row">
-                    <p className="wallet-section-label">
-                      Restore from Nostr
-                    </p>
+                    <p className="wallet-section-label">Restore from Nostr</p>
                     <button
                       type="button"
                       className="nwc-recheck-link"
@@ -2224,9 +3061,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                       >
                         <span className="nwc-backup-option-main">
                           <span className="nwc-backup-option-name">
-                            {isRestoring
-                              ? "Connecting..."
-                              : backup.walletName}
+                            {isRestoring ? "Connecting..." : backup.walletName}
                           </span>
                           <span className="nwc-backup-option-meta">
                             {backup.relayHost &&
@@ -2308,9 +3143,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                 className="wallet-btn primary"
                 onClick={handleConnectNwcUri}
                 disabled={
-                  !nwcUriInput.trim() ||
-                  !isValidNwcUri(nwcUriInput) ||
-                  loading
+                  !nwcUriInput.trim() || !isValidNwcUri(nwcUriInput) || loading
                 }
               >
                 {loadingAction === "connecting-nwc"
@@ -2412,7 +3245,6 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               </div>
             )}
 
-            {/* Backup deletion confirmation */}
             {backupToDelete && (
               <div className="backup-confirm-overlay">
                 <div className="backup-confirm-modal">
@@ -2446,7 +3278,6 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               </div>
             )}
 
-            {/* View NWC URI modal */}
             {showNwcUri && viewNwcUri && (
               <div className="backup-confirm-overlay">
                 <div className="mnemonic-modal">
@@ -2483,7 +3314,6 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               </div>
             )}
 
-            {/* View mnemonic modal */}
             {showMnemonic && viewMnemonic && (
               <div className="backup-confirm-overlay">
                 <div className="mnemonic-modal">
@@ -2500,7 +3330,10 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                     <p>Anyone with these words can access your funds.</p>
                   </div>
                   {!backupConfirmed && (
-                    <label className="wallet-checkbox-label" style={{ marginTop: "12px" }}>
+                    <label
+                      className="wallet-checkbox-label"
+                      style={{ marginTop: "12px" }}
+                    >
                       <input
                         type="checkbox"
                         onChange={(e) => {
@@ -2547,157 +3380,6 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
           </>
         )}
 
-        {view === "transactions" && (
-          <>
-            <h2>Recent Transactions</h2>
-            <div className="transactions-list">
-              {loadingTransactions && transactions.length === 0 ? (
-                <p className="wallet-empty">
-                  <Shimmer text="Loading..." />
-                </p>
-              ) : transactions.length === 0 ? (
-                <p className="wallet-empty">No transactions yet</p>
-              ) : (
-                <>
-                  {transactions.map((tx) => {
-                    const zapProfile = tx.zapPubkey
-                      ? zapProfiles.get(tx.zapPubkey)
-                      : undefined;
-                    // An auto-converted token leg is a swap inside your own
-                    // wallet (sats to USDB or back), not money in or out.
-                    const isSwap = Boolean(tx.isSwap);
-                    // What arrived names the swap: tokens in means sats
-                    // became tokens; sats in means tokens became sats.
-                    const unit = tx.asset === "token" ? tx.tokenTicker || "token" : "sats";
-                    const swapTitle = isSwap
-                      ? tx.type === "incoming"
-                        ? `Swapped to ${unit}`
-                        : `Swapped from ${unit}`
-                      : undefined;
-                    // Token rows have no memo as a rule; name what happened.
-                    const tokenTitle =
-                      tx.asset === "token"
-                        ? `${tx.tokenTicker || "Token"} ${tx.type === "incoming" ? "received" : "sent"}`
-                        : undefined;
-                    const displayDesc =
-                      tx.zapComment ||
-                      (tx.zapPubkey
-                        ? tx.type === "incoming"
-                          ? "Zap received"
-                          : "Zap sent"
-                        : tx.description) ||
-                      swapTitle ||
-                      tokenTitle ||
-                      (tx.type === "incoming" ? "Received" : "Sent");
-                    const hasExpandable = tx.zapComment || tx.description;
-                    // Only zaps that came to you get a game/opponent label.
-                    const zapKind =
-                      tx.zapPubkey && tx.type === "incoming"
-                        ? zapKindOf({ gameId: tx.zapGameId, pubkey: tx.zapPubkey }, opponents)
-                        : "other";
-
-                    return (
-                      <div
-                        key={tx.id}
-                        className={`transaction-item ${expandedTxId === tx.id ? "expanded" : ""} ${hasExpandable ? "has-message" : ""}`}
-                        onClick={() =>
-                          hasExpandable
-                            ? setExpandedTxId(
-                                expandedTxId === tx.id ? null : tx.id,
-                              )
-                            : undefined
-                        }
-                      >
-                        <div className="transaction-icon">
-                          {zapProfile ? (
-                            <UserAvatar
-                              src={zapProfile.picture}
-                              className="tx-avatar"
-                            />
-                          ) : isSwap ? (
-                            <span className="tx-swap" aria-label="Swap">⇄</span>
-                          ) : tx.type === "incoming" ? (
-                            <span className="tx-incoming">↓</span>
-                          ) : (
-                            <span className="tx-outgoing">↑</span>
-                          )}
-                        </div>
-                        <div className="transaction-info">
-                          {zapProfile?.name && (
-                            <span className="transaction-name">
-                              {zapProfile.name}
-                            </span>
-                          )}
-                          <span className="transaction-description">
-                            {displayDesc}
-                          </span>
-                          <span className="transaction-date">
-                            {formatTxTime(tx.timestamp)}
-                            <ZapKindBadge kind={zapKind} />
-                            {tx.conversionNote && (
-                              <span className={`transaction-conversion-badge${isSwap ? " swap" : ""}`}>
-                                {tx.conversionNote}
-                              </span>
-                            )}
-                          </span>
-                        </div>
-                        <div className="transaction-amount">
-                          <span
-                            className={
-                              isSwap
-                                ? "amount-swap"
-                                : tx.type === "incoming"
-                                  ? "amount-incoming"
-                                  : "amount-outgoing"
-                            }
-                          >
-                            {isSwap ? "" : tx.type === "incoming" ? "+" : "-"}
-                            {tx.asset === "token" && tx.tokenAmountFormatted
-                              ? formatTokenTx(tx)
-                              : `${tx.amountSats.toLocaleString()} sats`}
-                          </span>
-                          {tx.asset === "token" && tx.tokenAmountFormatted && (
-                            <span
-                              className="transaction-unit"
-                              title={`${tx.tokenAmountFormatted} ${tx.tokenTicker || ""}`.trim()}
-                            >
-                              {tx.tokenTicker || "Token"}
-                            </span>
-                          )}
-                          {tx.feesSats !== undefined && tx.feesSats > 0 && (
-                            <span className="transaction-fee">
-                              Fee: {tx.feesSats} sats
-                            </span>
-                          )}
-                        </div>
-                        {expandedTxId === tx.id && hasExpandable && (
-                          <div className="transaction-message">
-                            <span className="transaction-message-label">
-                              Message
-                            </span>
-                            <span className="transaction-message-text">
-                              {tx.zapComment || tx.description}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                  {hasMoreTransactions && (
-                    <button
-                      className="wallet-btn secondary load-more-btn"
-                      onClick={() => loadTransactions(false)}
-                      disabled={loadingTransactions}
-                    >
-                      {loadingTransactions ? "Loading..." : "Load More"}
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
-          </>
-        )}
-
         {view === "lightning-address" && (
           <>
             <h2>Lightning Address</h2>
@@ -2706,11 +3388,9 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               <div className="wallet-success">{backupStatus}</div>
             )}
 
-            {/* Current Wallet Addresses */}
             <div className="wallet-section">
               <h3>Wallet Addresses</h3>
 
-              {/* Spark wallet address */}
               {hasSparkWallet && (
                 <div className="ln-address-item">
                   <div className="ln-address-wallet">
@@ -2795,7 +3475,6 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               )}
             </div>
 
-            {/* Profile Lightning Address */}
             <div className="wallet-section">
               <h3>Nostr Profile Address</h3>
               <p className="wallet-hint" style={{ marginBottom: "12px" }}>
@@ -2803,7 +3482,6 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                 receiving zaps.
               </p>
 
-              {/* Show update option if active wallet has an address different from profile */}
               {(() => {
                 const activeAddr = getActiveWalletLightningAddress();
                 const needsUpdate =
@@ -2846,7 +3524,6 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               })()}
             </div>
 
-            {/* Delete confirmation modal */}
             {lnAddressToDelete && (
               <div className="backup-confirm-overlay">
                 <div className="backup-confirm-modal">
@@ -2875,51 +3552,16 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
             )}
           </>
         )}
-
-        {view === "funds" && (() => {
-          const isBC = !activeWallet && bitcoinConnectConnected;
-          const isNwc = activeWallet?.kind === WalletKind.NWC;
-          const hideSend = isBC || (isNwc && !nwcCapabilities.pay);
-          const hideReceive = isNwc && !nwcCapabilities.receive;
-          const initialSubView: FundsSubView =
-            isBC || (isNwc && !nwcCapabilities.pay && nwcCapabilities.receive)
-              ? "receive"
-              : isNwc && nwcCapabilities.pay && !nwcCapabilities.receive
-                ? "send"
-                : "main";
-          const fundsTitle = isBC
-            ? "Top Up"
-            : isNwc
-              ? nwcCapabilities.pay && nwcCapabilities.receive
-                ? "Manage Funds"
-                : nwcCapabilities.receive
-                  ? "Top Up"
-                  : "Send"
-              : "Manage Funds";
-
-          return (
-            <FundsView
-              balance={state.balance}
-              usdbBalanceFormatted={state.usdbBalanceFormatted}
-              usdbBalanceRaw={state.usdbBalanceRaw}
-              stableBalanceActive={Boolean(state.stableBalanceActive)}
-              isSparkWallet={activeWallet?.kind === WalletKind.SPARK}
-              lightningAddress={
-                isBC
-                  ? bitcoinConnectLightningAddress
-                  : getActiveWalletLightningAddress()
-              }
-              initialSubView={initialSubView}
-              hideSend={hideSend}
-              hideReceive={hideReceive}
-              title={fundsTitle}
-              onBack={() => setView("main")}
-              onBalanceChange={() => refreshBalance(true)}
-              onToast={onToast}
-            />
-          );
-        })()}
+        </div>
       </div>
+
+      {profileFor && (
+        <ProfileOverlay
+          pubkey={profileFor}
+          profile={zapProfiles.get(profileFor) ?? null}
+          onClose={() => setProfileFor(null)}
+        />
+      )}
     </div>
   );
 }
