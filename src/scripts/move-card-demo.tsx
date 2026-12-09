@@ -373,7 +373,7 @@ function MoveCards() {
         moveImageStatus={urls[0] ? "ready" : "drawing"}
         onConfirm={async ({ includeImage }) => {
           await new Promise((r) => setTimeout(r, 600));
-          if (includeImage) throw new Error("The snapshot didn't upload (demo). Nothing was posted. Try again, or uncheck \"Include snapshot\".");
+          if (includeImage) throw new Error("The snapshot didn't upload (demo). Nothing was posted.");
           setEditorOpen(false);
         }}
         onClose={() => setEditorOpen(false)}

@@ -959,7 +959,7 @@ export function GameView({
           } catch (err) {
             const reason = err instanceof Error ? err.message : String(err);
             throw new Error(
-              `The snapshot didn't upload (${reason}). Nothing was posted. Try again, or uncheck "Include snapshot".`,
+              `The snapshot didn't upload (${reason}). Nothing was posted.`,
             );
           }
           uploadedMoveImageRef.current = { png: moveImage.png, media };

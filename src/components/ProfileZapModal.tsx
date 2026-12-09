@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Modal from "./Modal";
 import "./ZapNudgeModal.css";
 
@@ -25,6 +25,7 @@ export function ProfileZapModal({
   const [customAmount, setCustomAmount] = useState("");
   const [message, setMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const customInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (open) {
@@ -79,30 +80,35 @@ export function ProfileZapModal({
               {amt}
             </button>
           ))}
-          <button
-            type="button"
-            className={`zap-amount-btn ${selectedAmount === "custom" ? "active" : ""}`}
-            onClick={() => setSelectedAmount("custom")}
-            disabled={!walletConnected}
-          >
-            Custom
-          </button>
-        </div>
-        {selectedAmount === "custom" && (
-          <div className="zap-custom-row">
+          {selectedAmount === "custom" ? (
             <input
+              ref={customInputRef}
               type="number"
-              className={`zap-custom-input ${customAmountInvalid ? "error" : ""}`}
-              placeholder="Enter amount"
+              inputMode="numeric"
+              className={`zap-amount-btn zap-amount-custom-input active${customAmountInvalid ? " invalid" : ""}`}
+              placeholder="sats"
+              aria-label="Custom zap amount in sats"
               value={customAmount}
               min={1}
               onChange={(e) => setCustomAmount(e.target.value.slice(0, 6))}
               disabled={!walletConnected}
             />
-            {customAmountInvalid && (
-              <span className="zap-custom-error">Enter a valid amount</span>
-            )}
-          </div>
+          ) : (
+            <button
+              type="button"
+              className="zap-amount-btn"
+              onClick={() => {
+                setSelectedAmount("custom");
+                requestAnimationFrame(() => customInputRef.current?.focus());
+              }}
+              disabled={!walletConnected}
+            >
+              Custom
+            </button>
+          )}
+        </div>
+        {selectedAmount === "custom" && customAmountInvalid && (
+          <p className="zap-custom-error-line">Enter a valid amount.</p>
         )}
         {!walletConnected && (
           <div className="zap-hint" style={{ marginTop: 12 }}>
