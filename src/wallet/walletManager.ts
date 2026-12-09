@@ -1460,13 +1460,13 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
               }
               return false;
             }
-            ensureSparkWalletInStore(pubkey);
-            setWalletPreference(pubkey, "spark");
             try {
               localStorage.setItem(`wwz_backup_confirmed_${pubkey}`, "true");
             } catch {
               // ignore
             }
+            ensureSparkWalletInStore(pubkey);
+            setWalletPreference(pubkey, "spark");
             syncSparkStateToStore();
             restoredForPubkey = pubkey;
             await refreshBalance(true);
