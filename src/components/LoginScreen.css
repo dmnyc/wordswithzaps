@@ -1181,6 +1181,225 @@
     height: 16px;
 }
 
+/* One-tap in-client / mobile browser signer card */
+.login-onetap-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.login-onetap-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+    padding: 16px 18px;
+    border-radius: 14px;
+    border: 2px solid rgba(255, 204, 0, 0.6);
+    background: linear-gradient(
+        145deg,
+        rgba(255, 204, 0, 0.16) 0%,
+        rgba(168, 85, 247, 0.1) 55%,
+        rgba(0, 0, 0, 0.35) 100%
+    );
+    cursor: pointer;
+    text-align: left;
+    transition:
+        border-color 0.15s ease,
+        box-shadow 0.15s ease,
+        transform 0.1s ease;
+}
+
+.login-onetap-card:hover:not(:disabled) {
+    border-color: #ffcc00;
+    box-shadow: 0 8px 24px rgba(255, 204, 0, 0.22);
+    transform: translateY(-1px);
+}
+
+.login-onetap-card:active:not(:disabled) {
+    transform: scale(0.99);
+}
+
+.login-onetap-card:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+}
+
+.login-onetap-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.login-onetap-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #86efac;
+    background: rgba(20, 83, 45, 0.55);
+    border: 1px solid rgba(74, 222, 128, 0.35);
+    min-width: 0;
+}
+
+.login-onetap-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #4ade80;
+    flex-shrink: 0;
+    animation: login-dot-pulse 2s ease-in-out infinite;
+}
+
+@keyframes login-dot-pulse {
+    0%,
+    100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+    50% {
+        opacity: 0.45;
+        transform: scale(0.85);
+    }
+}
+
+.login-onetap-tag {
+    font-size: 11px;
+    font-weight: 600;
+    color: #ffcc00;
+    flex-shrink: 0;
+}
+
+.login-onetap-main {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.login-onetap-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    background: rgba(255, 204, 0, 0.16);
+    border: 1px solid rgba(255, 204, 0, 0.35);
+    color: #ffcc00;
+}
+
+.login-onetap-icon svg {
+    width: 22px;
+    height: 22px;
+}
+
+.login-onetap-body {
+    flex: 1;
+    min-width: 0;
+}
+
+.login-onetap-title {
+    font-size: 17px;
+    font-weight: 700;
+    color: #fff;
+    line-height: 1.25;
+}
+
+.login-onetap-desc {
+    margin-top: 3px;
+    font-size: 12px;
+    color: #c8c8c8;
+    line-height: 1.35;
+    text-wrap: pretty;
+}
+
+.login-onetap-arrow {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    background: rgba(255, 204, 0, 0.16);
+    border: 1px solid rgba(255, 204, 0, 0.4);
+    color: #ffcc00;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.login-onetap-note {
+    margin: 0;
+    padding: 0 6px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: #8a8a8a;
+    text-align: center;
+    text-wrap: pretty;
+}
+
+.login-other-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    margin: 2px auto 0;
+    padding: 8px 12px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: #8a8a8a;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+        color 0.15s ease,
+        background 0.15s ease;
+}
+
+.login-other-toggle:hover {
+    color: #d4d4d4;
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.login-other-caret {
+    display: inline-block;
+    transition: transform 0.15s ease;
+}
+
+.login-other-caret.open {
+    transform: rotate(180deg);
+}
+
+.login-other-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 4px;
+}
+
+.login-option-title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.login-detected-pill {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #86efac;
+    background: rgba(20, 83, 45, 0.55);
+    border: 1px solid rgba(74, 222, 128, 0.35);
+    border-radius: 999px;
+    padding: 1px 7px;
+}
+
 /* Mobile Responsive */
 @media (max-width: 480px) {
     .login-card {
@@ -1189,6 +1408,14 @@
 
     .login-option-card {
         padding: 14px 16px;
+    }
+
+    .login-onetap-card {
+        padding: 14px 15px;
+    }
+
+    .login-onetap-title {
+        font-size: 16px;
     }
 
     .login-btn-row {

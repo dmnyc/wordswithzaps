@@ -28,6 +28,11 @@ import {
   syncSettingsOnLogin,
   clearSettingsCache,
 } from "../settings/nostrSettings";
+import {
+  detectSignerEnvironment,
+  formatNip07UiError,
+  waitForNip07,
+} from "../utils/signerEnvironment";
 
 export type AuthMethod = "nip07" | "private-key" | "nip46" | null;
 
@@ -171,6 +176,13 @@ export function useNostr(): UseNostrReturn {
       ) as AuthMethod;
       const storedPubkey = window.localStorage.getItem(LAST_PUBKEY_KEY);
 
+      // For NIP-07: wait briefly if a mobile Safari extension (e.g. Shack /
+      // Nostash) or WebView injects window.nostr asynchronously after load.
+      if (storedAuthMethod === "nip07" && !window.nostr) {
+        const ready = await waitForNip07(1500);
+        if (canceled || !ready) return;
+      }
+
       // For NIP-07: Use stored pubkey immediately for fast UI, verify in background
       // This prevents waiting for extension response on page reload
       if (storedAuthMethod === "nip07" && storedPubkey && window.nostr) {
@@ -296,7 +308,12 @@ export function useNostr(): UseNostrReturn {
       // Initialize NDK if not already
       await initializeNDK();
 
-      // Connect with NIP-07 extension
+      // Give late-injecting mobile/in-client bridges a short window if needed
+      if (typeof window !== "undefined" && !window.nostr) {
+        await waitForNip07(400);
+      }
+
+      // Connect with NIP-07 extension or built-in signer
       const connectedUser = await connectWithNip07();
       setUser(connectedUser);
       setAuthMethod("nip07");
@@ -306,7 +323,8 @@ export function useNostr(): UseNostrReturn {
         window.localStorage.setItem(LAST_PUBKEY_KEY, connectedUser.pubkey);
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to connect";
+      const rawMessage = formatErrorMessage(err, "Failed to connect");
+      const message = formatNip07UiError(rawMessage, detectSignerEnvironment());
       setError(message);
       throw err;
     } finally {

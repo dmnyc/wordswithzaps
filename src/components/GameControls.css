@@ -28,6 +28,7 @@
     border: none;
     border-radius: 6px;
     cursor: pointer;
+    white-space: nowrap;
     transition:
         transform 0.1s,
         background 0.15s;
@@ -113,6 +114,7 @@
     padding: 6px 12px;
     background: rgba(104, 211, 145, 0.15);
     border-radius: 6px;
+    white-space: nowrap;
 }
 
 .bolt-icon {
@@ -122,13 +124,18 @@
     margin: 0 2px;
 }
 
-/* Mobile responsive breakpoints */
-@media (max-width: 520px) {
+/* Narrow / mobile responsive breakpoints.
+   Single-row controls (4 utility buttons + pending score + Play Turn /
+   Waiting for opponent) need ~600px+ to avoid wrapping the Play Turn label. */
+@media (max-width: 640px) {
     .game-controls {
         display: grid;
         grid-template-columns: repeat(4, 1fr);
         grid-template-rows: auto auto;
         gap: 8px;
+        width: 100%;
+        max-width: 520px;
+        box-sizing: border-box;
         padding: 10px 12px;
     }
 

@@ -36,7 +36,7 @@ export function PlayerProfileModal({
 }: PlayerProfileModalProps) {
   const [showZapModal, setShowZapModal] = useState(false);
   const myPubkey = getCurrentUser()?.pubkey;
-  const isSelf = !myPubkey || myPubkey === pubkey;
+  const isSelf = !myPubkey || myPubkey.toLowerCase() === pubkey.toLowerCase();
   const { follows, mute } = useSyncExternalStore(subscribeToModeration, getModeration);
   // null: your follow list hasn't loaded, so Follow can't say which it is yet.
   const following = follows ? follows.has(pubkey) : null;
@@ -82,6 +82,7 @@ export function PlayerProfileModal({
   };
 
   const sendZap = (amount: number, message: string) => {
+    if (isSelf) return;
     const result = onZap?.(pubkey, amount, message);
     if (!result || typeof (result as Promise<unknown>).then !== "function") return;
     setBusy("zap");
@@ -221,7 +222,7 @@ export function PlayerProfileModal({
         )}
 
         <div className="player-profile-actions">
-          {onZap && (
+          {onZap && !isSelf && (
             <button
               type="button"
               className="player-profile-zap-btn"
@@ -302,7 +303,7 @@ export function PlayerProfileModal({
       </div>
 
       <ProfileZapModal
-        open={showZapModal}
+        open={showZapModal && !isSelf}
         recipientName={displayName}
         walletConnected={walletConnected}
         onZap={(amount, message) => {

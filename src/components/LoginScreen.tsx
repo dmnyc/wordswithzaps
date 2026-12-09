@@ -30,6 +30,7 @@ import { ZTileLoader } from "./ZTileLoader";
 import { APP_VERSION } from "../version";
 import { copySecret } from "../utils/secretClipboard";
 import { secretFromFile } from "../utils/keyScan";
+import { detectSignerEnvironment } from "../utils/signerEnvironment";
 import KeyScanner from "./KeyScanner";
 import "./LoginScreen.css";
 
@@ -166,11 +167,30 @@ export function LoginScreen({
   const timeoutRef = useRef<number | null>(null);
   const qrTimeoutRef = useRef<number | null>(null);
 
+  const [signerEnv, setSignerEnv] = useState(() => detectSignerEnvironment());
+  const [showOtherSignInOptions, setShowOtherSignInOptions] = useState(false);
+
   const privateKeyKind = classifyPrivateKeyInput(nsecInput);
   const starterPoolOrder = useMemo(
     () => (generatedKeys ? starterPoolOrderedFor(generatedKeys.pubkey) : []),
     [generatedKeys],
   );
+
+  // Re-detect the signer environment after late-injecting WebViews (Amethyst,
+  // Nostur, Keychat) or iOS Safari extensions (Nostr Build Shack, Nostash)
+  // attach window.nostr.
+  useEffect(() => {
+    const refresh = () => setSignerEnv(detectSignerEnvironment());
+    refresh();
+    const timers = [150, 600, 1500].map((ms) => window.setTimeout(refresh, ms));
+    window.addEventListener("focus", refresh);
+    window.addEventListener("nostr:ready", refresh);
+    return () => {
+      timers.forEach((id) => clearTimeout(id));
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("nostr:ready", refresh);
+    };
+  }, []);
 
   // Clean up timeouts on unmount
   useEffect(() => {
@@ -185,6 +205,7 @@ export function LoginScreen({
   }, []);
 
   const handleExtensionConnect = async () => {
+    setSignerEnv(detectSignerEnvironment());
     try {
       await connect();
       onConnected();
@@ -591,6 +612,207 @@ export function LoginScreen({
     );
   }
 
+  const createAccountBlock = (
+    <div className="login-new-user">
+      <button
+        className="login-btn login-create-cta"
+        onClick={startCreateAccount}
+        disabled={isConnecting}
+      >
+        Create an account
+      </button>
+      <p className="login-create-caption">
+        New to Nostr? Start here.
+        <br />
+        No email or phone number needed.
+      </p>
+    </div>
+  );
+
+  const nip07Card = (
+    <button
+      className="login-option-card extension"
+      onClick={handleExtensionConnect}
+      disabled={isConnecting}
+    >
+      <div className="login-option-icon icon-yellow">
+        <BoltIcon />
+      </div>
+      <div className="login-option-content">
+        <div className="login-option-title-row">
+          <div className="login-option-title">
+            {isConnecting ? "Connecting..." : signerEnv.nip07Title}
+          </div>
+          {signerEnv.hasNip07 && (
+            <span className="login-detected-pill">Detected</span>
+          )}
+        </div>
+        <div className="login-option-desc">
+          {isConnecting ? (
+            signerEnv.nip07ConnectingText
+          ) : (
+            <>
+              {signerEnv.nip07Subtitle}{" "}
+              <span className="login-nowrap login-nip">(NIP-07)</span>
+            </>
+          )}
+        </div>
+      </div>
+    </button>
+  );
+
+  const remoteCard = (
+    <button
+      className="login-option-card remote"
+      onClick={() => setView("nip46-options")}
+      disabled={isConnecting}
+    >
+      <div className="login-option-icon icon-purple">
+        <LockIcon />
+      </div>
+      <div className="login-option-content">
+        <div className="login-option-title">Signer app</div>
+        <div className="login-option-desc">
+          Amber, Primal, or another remote signer{" "}
+          <span className="login-nowrap login-nip">(NIP-46)</span>
+        </div>
+      </div>
+    </button>
+  );
+
+  const keySignInDetails = (
+    <details
+      className="login-key-signin"
+      onToggle={(e) => {
+        if (!e.currentTarget.open) {
+          setNsecError(null);
+          setScanningKey(false);
+        }
+      }}
+    >
+      <summary>
+        <span className="login-key-signin-icon" aria-hidden="true">
+          <KeyIcon />
+        </span>
+        Sign in with key
+      </summary>
+
+      {nsecError && <div className="login-error">{nsecError}</div>}
+
+      <input
+        type={privateKeyKind === "ncryptsec" ? "text" : "password"}
+        className="login-input"
+        placeholder="nsec1... or ncryptsec1..."
+        aria-label="Your secret key"
+        value={nsecInput}
+        onChange={(e) => {
+          setNsecInput(e.target.value);
+          setNsecError(null);
+          setKeyFromSheet(false);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && privateKeyKind === "nsec") {
+            handleNsecLogin();
+          }
+        }}
+        autoComplete="off"
+        spellCheck={false}
+      />
+
+      {scanningKey ? (
+        <KeyScanner
+          onFound={handleKeyFound}
+          onCancel={() => setScanningKey(false)}
+        />
+      ) : (
+        <div className="login-scan-row">
+          <button
+            type="button"
+            className="login-scan-btn"
+            onClick={() => {
+              setNsecError(null);
+              setScanningKey(true);
+            }}
+            disabled={isDecrypting || isConnecting}
+          >
+            <CameraIcon />
+            Scan QR code
+          </button>
+          <button
+            type="button"
+            className="login-scan-btn"
+            onClick={() => keyFileRef.current?.click()}
+            disabled={readingKeyFile || isDecrypting || isConnecting}
+          >
+            <ClipboardIcon />
+            {readingKeyFile ? "Reading..." : "Choose file"}
+          </button>
+          <input
+            ref={keyFileRef}
+            type="file"
+            accept="image/*,application/pdf,.pdf"
+            hidden
+            onChange={handleKeyFile}
+          />
+        </div>
+      )}
+
+      {keyFromSheet && privateKeyKind === "nsec" && (
+        <div className="login-encrypted-note">
+          Key found on your backup sheet. Tap Sign in.
+        </div>
+      )}
+
+      {privateKeyKind === "ncryptsec" && (
+        <>
+          <div className="login-encrypted-note">
+            Encrypted key (<span className="login-nowrap">NIP-49</span>)
+            detected. Enter its password to unlock it.
+          </div>
+          <input
+            type="password"
+            className="login-input"
+            placeholder="Password"
+            value={ncryptPassword}
+            onChange={(e) => {
+              setNcryptPassword(e.target.value);
+              setNsecError(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && ncryptPassword) {
+                handleNsecLogin();
+              }
+            }}
+            autoFocus
+          />
+        </>
+      )}
+
+      <button
+        className="login-btn login-btn-full"
+        onClick={handleNsecLogin}
+        disabled={
+          !nsecInput.trim() ||
+          (privateKeyKind === "ncryptsec" && !ncryptPassword) ||
+          isDecrypting ||
+          isConnecting
+        }
+      >
+        {isDecrypting
+          ? "Unlocking..."
+          : isConnecting
+            ? "Connecting..."
+            : "Sign in"}
+      </button>
+
+      <p className="login-hint">
+        Paste the key from your backup sheet: an <code>nsec</code>, or an{" "}
+        <code>ncryptsec</code> and its password. It stays on this device and is
+        never sent to a server. A signer app or extension keeps it safer.
+      </p>
+    </details>
+  );
+
   return (
     <div className="login-screen">
       <div className="login-card">
@@ -606,192 +828,96 @@ export function LoginScreen({
         {/* Main View - Option Cards */}
         {view === "main" && (
           <div className="login-options">
-            <div className="login-new-user">
-              <button
-                className="login-btn login-create-cta"
-                onClick={startCreateAccount}
-                disabled={isConnecting}
-              >
-                Create an account
-              </button>
-              <p className="login-create-caption">
-                New to Nostr? Start here.
-                <br />
-                No email or phone number needed.
-              </p>
-            </div>
-
-            <div className="login-divider">
-              <span>Already on Nostr? Sign in</span>
-            </div>
-
-            <button
-              className="login-option-card extension"
-              onClick={handleExtensionConnect}
-              disabled={isConnecting}
-            >
-              <div className="login-option-icon icon-yellow">
-                <BoltIcon />
-              </div>
-              <div className="login-option-content">
-                <div className="login-option-title">
-                  {isConnecting ? "Connecting..." : "Browser extension"}
-                </div>
-                <div className="login-option-desc">
-                  Sidecar, Alby, or another extension{" "}
-                  <span className="login-nowrap login-nip">(NIP-07)</span>
-                </div>
-              </div>
-            </button>
-
-            <button
-              className="login-option-card remote"
-              onClick={() => setView("nip46-options")}
-              disabled={isConnecting}
-            >
-              <div className="login-option-icon icon-purple">
-                <LockIcon />
-              </div>
-              <div className="login-option-content">
-                <div className="login-option-title">Signer app</div>
-                <div className="login-option-desc">
-                  Amber, Primal, or another remote signer{" "}
-                  <span className="login-nowrap login-nip">(NIP-46)</span>
-                </div>
-              </div>
-            </button>
-
-            <details
-              className="login-key-signin"
-              onToggle={(e) => {
-                if (!e.currentTarget.open) {
-                  setNsecError(null);
-                  setScanningKey(false);
-                }
-              }}
-            >
-              <summary>
-                <span className="login-key-signin-icon" aria-hidden="true">
-                  <KeyIcon />
-                </span>
-                Sign in with key
-              </summary>
-
-              {nsecError && <div className="login-error">{nsecError}</div>}
-
-              <input
-                type={privateKeyKind === "ncryptsec" ? "text" : "password"}
-                className="login-input"
-                placeholder="nsec1... or ncryptsec1..."
-                aria-label="Your secret key"
-                value={nsecInput}
-                onChange={(e) => {
-                  setNsecInput(e.target.value);
-                  setNsecError(null);
-                  setKeyFromSheet(false);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && privateKeyKind === "nsec") {
-                    handleNsecLogin();
-                  }
-                }}
-                autoComplete="off"
-                spellCheck={false}
-              />
-
-              {scanningKey ? (
-                <KeyScanner
-                  onFound={handleKeyFound}
-                  onCancel={() => setScanningKey(false)}
-                />
-              ) : (
-                <div className="login-scan-row">
-                  <button
-                    type="button"
-                    className="login-scan-btn"
-                    onClick={() => {
-                      setNsecError(null);
-                      setScanningKey(true);
-                    }}
-                    disabled={isDecrypting || isConnecting}
-                  >
-                    <CameraIcon />
-                    Scan QR code
-                  </button>
-                  <button
-                    type="button"
-                    className="login-scan-btn"
-                    onClick={() => keyFileRef.current?.click()}
-                    disabled={readingKeyFile || isDecrypting || isConnecting}
-                  >
-                    <ClipboardIcon />
-                    {readingKeyFile ? "Reading..." : "Choose file"}
-                  </button>
-                  <input
-                    ref={keyFileRef}
-                    type="file"
-                    accept="image/*,application/pdf,.pdf"
-                    hidden
-                    onChange={handleKeyFile}
-                  />
-                </div>
-              )}
-
-              {keyFromSheet && privateKeyKind === "nsec" && (
-                <div className="login-encrypted-note">
-                  Key found on your backup sheet. Tap Sign in.
-                </div>
-              )}
-
-              {privateKeyKind === "ncryptsec" && (
-                <>
-                  <div className="login-encrypted-note">
-                    Encrypted key (<span className="login-nowrap">NIP-49</span>)
-                    detected. Enter its password to unlock it.
+            {signerEnv.collapseAlternativeSigners ? (
+              <div className="login-onetap-stack">
+                <button
+                  type="button"
+                  className="login-onetap-card"
+                  onClick={handleExtensionConnect}
+                  disabled={isConnecting}
+                >
+                  <div className="login-onetap-top">
+                    <span className="login-onetap-badge">
+                      <span className="login-onetap-dot" aria-hidden="true" />
+                      {signerEnv.nip07ReadyBadgeText}
+                    </span>
+                    <span className="login-onetap-tag">One tap</span>
                   </div>
-                  <input
-                    type="password"
-                    className="login-input"
-                    placeholder="Password"
-                    value={ncryptPassword}
-                    onChange={(e) => {
-                      setNcryptPassword(e.target.value);
-                      setNsecError(null);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && ncryptPassword) {
-                        handleNsecLogin();
-                      }
-                    }}
-                    autoFocus
-                  />
-                </>
-              )}
+                  <div className="login-onetap-main">
+                    <div className="login-onetap-icon" aria-hidden="true">
+                      <BoltIcon />
+                    </div>
+                    <div className="login-onetap-body">
+                      <div className="login-onetap-title">
+                        {isConnecting
+                          ? "Waiting for approval…"
+                          : signerEnv.nip07Title}
+                      </div>
+                      <div className="login-onetap-desc">
+                        {isConnecting
+                          ? signerEnv.nip07ConnectingText
+                          : signerEnv.nip07Subtitle}
+                      </div>
+                    </div>
+                    <div className="login-onetap-arrow" aria-hidden="true">
+                      →
+                    </div>
+                  </div>
+                </button>
 
-              <button
-                className="login-btn login-btn-full"
-                onClick={handleNsecLogin}
-                disabled={
-                  !nsecInput.trim() ||
-                  (privateKeyKind === "ncryptsec" && !ncryptPassword) ||
-                  isDecrypting ||
-                  isConnecting
-                }
-              >
-                {isDecrypting
-                  ? "Unlocking..."
-                  : isConnecting
-                    ? "Connecting..."
-                    : "Sign in"}
-              </button>
+                <p className="login-onetap-note">
+                  {signerEnv.nip07ReassuranceText}
+                </p>
 
-              <p className="login-hint">
-                Paste the key from your backup sheet: an <code>nsec</code>, or
-                an <code>ncryptsec</code> and its password. It stays on this
-                device and is never sent to a server. A signer app or extension
-                keeps it safer.
-              </p>
-            </details>
+                <button
+                  type="button"
+                  className="login-other-toggle"
+                  aria-expanded={showOtherSignInOptions}
+                  onClick={() => setShowOtherSignInOptions((prev) => !prev)}
+                >
+                  <span>Other sign-in options</span>
+                  <span
+                    className={`login-other-caret${showOtherSignInOptions ? " open" : ""}`}
+                    aria-hidden="true"
+                  >
+                    ▾
+                  </span>
+                </button>
+
+                {showOtherSignInOptions && (
+                  <div className="login-other-panel">
+                    {remoteCard}
+                    {keySignInDetails}
+                    <div className="login-divider">
+                      <span>New to Nostr?</span>
+                    </div>
+                    {createAccountBlock}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                {createAccountBlock}
+
+                <div className="login-divider">
+                  <span>Already on Nostr? Sign in</span>
+                </div>
+
+                {signerEnv.preferRemoteSigner ? (
+                  <>
+                    {remoteCard}
+                    {nip07Card}
+                  </>
+                ) : (
+                  <>
+                    {nip07Card}
+                    {remoteCard}
+                  </>
+                )}
+
+                {keySignInDetails}
+              </>
+            )}
           </div>
         )}
 
