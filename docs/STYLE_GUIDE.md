@@ -67,8 +67,8 @@ Each square is a 145° gradient with a light label.
 | This move (move card) | `#ffdb33 → #e0b000` | `#1a1a1a` |
 | Opponent's last move | board face + yellow glow `rgba(255,204,0,.6)` | `#1a1a1a` |
 | Blank | `#fbf8ef → #efe9d8`, dashed teal ring | teal `#1f6f8b`, no value |
-| Bonus word, today | `#ffdb33 → #ccaa00` | `#1a1a1a` |
-| Bonus word, **2.0** | bonus-word metal (below) | white, soft shadow |
+| Bonus word, **1.12** (flat; board, snapshots and cards) | Bitcoin `#f7931a → #d57e16`, Nostr `#8a5cf6 → #774fd4` | white, shadow `rgba(0,0,0,.22)` |
+| Bonus word, **2.0** (metal) | bonus-word metal (below) | white, shadow `rgba(0,0,0,.3)` |
 
 Point values are `#4a4a4a`.
 
@@ -111,7 +111,12 @@ from light to dark to light to dark; sheen A = .45, top highlight
 
 The symbol is white with a 1px drop shadow `rgba(0,0,0,.5)`.
 
-**Bonus-word metal** (Bitcoin and Nostr bonus-word tiles only; `fillBonusMetal`
+**Flat bonus colors** (1.12: the game board, snapshots and cards). The family color with the
+same soft top-left to bottom-right shading as the cream tiles (`c` to `c`
+mixed 86% with black). Saved the metal below for 2.0. In code,
+`bonusColors: "flat"` is the default for `renderMoveCard`; `"metal"` is 2.0.
+
+**Bonus-word metal** (2.0; Bitcoin and Nostr bonus-word tiles only; `fillBonusMetal`
 in `src/utils/moveCard.ts`). Lighter and brighter than the prize tiles, so a
 word reads clearly on the dark board: two bright bands with a short, shallow
 dip between them, so the middle never goes muddy. Six stops in `c` (orange
@@ -155,6 +160,7 @@ Helvetica Neue for tiles.
 Three lockups, all built from tiles, in `public/assets/`:
 
 - `wwz_logo_full_horiz.svg`: WORDS WITH in black tiles, ZAPS in yellow, one row.
+  Used across the top of the challenge card (1000px wide).
 - `wwz_logo_stack.svg`: the same in three rows (login, welcome, about).
 - `wwz_logo_abbr_horiz.svg`: W W Z (black, black, yellow), with the name set
   beside it in Space Grotesk 700 when there's room (move cards, narrow nav).
@@ -168,11 +174,41 @@ images, which can block a canvas from exporting in Safari.
 - Left: the board at 540px, this move's tiles lit yellow. Right column at
   x = 655: the W W Z lockup with the name, "NAME PLAYED", the word as tiles
   (76px max), the points at 104px in yellow, bonus chips, both scores (leader
-  tinted yellow), and `wordswithzaps.top · #WordsWithZaps`.
+  tinted yellow), and the footer.
+- Footer on every card: `#WordsWithZaps` on the left edge and
+  `wordswithzaps.top` on the right edge, 16px muted. On cards with a board,
+  the edges are the right column's; on the challenge card, the card's (100px in).
 - Chips: 32px high, radius 8, tinted background with colored text. 2.0 bonus
   chips carry the family symbol (₿ or the ostrich) and say "Bitcoin word X" or
   "Nostr word X".
 - Alt text: "NAME played WORD for N points in Words With Zaps. Score: …".
+
+## Challenge and result cards
+
+Same 1200 × 630 canvas, palette, tiles, avatars and footer as the move card.
+
+- **Challenge** (the first move's post). No board. The app's tile background
+  (`black_tile_bg.svg`, pre-drawn at card size as `card_tile_bg.png`), darkened
+  20% at the top to 35% at the bottom as on the page. The full WORDS WITH ZAPS
+  logo across the top (1000px), then the two players
+  facing each other: 150px avatars with a subtle yellow halo, the challenged
+  player's ring yellow, labeled "CHALLENGER" and "YOUR MOVE". The zap bolt
+  from the app's zap animation runs down the middle from the top edge to the
+  bottom edge, leaning right to left, behind everything (a thin jagged yellow
+  stroke, no branches, with a white core
+  and a soft glow), with a plain white "VS" over it. Below: the opening word as
+  tiles with its points (no label), or "PASS" / "SWAP".
+- **Winner.** The final board on the left. Right column: "WINNER", the
+  winner's 84px avatar with a yellow ring and their name, the final score at
+  92px (winner's number yellow), "vs" with the opponent, then one row with
+  "BEST WORD" on the left and "N WORDS PLAYED" on the right, the best word as
+  tiles under it.
+- **Tie.** As the winner card, labeled "TIED GAME", both players listed, both
+  scores white.
+- **Names never sit in narrow boxes.** Give each name a full row or half the
+  card, shrink the type to fit, and only then cut with "…".
+- **Avatars** fall back to a gray disc with the initial when a picture is
+  missing, slow (over 2 seconds), broken, or blocked for cross-origin use.
 
 ## Prize tiles (2.0)
 

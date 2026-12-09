@@ -6,9 +6,12 @@ import {
 } from "../settings/appSettings";
 import type { GameStatus } from "../types/game";
 import type { GameEndStats } from "../utils/gameStats";
+import { MEDIA_SLOT, withMediaLine, type MediaAttachment } from "../nostr/moveCardPost";
 import Modal from "./Modal";
+import { NotePreview } from "./ShareControls";
 import UserAvatar from "./UserAvatar";
 import "./GameOverModal.css";
+import "./ZapNudgeModal.css";
 
 interface GameOverModalProps {
   open: boolean;
@@ -24,7 +27,16 @@ interface GameOverModalProps {
   opponentPicture?: string | null;
   onClose: () => void;
   onSendZap: (amount: number) => Promise<void>;
-  onShareResult: (gamestrEventId?: string) => Promise<void>;
+  onShareResult: (gamestrEventId?: string, media?: MediaAttachment | null) => Promise<void>;
+  /** For the post preview. */
+  authorName: string;
+  mentionNames?: Record<string, string>;
+  /** The link at the end of the post, shown under the snapshot. */
+  previewLink?: string;
+  /** The winner's or tie card, drawn when the modal opens. */
+  resultImage?: { src: string; alt: string } | null;
+  resultImageStatus?: "none" | "drawing" | "ready" | "failed";
+  onUploadResultImage?: () => Promise<MediaAttachment>;
   onOpenCreatorZap: () => void;
   onOpenWalletSettings?: () => void;
   leaderboardEnabled: boolean;
@@ -49,6 +61,12 @@ export function GameOverModal({
   onClose,
   onSendZap,
   onShareResult,
+  authorName,
+  mentionNames,
+  previewLink,
+  resultImage,
+  resultImageStatus = "none",
+  onUploadResultImage,
   onOpenCreatorZap,
   onOpenWalletSettings,
   leaderboardEnabled,
@@ -75,6 +93,8 @@ export function GameOverModal({
   const [willShare, setWillShare] = useState(
     () => canShare && getShareToNostrDefault(),
   );
+  const [includeImage, setIncludeImage] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -87,6 +107,8 @@ export function GameOverModal({
     );
     setIsSending(false);
     setWillShare(canShare && getShareToNostrDefault());
+    setIncludeImage(true);
+    setError(null);
   }, [open, canShare]);
 
   const customAmountValue = useMemo(() => {
@@ -110,13 +132,35 @@ export function GameOverModal({
     }
   }, [customAmountValue, selectedAmount]);
 
-  const handleSend = () => {
+  const imageReady = resultImageStatus === "ready" && Boolean(resultImage);
+  const withImage =
+    canShare && willShare && imageReady && includeImage && Boolean(onUploadResultImage);
+
+  const handleSend = async () => {
     if (isSending) return;
 
     const shouldZap = walletConnected && resolvedAmount > 0;
     const shouldShare = canShare && willShare;
     const shouldPublishLeaderboard =
       leaderboardEnabled && onPublishLeaderboard;
+
+    // Upload the snapshot before anything goes out. If it fails, nothing is
+    // posted and the player can retry or post without it.
+    let media: MediaAttachment | null = null;
+    if (shouldShare && withImage && onUploadResultImage) {
+      setIsSending(true);
+      setError(null);
+      try {
+        media = await onUploadResultImage();
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : "unknown error";
+        setError(
+          `The snapshot didn't upload (${reason}). Nothing was posted. Try again, or uncheck "Include snapshot".`,
+        );
+        setIsSending(false);
+        return;
+      }
+    }
 
     // Close modal immediately — zap, share, and leaderboard run in the background
     onClose();
@@ -133,7 +177,7 @@ export function GameOverModal({
       }
       if (shouldShare) {
         try {
-          await onShareResult(gamestrEventId ?? undefined);
+          await onShareResult(gamestrEventId ?? undefined, media);
         } catch {
           // toast handled inside onShareResult
         }
@@ -245,8 +289,44 @@ export function GameOverModal({
             Share result to Nostr
           </label>
           {willShare && (
-            <div className="gameover-share-preview">
-              {sharePreview.replace(/nostr:npub1\w+/g, opponentLabel)}
+            <div className="gameover-share-preview-note">
+              <NotePreview
+                text={
+                  withImage
+                    ? withMediaLine(sharePreview, MEDIA_SLOT, previewLink)
+                    : sharePreview
+                }
+                authorName={authorName}
+                authorPicture={myPicture}
+                mentionNames={mentionNames}
+                image={withImage ? resultImage : null}
+                gameLink={previewLink}
+              />
+              {resultImageStatus === "drawing" && (
+                <p className="zap-image-note">Taking the snapshot…</p>
+              )}
+              {resultImageStatus === "failed" && (
+                <p className="zap-image-note">
+                  The snapshot couldn&apos;t be drawn, so this post is text only.
+                </p>
+              )}
+              {imageReady && onUploadResultImage && (
+                <label className="zap-image-toggle">
+                  <input
+                    type="checkbox"
+                    checked={includeImage}
+                    disabled={isSending}
+                    onChange={() => {
+                      setIncludeImage((prev) => !prev);
+                      setError(null);
+                    }}
+                  />
+                  <span>Include snapshot</span>
+                  {includeImage && (
+                    <span className="zap-image-hint">Uploads to Blossom when you post.</span>
+                  )}
+                </label>
+              )}
             </div>
           )}
         </div>
@@ -331,13 +411,19 @@ export function GameOverModal({
         </div>
       ) : null}
 
+      {error && (
+        <p className="zap-error" role="alert">
+          {error}
+        </p>
+      )}
+
       <button
         className="gameover-action-btn"
         type="button"
-        onClick={hasAction ? handleSend : onClose}
+        onClick={hasAction ? () => void handleSend() : onClose}
         disabled={isSending || (hasZap && customAmountInvalid)}
       >
-        {isSending ? "Sending..." : buttonLabel}
+        {isSending ? (withImage ? "Uploading snapshot…" : "Sending…") : buttonLabel}
       </button>
 
       <div className="gameover-creator">

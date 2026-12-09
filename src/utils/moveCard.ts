@@ -19,6 +19,9 @@ export interface MoveCardData {
   placed: { x: number; y: number }[];
   playerName: string;
   opponentName: string;
+  /** Profile picture URLs, drawn when the card is rendered with avatars. */
+  playerPicture?: string;
+  opponentPicture?: string;
   playerScore: number;
   opponentScore: number;
   bingo?: boolean;
@@ -34,7 +37,12 @@ const BONUS_STYLE = {
   bitcoin: { base: "#f7931a", chip: "rgba(247, 147, 26, 0.16)", label: "#ffb347" },
   nostr: { base: "#8a5cf6", chip: "rgba(138, 92, 246, 0.2)", label: "#c39bff" },
 } as const;
-type BonusKind = keyof typeof BONUS_STYLE;
+export type BonusKind = keyof typeof BONUS_STYLE;
+/**
+ * How bonus-word tiles are drawn: "flat" (today: solid orange or purple, like
+ * the cream tiles' soft gradient) or "metal" (2.0: the bonus-word metal).
+ */
+export type BonusFinish = "flat" | "metal";
 
 // The Nostr ostrich ("nostrich") by SovrynMatt, released by its author as free
 // to use: https://github.com/SovrynMatt/Nostr-Website-Button-Design
@@ -45,6 +53,42 @@ const OSTRICH_PATH =
 const NOSTR_WORDS = new Set(["NOSTR", "NYM", "NYMS", "PUBKEY", "PUBKEYS", "RELAY", "RELAYS", "ZAP", "ZAPS"]);
 export const bonusKind = (word: string): BonusKind =>
   NOSTR_WORDS.has(word.toUpperCase()) ? "nostr" : "bitcoin";
+
+/**
+ * Which family each bonus tile on the board belongs to, for the game board.
+ * Each move records its bonus words and the tiles that formed them; find each
+ * word's run through those tiles. A tile whose word has since grown (RELAY to
+ * RELAYS) keeps its move's first bonus word's family.
+ */
+export function bonusKindsOnBoard(
+  board: MoveCardData["board"],
+  moves: { bonusWords?: string[]; bonusWordCoords?: string[] }[],
+): Map<string, BonusKind> {
+  const kinds = new Map<string, BonusKind>();
+  for (const m of moves) {
+    if (!m.bonusWordCoords?.length) continue;
+    const placed = m.bonusWordCoords.map((c) => {
+      const [x, y] = c.split(",").map(Number);
+      return { x, y };
+    });
+    const runs = bonusCells({
+      word: "",
+      points: 0,
+      board,
+      placed,
+      playerName: "",
+      opponentName: "",
+      playerScore: 0,
+      opponentScore: 0,
+      bonusWords: m.bonusWords,
+    });
+    const fallback = bonusKind(m.bonusWords?.[0] ?? "");
+    for (const c of m.bonusWordCoords) {
+      if (!kinds.has(c)) kinds.set(c, runs.get(c)?.kind ?? fallback);
+    }
+  }
+  return kinds;
+}
 
 /** Where a bonus word lies on the board, in cells (inclusive). */
 export interface BonusRun {
@@ -228,12 +272,18 @@ function drawTile(
   y: number,
   size: number,
   letter: string,
-  opts: { isBlank?: boolean; lit?: boolean; bonus?: BonusKind; light?: LightFrame } = {},
+  opts: { isBlank?: boolean; lit?: boolean; bonus?: BonusKind; light?: LightFrame; finish?: BonusFinish } = {},
 ) {
   const r = Math.max(2, size * 0.12);
   const bonus = opts.bonus ? BONUS_STYLE[opts.bonus] : null;
-  if (bonus) {
+  if (bonus && opts.finish === "metal") {
     fillBonusMetal(ctx, x, y, size, r, bonus.base, opts.light);
+  } else if (bonus) {
+    // Flat: the family color with the same soft top-left to bottom-right
+    // shading as the cream tiles.
+    roundRect(ctx, x, y, size, size, r);
+    fillGradient(ctx, x, y, size, bonus.base, mix(bonus.base, 0.86, "black"));
+    ctx.fill();
   } else {
     roundRect(ctx, x, y, size, size, r);
     if (opts.lit) fillGradient(ctx, x, y, size, "#ffdb33", "#e0b000");
@@ -242,10 +292,10 @@ function drawTile(
     ctx.fill();
   }
 
-  // White symbols with a small drop shadow on metal, as on the prize tiles.
+  // White letters with a small drop shadow on bonus tiles.
   ctx.save();
   if (bonus) {
-    ctx.shadowColor = "rgba(0, 0, 0, 0.3)";
+    ctx.shadowColor = opts.finish === "metal" ? "rgba(0, 0, 0, 0.3)" : "rgba(0, 0, 0, 0.22)";
     ctx.shadowOffsetY = Math.max(1, size * 0.02);
     ctx.shadowBlur = Math.max(1, size * 0.02);
   }
@@ -292,6 +342,7 @@ function drawBoard(
   y0: number,
   size: number,
   bonus: Map<string, BonusRun>,
+  finish: BonusFinish = "flat",
 ) {
   roundRect(ctx, x0 - 10, y0 - 10, size + 20, size + 20, 14);
   ctx.fillStyle = "#0b0b0b";
@@ -320,6 +371,7 @@ function drawBoard(
             w: (run.x1 - run.x0) * (cell + gap) + cell,
             h: (run.y1 - run.y0) * (cell + gap) + cell,
           },
+          finish,
         });
         continue;
       }
@@ -385,17 +437,82 @@ function fit(ctx: CanvasRenderingContext2D, text: string, max: number): string {
   return chars.join("") + "…";
 }
 
+/** Footer: the hashtag on the left edge, the site on the right edge. */
+function drawFooter(ctx: CanvasRenderingContext2D, left: number, right: number, y: number) {
+  ctx.fillStyle = MUTED;
+  ctx.font = `500 16px ${FONT}`;
+  ctx.textBaseline = "alphabetic";
+  ctx.textAlign = "left";
+  ctx.fillText("#WordsWithZaps", left, y);
+  ctx.textAlign = "right";
+  ctx.fillText("wordswithzaps.top", right, y);
+  ctx.textAlign = "left";
+}
+
+/** Loaded profile pictures; null means "draw the initial instead". */
+export interface CardAvatars {
+  player: HTMLImageElement | null;
+  opponent: HTMLImageElement | null;
+}
+
 /**
- * Draw the whole card. `logo` is the compact WWZ tile logo. `bonusColors`
- * (a 2.0 proposal, off by default) colors Bitcoin words orange and Nostr
- * words purple, on the board, in the word and in the chips.
+ * A round avatar. With no usable picture (none set, slow, broken, or a host
+ * that doesn't allow cross-origin use), a gray disc with the name's initial.
+ */
+function drawAvatar(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement | null,
+  name: string,
+  cx: number,
+  cy: number,
+  size: number,
+) {
+  const r = size / 2;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.closePath();
+  if (img && img.naturalWidth > 0) {
+    ctx.clip();
+    // Cover: crop the picture's center to a square.
+    const side = Math.min(img.naturalWidth, img.naturalHeight);
+    const sx = (img.naturalWidth - side) / 2;
+    const sy = (img.naturalHeight - side) / 2;
+    ctx.drawImage(img, sx, sy, side, side, cx - r, cy - r, size, size);
+  } else {
+    ctx.fillStyle = "#3a3a3a";
+    ctx.fill();
+    ctx.fillStyle = "#cfcfcf";
+    ctx.font = `700 ${Math.round(size * 0.46)}px ${FONT}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const initial = [...name.trim()][0]?.toUpperCase() ?? "?";
+    ctx.fillText(initial, cx, cy + size * 0.03);
+  }
+  ctx.restore();
+  // A thin ring so dark pictures don't melt into the background.
+  ctx.beginPath();
+  ctx.arc(cx, cy, r - 0.5, 0, Math.PI * 2);
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+/**
+ * Draw the whole card. `logo` is the compact WWZ tile logo. `avatars` (a
+ * proposal, off by default) puts each player's picture beside their name.
+ * `bonusColors` colors Bitcoin words orange and Nostr words purple, on the
+ * board, in the word and in the chips: "flat" today, "metal" for 2.0. Off
+ * here unless asked for; renderMoveCard turns "flat" on.
  */
 export function drawMoveCard(
   ctx: CanvasRenderingContext2D,
   d: MoveCardData,
   logo?: HTMLImageElement | null,
-  options: { bonusColors?: boolean } = {},
+  options: { bonusColors?: BonusFinish | false; avatars?: CardAvatars } = {},
 ) {
+  const finish = options.bonusColors || "flat";
+  const av = options.avatars;
   const bonus = options.bonusColors ? bonusCells(d) : new Map<string, BonusRun>();
   const W = MOVE_CARD_WIDTH;
   const H = MOVE_CARD_HEIGHT;
@@ -405,7 +522,7 @@ export function drawMoveCard(
   // Board, left.
   const boardSize = 540;
   const by = (H - boardSize) / 2;
-  drawBoard(ctx, d, 45, by, boardSize, bonus);
+  drawBoard(ctx, d, 45, by, boardSize, bonus, finish);
 
   // Right column.
   const rx = 655;
@@ -431,7 +548,12 @@ export function drawMoveCard(
   ctx.fillStyle = MUTED;
   ctx.font = `600 18px ${FONT}`;
   ctx.textBaseline = "alphabetic";
-  ctx.fillText(`${fit(ctx, d.playerName.toUpperCase(), rw - 90)} PLAYED`, rx, 158);
+  let playedX = rx;
+  if (av) {
+    drawAvatar(ctx, av.player, d.playerName, rx + 14, 152, 28);
+    playedX = rx + 38;
+  }
+  ctx.fillText(`${fit(ctx, d.playerName.toUpperCase(), rw - 90 - (playedX - rx))} PLAYED`, playedX, 158);
 
   const letters = wordTiles(d);
   const wordKind =
@@ -446,6 +568,7 @@ export function drawMoveCard(
       isBlank: t.isBlank,
       bonus: wordKind,
       light: rowLight,
+      finish,
     });
   });
 
@@ -504,34 +627,58 @@ export function drawMoveCard(
   }
 
   // Score after the move.
-  const scoreY = H - 92;
   ctx.textBaseline = "alphabetic";
-  const half = (rw - 16) / 2;
   const sides: [string, number, boolean][] = [
     [d.playerName, d.playerScore, d.playerScore >= d.opponentScore],
     [d.opponentName, d.opponentScore, d.opponentScore > d.playerScore],
   ];
-  sides.forEach(([name, score, leads], i) => {
-    const x = rx + i * (half + 16);
-    roundRect(ctx, x, scoreY - 44, half, 62, 10);
-    ctx.fillStyle = leads ? "rgba(255, 204, 0, 0.1)" : "rgba(255, 255, 255, 0.05)";
-    ctx.fill();
-    ctx.font = `700 30px ${FONT}`;
-    const scoreText = score.toLocaleString();
-    const scoreW = ctx.measureText(scoreText).width;
-    ctx.fillStyle = leads ? YELLOW : "#f5f5f5";
-    ctx.textAlign = "right";
-    ctx.fillText(scoreText, x + half - 14, scoreY - 2);
-    ctx.textAlign = "left";
-    ctx.font = `600 18px ${FONT}`;
-    ctx.fillStyle = "#cfcfcf";
-    ctx.fillText(fit(ctx, name, half - scoreW - 40), x + 14, scoreY - 6);
-  });
+  if (av) {
+    // With pictures: one full-width row per player, so long names still fit.
+    const pics = [av.player, av.opponent];
+    const rowH = 48;
+    const top = H - 66 - rowH * 2 - 8;
+    sides.forEach(([name, score, leads], i) => {
+      const y = top + i * (rowH + 8);
+      roundRect(ctx, rx, y, rw, rowH, 10);
+      ctx.fillStyle = leads ? "rgba(255, 204, 0, 0.1)" : "rgba(255, 255, 255, 0.05)";
+      ctx.fill();
+      drawAvatar(ctx, pics[i], name, rx + 10 + 16, y + rowH / 2, 32);
+      ctx.font = `700 28px ${FONT}`;
+      ctx.textBaseline = "middle";
+      const scoreText = score.toLocaleString();
+      const scoreW = ctx.measureText(scoreText).width;
+      ctx.fillStyle = leads ? YELLOW : "#f5f5f5";
+      ctx.textAlign = "right";
+      ctx.fillText(scoreText, rx + rw - 16, y + rowH / 2 + 1);
+      ctx.textAlign = "left";
+      ctx.font = `600 19px ${FONT}`;
+      ctx.fillStyle = "#cfcfcf";
+      const nameX = rx + 10 + 32 + 12;
+      ctx.fillText(fit(ctx, name, rx + rw - 16 - scoreW - 20 - nameX), nameX, y + rowH / 2 + 1);
+    });
+    ctx.textBaseline = "alphabetic";
+  } else {
+    const scoreY = H - 92;
+    const half = (rw - 16) / 2;
+    sides.forEach(([name, score, leads], i) => {
+      const x = rx + i * (half + 16);
+      roundRect(ctx, x, scoreY - 44, half, 62, 10);
+      ctx.fillStyle = leads ? "rgba(255, 204, 0, 0.1)" : "rgba(255, 255, 255, 0.05)";
+      ctx.fill();
+      ctx.font = `700 30px ${FONT}`;
+      const scoreText = score.toLocaleString();
+      const scoreW = ctx.measureText(scoreText).width;
+      ctx.fillStyle = leads ? YELLOW : "#f5f5f5";
+      ctx.textAlign = "right";
+      ctx.fillText(scoreText, x + half - 14, scoreY - 2);
+      ctx.textAlign = "left";
+      ctx.font = `600 18px ${FONT}`;
+      ctx.fillStyle = "#cfcfcf";
+      ctx.fillText(fit(ctx, name, half - scoreW - 40), x + 14, scoreY - 6);
+    });
+  }
 
-  ctx.fillStyle = MUTED;
-  ctx.font = `500 16px ${FONT}`;
-  ctx.textAlign = "left";
-  ctx.fillText("wordswithzaps.top · #WordsWithZaps", rx, H - 30);
+  drawFooter(ctx, rx, rx + rw, H - 30);
 }
 
 function loadImage(src: string): Promise<HTMLImageElement | null> {
@@ -543,10 +690,39 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
   });
 }
 
+/**
+ * Load a profile picture for the card, or null. Loaded with CORS so it can't
+ * taint the canvas: a host that doesn't allow it just fails, and the card
+ * draws the initial. Gives up after `timeoutMs` so a slow host can't hold up
+ * the preview.
+ */
+export function loadAvatar(src: string | undefined, timeoutMs = 2000): Promise<HTMLImageElement | null> {
+  if (!src || !/^https:\/\//i.test(src)) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const img = new Image();
+    const timer = setTimeout(() => {
+      img.src = "";
+      resolve(null);
+    }, timeoutMs);
+    img.crossOrigin = "anonymous";
+    img.referrerPolicy = "no-referrer";
+    img.onload = () => {
+      clearTimeout(timer);
+      resolve(img);
+    };
+    img.onerror = () => {
+      clearTimeout(timer);
+      resolve(null);
+    };
+    img.src = src;
+  });
+}
+
 /** Render the card to a PNG. Waits for the app font so the text matches. */
 export async function renderMoveCard(
   d: MoveCardData,
-  options: { bonusColors?: boolean } = {},
+  // Bitcoin and Nostr words are colored by default, flat until 2.0's metal.
+  options: { bonusColors?: BonusFinish | false; avatars?: boolean } = {},
 ): Promise<Blob> {
   try {
     await Promise.all([
@@ -556,14 +732,454 @@ export async function renderMoveCard(
   } catch {
     // Falls back to the system font.
   }
-  const logo = await loadImage("/assets/wwz_logo_abbr_horiz.png");
+  const [logo, player, opponent] = await Promise.all([
+    loadImage("/assets/wwz_logo_abbr_horiz.png"),
+    options.avatars ? loadAvatar(d.playerPicture) : null,
+    options.avatars ? loadAvatar(d.opponentPicture) : null,
+  ]);
   const canvas = document.createElement("canvas");
   canvas.width = MOVE_CARD_WIDTH;
   canvas.height = MOVE_CARD_HEIGHT;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas not available");
-  drawMoveCard(ctx, d, logo, options);
+  drawMoveCard(ctx, d, logo, {
+    bonusColors: options.bonusColors ?? "flat",
+    avatars: options.avatars ? { player, opponent } : undefined,
+  });
   return new Promise((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Could not draw the move image"))), "image/png"),
   );
 }
+
+// ---------------------------------------------------------------------------
+// Challenge and result cards (proposals). Same 1200×630 canvas, palette, tiles
+// and avatars as the move card, laid out for what the post is about.
+
+export interface CardPlayer {
+  name: string;
+  picture?: string;
+  score?: number;
+}
+
+export interface ChallengeCardData {
+  challenger: CardPlayer;
+  opponent: CardPlayer;
+  /** The opening word, or a pass or swap. */
+  opening:
+    | {
+        kind: "move";
+        word: string;
+        points: number;
+        letters?: { letter: string; isBlank: boolean }[];
+        /** A Bitcoin or Nostr bonus word: drawn in bonus-word metal. */
+        bonus?: boolean;
+      }
+    | { kind: "pass" | "swap" };
+}
+
+export interface ResultCardData {
+  outcome: "won" | "tied";
+  /** The poster (the winner, or either player in a tie). */
+  me: CardPlayer & { score: number };
+  opponent: CardPlayer & { score: number };
+  board: MoveCardData["board"];
+  bestWord?: { word: string; points: number; bonus?: boolean };
+  wordsPlayed?: number;
+}
+
+type CardImages = {
+  logo: HTMLImageElement | null;
+  a: HTMLImageElement | null;
+  b: HTMLImageElement | null;
+  /** The app's tile background, 1200×630 (card_tile_bg.png). */
+  bg?: HTMLImageElement | null;
+};
+
+/** The W W Z lockup with the name, centered on `cx` or starting at `x`. */
+function drawLockup(ctx: CanvasRenderingContext2D, logo: HTMLImageElement | null, at: { x?: number; cx?: number; y: number }) {
+  ctx.font = `700 26px ${FONT}`;
+  const lw = logo && logo.naturalWidth > 0 ? (40 * logo.naturalWidth) / logo.naturalHeight : 0;
+  const textW = ctx.measureText("Words With Zaps").width;
+  const total = lw + (lw ? 16 : 0) + textW;
+  const x = at.cx !== undefined ? at.cx - total / 2 : (at.x ?? 0);
+  if (lw && logo) ctx.drawImage(logo, x, at.y, lw, 40);
+  ctx.fillStyle = "#f5f5f5";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText("Words With Zaps", x + lw + (lw ? 16 : 0), at.y + 21);
+}
+
+/** Small letter-spaced label. */
+function drawLabel(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color: string, align: CanvasTextAlign = "left") {
+  ctx.font = `700 18px ${FONT}`;
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.textBaseline = "alphabetic";
+  if ("letterSpacing" in ctx) (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = "3px";
+  ctx.fillText(text, x, y);
+  if ("letterSpacing" in ctx) (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = "0px";
+}
+
+/** A row of word tiles with the points after it, centered on `cx` or from `x`. */
+function drawWordWithPoints(
+  ctx: CanvasRenderingContext2D,
+  letters: { letter: string; isBlank: boolean }[],
+  points: number,
+  at: { x?: number; cx?: number; y: number },
+  tile: number,
+  maxW: number,
+  bonus?: BonusKind,
+  finish: BonusFinish = "flat",
+) {
+  const gap = Math.round(tile * 0.12);
+  ctx.font = `700 ${Math.round(tile * 0.72)}px ${FONT}`;
+  const pts = `+${points}`;
+  const ptsW = ctx.measureText(pts).width;
+  const size = Math.min(tile, (maxW - ptsW - 18 - gap * (letters.length - 1)) / letters.length);
+  const rowW = letters.length * (size + gap) - gap;
+  const total = rowW + 18 + ptsW;
+  const x0 = at.cx !== undefined ? at.cx - total / 2 : (at.x ?? 0);
+  const light = { x: x0, y: at.y, w: rowW, h: size };
+  letters.forEach((t, i) =>
+    drawTile(ctx, x0 + i * (size + gap), at.y, size, t.letter, { isBlank: t.isBlank, light, bonus, finish }),
+  );
+  ctx.fillStyle = YELLOW;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(pts, x0 + rowW + 18, at.y + size / 2 + 2);
+}
+
+/**
+ * Set a bold font that fits `text` in `max`: step the size down to `min`
+ * first, and only cut with "…" if it still doesn't fit. Returns the text.
+ */
+function fitName(ctx: CanvasRenderingContext2D, text: string, max: number, size: number, min: number): string {
+  let px = size;
+  ctx.font = `700 ${px}px ${FONT}`;
+  while (px > min && ctx.measureText(text).width > max) {
+    px -= 1;
+    ctx.font = `700 ${px}px ${FONT}`;
+  }
+  return fit(ctx, text, max);
+}
+
+const plainLetters = (word: string) => [...word.toUpperCase()].map((letter) => ({ letter, isBlank: false }));
+
+/**
+ * The zap bolt from the app's zap animation (ZapAnimation.tsx): a thin jagged
+ * stroke from the top edge to the bottom edge, leaning, with a white
+ * core and a soft yellow-and-white glow. Fixed points, so every card matches.
+ */
+function drawZapBolt(ctx: CanvasRenderingContext2D, cx: number, H: number) {
+  // The bolt leans: it enters `lean` px right of center at the top and leaves
+  // `lean` px left of center at the bottom, zigzagging around that diagonal.
+  const lean = 95;
+  const at = (t: number, jitter: number): [number, number] => [cx + lean - 2 * lean * t + jitter, t * H];
+  const main = [
+    at(0, 0),
+    at(0.12, 20),
+    at(0.27, -16),
+    at(0.4, 18),
+    at(0.55, -22),
+    at(0.7, 14),
+    at(0.85, -14),
+    at(1, 0),
+  ];
+  const line = (pts: [number, number][]) => {
+    const p = new Path2D();
+    pts.forEach(([x, y], i) => (i ? p.lineTo(x, y) : p.moveTo(x, y)));
+    return p;
+  };
+  const stroke = (p: Path2D, width: number, core: number, glow: number) => {
+    ctx.shadowColor = "rgba(255, 204, 0, 0.8)";
+    ctx.shadowBlur = glow;
+    ctx.strokeStyle = YELLOW;
+    ctx.lineWidth = width;
+    ctx.stroke(p);
+    ctx.shadowColor = "rgba(255, 255, 255, 0.35)";
+    ctx.shadowBlur = glow * 2;
+    ctx.stroke(p);
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+    ctx.lineWidth = core;
+    ctx.stroke(p);
+  };
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  stroke(line(main), 4, 1.5, 8);
+  ctx.restore();
+}
+
+export function drawChallengeCard(
+  ctx: CanvasRenderingContext2D,
+  d: ChallengeCardData,
+  img: CardImages,
+  finish: BonusFinish = "flat",
+) {
+  const W = MOVE_CARD_WIDTH;
+  const H = MOVE_CARD_HEIGHT;
+  ctx.fillStyle = BG;
+  ctx.fillRect(0, 0, W, H);
+  if (img.bg && img.bg.naturalWidth > 0) {
+    // The app's tile background, darkened like body in index.css.
+    ctx.drawImage(img.bg, 0, 0, W, H);
+    const shade = ctx.createLinearGradient(0, 0, 0, H);
+    shade.addColorStop(0, "rgba(0, 0, 0, 0.2)");
+    shade.addColorStop(1, "rgba(0, 0, 0, 0.35)");
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // A soft yellow glow behind the VS.
+  const glow = ctx.createRadialGradient(W / 2, 285, 0, W / 2, 285, 420);
+  glow.addColorStop(0, "rgba(255, 204, 0, 0.1)");
+  glow.addColorStop(1, "rgba(255, 204, 0, 0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+
+  // The zap bolt, top to bottom, behind everything else.
+  drawZapBolt(ctx, W / 2, H);
+
+  // The full WORDS WITH ZAPS tile logo across the top.
+  if (img.logo && img.logo.naturalWidth > 0) {
+    const lw = 1000;
+    const lh = (lw * img.logo.naturalHeight) / img.logo.naturalWidth;
+    ctx.drawImage(img.logo, (W - lw) / 2, 42, lw, lh);
+  } else {
+    drawLockup(ctx, null, { cx: W / 2, y: 44 });
+  }
+
+  // The two players, facing each other. Names get half the card each.
+  const avatar = 150;
+  const cy = 270;
+  const cols = [W / 2 - 300, W / 2 + 300];
+  const people = [d.challenger, d.opponent];
+  const pics = [img.a, img.b];
+  people.forEach((p, i) => {
+    // A warm halo behind each player.
+    const halo = ctx.createRadialGradient(cols[i], cy, avatar / 2 - 10, cols[i], cy, avatar / 2 + 95);
+    halo.addColorStop(0, `rgba(255, 204, 0, ${i === 1 ? 0.16 : 0.1})`);
+    halo.addColorStop(1, "rgba(255, 204, 0, 0)");
+    ctx.fillStyle = halo;
+    ctx.fillRect(cols[i] - 200, cy - 200, 400, 400);
+
+    drawAvatar(ctx, pics[i], p.name, cols[i], cy, avatar);
+    ctx.save();
+    ctx.shadowColor = "rgba(255, 204, 0, 0.5)";
+    ctx.shadowBlur = i === 1 ? 10 : 6;
+    ctx.beginPath();
+    ctx.arc(cols[i], cy, avatar / 2 + 5, 0, Math.PI * 2);
+    ctx.strokeStyle = i === 1 ? YELLOW : "rgba(255, 255, 255, 0.3)";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.restore();
+    const name = fitName(ctx, p.name, 540, 30, 20);
+    ctx.fillStyle = "#f5f5f5";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText(name, cols[i], cy + avatar / 2 + 52);
+    drawLabel(ctx, i === 0 ? "CHALLENGER" : "YOUR MOVE", cols[i], cy + avatar / 2 + 84, i === 0 ? MUTED : YELLOW, "center");
+  });
+
+  // VS centered on each player's whole block: ring top to label baseline.
+  const blockTop = cy - avatar / 2 - 5;
+  const blockBottom = cy + avatar / 2 + 84;
+  ctx.font = `700 76px ${FONT}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText("VS", W / 2, (blockTop + blockBottom) / 2 + 3);
+
+  // The opening.
+  const oy = 494;
+  if (d.opening.kind === "move") {
+    drawWordWithPoints(
+      ctx,
+      d.opening.letters ?? plainLetters(d.opening.word),
+      d.opening.points,
+      { cx: W / 2, y: oy },
+      52,
+      760,
+      d.opening.bonus ? bonusKind(d.opening.word) : undefined,
+      finish,
+    );
+  } else {
+    ctx.font = `700 28px ${FONT}`;
+    ctx.fillStyle = "#cfcfcf";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const spaced = ctx as CanvasRenderingContext2D & { letterSpacing?: string };
+    if ("letterSpacing" in ctx) spaced.letterSpacing = "6px";
+    // Nudge right by half the trailing letter space so it stays centered.
+    ctx.fillText(d.opening.kind === "swap" ? "SWAP" : "PASS", W / 2 + 3, oy + 24);
+    if ("letterSpacing" in ctx) spaced.letterSpacing = "0px";
+  }
+
+  drawFooter(ctx, 100, W - 100, H - 26);
+}
+
+export function drawResultCard(
+  ctx: CanvasRenderingContext2D,
+  d: ResultCardData,
+  img: CardImages,
+  finish: BonusFinish = "flat",
+) {
+  const W = MOVE_CARD_WIDTH;
+  const H = MOVE_CARD_HEIGHT;
+  ctx.fillStyle = BG;
+  ctx.fillRect(0, 0, W, H);
+
+  // The final board, left.
+  const boardSize = 540;
+  drawBoard(
+    ctx,
+    { word: "", points: 0, board: d.board, placed: [], playerName: "", opponentName: "", playerScore: 0, opponentScore: 0 },
+    45,
+    (H - boardSize) / 2,
+    boardSize,
+    new Map(),
+  );
+
+  const rx = 655;
+  const rw = W - rx - 50;
+  drawLockup(ctx, img.logo, { x: rx, y: 52 });
+
+  const won = d.outcome === "won";
+  drawLabel(ctx, won ? "WINNER" : "TIED GAME", rx, 150, won ? YELLOW : "#cfcfcf");
+
+  if (won) {
+    // The winner, big.
+    const av = 84;
+    drawAvatar(ctx, img.a, d.me.name, rx + av / 2, 176 + av / 2, av);
+    ctx.beginPath();
+    ctx.arc(rx + av / 2, 176 + av / 2, av / 2 + 4, 0, Math.PI * 2);
+    ctx.strokeStyle = YELLOW;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    const name = fitName(ctx, d.me.name, rw - av - 24, 36, 22);
+    ctx.fillStyle = "#f5f5f5";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(name, rx + av + 22, 176 + av / 2 + 2);
+  } else {
+    // Both players, one row each.
+    [d.me, d.opponent].forEach((p, i) => {
+      const y = 170 + i * 52;
+      drawAvatar(ctx, i === 0 ? img.a : img.b, p.name, rx + 22, y + 22, 44);
+      const name = fitName(ctx, p.name, rw - 64, 26, 20);
+      ctx.fillStyle = "#f5f5f5";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(name, rx + 60, y + 23);
+    });
+  }
+
+  // Final score.
+  const sy = 352;
+  ctx.textBaseline = "alphabetic";
+  ctx.textAlign = "left";
+  ctx.font = `700 92px ${FONT}`;
+  const a = d.me.score.toLocaleString();
+  const b = d.opponent.score.toLocaleString();
+  ctx.fillStyle = won ? YELLOW : "#f5f5f5";
+  ctx.fillText(a, rx - 4, sy);
+  let x = rx - 4 + ctx.measureText(a).width;
+  ctx.fillStyle = "#5a5a5a";
+  ctx.font = `600 64px ${FONT}`;
+  ctx.fillText(" – ", x, sy - 8);
+  x += ctx.measureText(" – ").width;
+  ctx.font = `700 92px ${FONT}`;
+  ctx.fillStyle = "#f5f5f5";
+  ctx.fillText(b, x, sy);
+
+  if (won) {
+    // Who they beat.
+    ctx.font = `600 20px ${FONT}`;
+    ctx.fillStyle = MUTED;
+    ctx.textBaseline = "middle";
+    ctx.fillText("vs", rx, sy + 36);
+    drawAvatar(ctx, img.b, d.opponent.name, rx + 44, sy + 35, 28);
+    ctx.fillStyle = "#cfcfcf";
+    ctx.fillText(fit(ctx, d.opponent.name, rw - 70), rx + 66, sy + 36);
+  }
+
+  if (d.wordsPlayed) {
+    // On the same row as BEST WORD, at the right edge.
+    drawLabel(ctx, `${d.wordsPlayed} WORDS PLAYED`, rx + rw, sy + 96, MUTED, "right");
+  }
+  if (d.bestWord) {
+    drawLabel(ctx, "BEST WORD", rx, sy + 96, MUTED);
+    drawWordWithPoints(
+      ctx,
+      plainLetters(d.bestWord.word),
+      d.bestWord.points,
+      { x: rx, y: sy + 112 },
+      46,
+      rw,
+      d.bestWord.bonus ? bonusKind(d.bestWord.word) : undefined,
+      finish,
+    );
+  }
+  drawFooter(ctx, rx, rx + rw, H - 30);
+}
+
+export function challengeCardAlt(d: ChallengeCardData): string {
+  const opening =
+    d.opening.kind === "move"
+      ? `opened with ${d.opening.word.toUpperCase()} for ${d.opening.points} points`
+      : d.opening.kind === "swap"
+        ? "opened with a tile swap"
+        : "opened with a pass";
+  return `${d.challenger.name} challenged ${d.opponent.name} to Words With Zaps and ${opening}.`;
+}
+
+export function resultCardAlt(d: ResultCardData): string {
+  const score = `${d.me.score} to ${d.opponent.score}`;
+  const best = d.bestWord ? ` Best word: ${d.bestWord.word.toUpperCase()} (${d.bestWord.points} points).` : "";
+  return d.outcome === "won"
+    ? `${d.me.name} beat ${d.opponent.name} ${score} in Words With Zaps.${best}`
+    : `${d.me.name} and ${d.opponent.name} tied ${score} in Words With Zaps.${best}`;
+}
+
+async function renderCard(
+  draw: (ctx: CanvasRenderingContext2D, img: CardImages) => void,
+  pics: [string?, string?],
+  logoSrc = "/assets/wwz_logo_abbr_horiz.png",
+  bgSrc?: string,
+) {
+  try {
+    await Promise.all([document.fonts.load(`700 40px "Space Grotesk"`), document.fonts.load(`600 20px "Space Grotesk"`)]);
+  } catch {
+    // Falls back to the system font.
+  }
+  const [logo, a, b, bg] = await Promise.all([
+    loadImage(logoSrc),
+    loadAvatar(pics[0]),
+    loadAvatar(pics[1]),
+    bgSrc ? loadImage(bgSrc) : null,
+  ]);
+  const canvas = document.createElement("canvas");
+  canvas.width = MOVE_CARD_WIDTH;
+  canvas.height = MOVE_CARD_HEIGHT;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas not available");
+  draw(ctx, { logo, a, b, bg });
+  return new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Could not draw the snapshot"))), "image/png"),
+  );
+}
+
+export const renderChallengeCard = (d: ChallengeCardData, finish: BonusFinish = "flat") =>
+  renderCard(
+    (ctx, img) => drawChallengeCard(ctx, d, img, finish),
+    [d.challenger.picture, d.opponent.picture],
+    // 2× PNG of wwz_logo_full_horiz.svg (the SVG embeds images, which can
+    // block canvas export in Safari).
+    "/assets/wwz_logo_full_horiz.png",
+    // The body background (black_tile_bg.svg), pre-drawn at card size.
+    "/assets/card_tile_bg.png",
+  );
+
+export const renderResultCard = (d: ResultCardData, finish: BonusFinish = "flat") =>
+  renderCard((ctx, img) => drawResultCard(ctx, d, img, finish), [d.me.picture, d.opponent.picture]);

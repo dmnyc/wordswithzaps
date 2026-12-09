@@ -95,16 +95,30 @@
     }
 }
 
-/* Bonus word tile (bitcoin/nostr easter egg) */
-.tile.placed.bonus-word {
-    background: linear-gradient(145deg, #ffdb33, #ccaa00);
+/* Bonus words: Bitcoin words flat orange, Nostr words flat purple, with the
+   same soft shading as the cream tiles and white letters (docs/STYLE_GUIDE.md,
+   "Flat bonus colors"). The 2.0 metal is drawn only on snapshots for now. */
+.tile.placed.bonus-word,
+.tile.placed.bonus-word:hover {
     box-shadow:
         0 1px 2px rgba(0, 0, 0, 0.2),
-        inset 0 1px 0 rgba(255, 255, 255, 0.35);
+        inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
 
-.tile.placed.bonus-word:hover {
-    background: linear-gradient(145deg, #ffdb33, #ccaa00);
+.tile.placed.bonus-bitcoin,
+.tile.placed.bonus-bitcoin:hover {
+    background: linear-gradient(145deg, #f7931a, #d57e16);
+}
+
+.tile.placed.bonus-nostr,
+.tile.placed.bonus-nostr:hover {
+    background: linear-gradient(145deg, #8a5cf6, #774fd4);
+}
+
+.tile.bonus-word .tile-letter,
+.tile.bonus-word .tile-value {
+    color: #ffffff;
+    text-shadow: 0 1px 1px rgba(0, 0, 0, 0.22);
 }
 
 /* Board tiles scale with cell size */
@@ -142,10 +156,23 @@
     pointer-events: none;
 }
 
-/* The easter-egg gold wins over the blank face; the ring stays. */
-.tile.placed.blank.bonus-word,
-.tile.placed.blank.bonus-word:hover {
-    background: linear-gradient(145deg, #ffdb33, #ccaa00);
+/* The family color wins over the blank face; the ring turns white. */
+.tile.placed.blank.bonus-bitcoin,
+.tile.placed.blank.bonus-bitcoin:hover {
+    background: linear-gradient(145deg, #f7931a, #d57e16);
+}
+
+.tile.placed.blank.bonus-nostr,
+.tile.placed.blank.bonus-nostr:hover {
+    background: linear-gradient(145deg, #8a5cf6, #774fd4);
+}
+
+.tile.blank.bonus-word::after {
+    border-color: rgba(255, 255, 255, 0.7);
+}
+
+.tile.blank.bonus-word .tile-letter {
+    color: #ffffff;
 }
 
 /* Mobile responsive breakpoints */

@@ -28,16 +28,28 @@ const UPLOAD_TIMEOUT_MS = 45000;
  * upload fails or takes too long, so the caller can say so instead of
  * posting something other than what was previewed.
  */
-export async function uploadMoveCard(
+export function uploadMoveCard(
   png: Blob,
   data: MoveCardData,
+  timeoutMs: number = UPLOAD_TIMEOUT_MS,
+): Promise<MediaAttachment> {
+  return uploadSnapshot(png, { description: `Words With Zaps: ${data.word}`, alt: moveCardAlt(data) }, timeoutMs);
+}
+
+/**
+ * Upload any snapshot (move, challenge or result card, all 1200×630) the
+ * player already saw. Throws on failure or timeout, like uploadMoveCard.
+ */
+export async function uploadSnapshot(
+  png: Blob,
+  info: { description: string; alt: string },
   timeoutMs: number = UPLOAD_TIMEOUT_MS,
 ): Promise<MediaAttachment> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const blob = await uploadToBlossom(png, {
-      description: `Words With Zaps: ${data.word}`,
+      description: info.description,
       signal: controller.signal,
     });
     return {
@@ -46,7 +58,7 @@ export async function uploadMoveCard(
       size: blob.size || png.size,
       mime: "image/png",
       dim: `${MOVE_CARD_WIDTH}x${MOVE_CARD_HEIGHT}`,
-      alt: moveCardAlt(data),
+      alt: info.alt,
     };
   } catch (err) {
     if (controller.signal.aborted) throw new Error("the upload timed out");

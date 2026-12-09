@@ -9,7 +9,15 @@ import { useEffect, useState } from "react";
 import { ZapNudgeModal } from "../components/ZapNudgeModal";
 import { buildTurnShareText } from "../utils/turnShareText";
 import type { BoardTile } from "../types/game";
-import { renderMoveCard, moveCardAlt, type MoveCardData } from "../utils/moveCard";
+import {
+  renderMoveCard,
+  renderChallengeCard,
+  renderResultCard,
+  moveCardAlt,
+  type MoveCardData,
+  type ChallengeCardData,
+  type ResultCardData,
+} from "../utils/moveCard";
 
 const BASE: Record<string, string | BoardTile> = {
   "4,7": "K",
@@ -79,7 +87,8 @@ const DEMO_OPPONENT = "a".repeat(64);
 const DEMO_NPUB = "npub1424242424242424242424242424242424242424242424242424qamrcaj";
 const DEMO_LINK = "https://www.wordswithzaps.top/?gameId=6bf81bf9-219d-4e13-a900-dafc75dae915";
 
-// &bonus=1: Bitcoin and Nostr bonus words, today's card beside the 2.0 colors.
+// &bonus=1: Bitcoin and Nostr bonus words: the old yellow, flat colors (1.12)
+// and the bonus-word metal (2.0).
 const BONUS_SAMPLES: MoveCardData[] = [
   SAMPLES[2],
   {
@@ -114,23 +123,27 @@ const BONUS_SAMPLES: MoveCardData[] = [
 ];
 
 function BonusCompare() {
-  const [pairs, setPairs] = useState<[string, string][]>([]);
+  const [pairs, setPairs] = useState<string[][]>([]);
   useEffect(() => {
     Promise.all(
       BONUS_SAMPLES.map(async (s) => {
-        const [a, b] = await Promise.all([renderMoveCard(s), renderMoveCard(s, { bonusColors: true })]);
-        return [URL.createObjectURL(a), URL.createObjectURL(b)] as [string, string];
+        const blobs = await Promise.all([
+          renderMoveCard(s, { bonusColors: false }),
+          renderMoveCard(s, { bonusColors: "flat" }),
+          renderMoveCard(s, { bonusColors: "metal" }),
+        ]);
+        return blobs.map((b) => URL.createObjectURL(b));
       }),
     ).then(setPairs);
   }, []);
   return (
     <div style={{ padding: 24, display: "grid", gap: 28, color: "#ccc" }}>
-      {pairs.map(([a, b], i) => (
-        <div key={a} className="bonus-pair" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-          {[a, b].map((u, j) => (
+      {pairs.map((row, i) => (
+        <div key={row[0]} className="bonus-pair" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16 }}>
+          {row.map((u, j) => (
             <figure key={u} style={{ margin: 0 }}>
               <figcaption style={{ fontSize: 14, marginBottom: 6 }}>
-                {BONUS_SAMPLES[i].word}: {j === 0 ? "today" : "2.0 colors"}
+                {BONUS_SAMPLES[i].word}: {["old yellow", "flat (1.12)", "metal (2.0)"][j]}
               </figcaption>
               <img src={u} alt="" style={{ width: "100%", borderRadius: 10, display: "block" }} />
             </figure>
@@ -141,8 +154,172 @@ function BonusCompare() {
   );
 }
 
+// &avatars=1: today's card beside one with the players' pictures. The last
+// sample's opponent picture can't load, to show the initial fallback.
+const PIC_DANIEL = "https://api.dicebear.com/9.x/adventurer/png?seed=Daniel&size=128";
+const PIC_SETH = "https://robohash.org/seth.png?size=128x128&set=set4";
+const AVATAR_SAMPLES: [MoveCardData, string][] = [
+  [{ ...SAMPLES[0], playerPicture: PIC_DANIEL, opponentPicture: PIC_SETH }, "both pictures"],
+  [{ ...BONUS_SAMPLES[1], playerPicture: PIC_DANIEL, opponentPicture: PIC_SETH }, "both pictures"],
+  [
+    { ...SAMPLES[2], playerPicture: PIC_SETH, opponentPicture: "https://example.invalid/missing.png" },
+    "opponent's picture won't load",
+  ],
+  [
+    {
+      ...SAMPLES[0],
+      playerName: "Satoshi's Ghostwriter ⚡ Plebchain",
+      opponentName: "The Honorable Professor Fiatjaf III",
+      playerPicture: PIC_DANIEL,
+      opponentPicture: PIC_SETH,
+    },
+    "long names",
+  ],
+];
+
+function AvatarCompare() {
+  const [pairs, setPairs] = useState<[string, string][]>([]);
+  useEffect(() => {
+    Promise.all(
+      AVATAR_SAMPLES.map(async ([s]) => {
+        // 2.0 colors wherever there's a Bitcoin or Nostr word.
+        const bonusColors = "flat" as const;
+        const [a, b] = await Promise.all([
+          renderMoveCard(s, { bonusColors }),
+          renderMoveCard(s, { bonusColors, avatars: true }),
+        ]);
+        return [URL.createObjectURL(a), URL.createObjectURL(b)] as [string, string];
+      }),
+    ).then(setPairs);
+  }, []);
+  return (
+    <div style={{ padding: 24, display: "grid", gap: 28, color: "#ccc" }}>
+      {pairs.map(([a, b], i) => (
+        <div key={a} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+          {[a, b].map((u, j) => (
+            <figure key={u} style={{ margin: 0 }}>
+              <figcaption style={{ fontSize: 14, marginBottom: 6 }}>
+                {j === 0 ? "Today" : `With avatars: ${AVATAR_SAMPLES[i][1]}`}
+              </figcaption>
+              <img src={u} alt="" style={{ width: "100%", borderRadius: 10, display: "block" }} />
+            </figure>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// &cards=1: the challenge card and the end-of-game cards.
+const LONG_A = "Satoshi's Ghostwriter ⚡ Plebchain";
+const LONG_B = "The Honorable Professor Fiatjaf III";
+const CARD_SAMPLES: [string, () => Promise<Blob>][] = [
+  [
+    "Challenge, opened with a word",
+    () =>
+      renderChallengeCard({
+        challenger: { name: "Daniel", picture: PIC_DANIEL },
+        opponent: { name: "Seth", picture: PIC_SETH },
+        opening: { kind: "move", word: "QUIXOTIC", points: 98 },
+      } satisfies ChallengeCardData),
+  ],
+  [
+    "Challenge, opened with a Nostr word",
+    () =>
+      renderChallengeCard({
+        challenger: { name: "Daniel", picture: PIC_DANIEL },
+        opponent: { name: "Seth", picture: PIC_SETH },
+        opening: { kind: "move", word: "RELAY", points: 44, bonus: true },
+      }),
+  ],
+  [
+    "Challenge, long names, opened with a pass, no pictures",
+    () =>
+      renderChallengeCard({
+        challenger: { name: LONG_A },
+        opponent: { name: LONG_B },
+        opening: { kind: "pass" },
+      }),
+  ],
+  [
+    "Challenge, opened with a tile swap",
+    () =>
+      renderChallengeCard({
+        challenger: { name: "Daniel", picture: PIC_DANIEL },
+        opponent: { name: "Seth", picture: PIC_SETH },
+        opening: { kind: "swap" },
+      }),
+  ],
+  [
+    "Winner",
+    () =>
+      renderResultCard({
+        outcome: "won",
+        me: { name: "Daniel", picture: PIC_DANIEL, score: 312 },
+        opponent: { name: "Seth", picture: PIC_SETH, score: 280 },
+        board: SAMPLES[0].board,
+        bestWord: { word: "QUIXOTIC", points: 98 },
+        wordsPlayed: 23,
+      } satisfies ResultCardData),
+  ],
+  [
+    "Winner, long names",
+    () =>
+      renderResultCard({
+        outcome: "won",
+        me: { name: LONG_A, picture: PIC_DANIEL, score: 1204 },
+        opponent: { name: LONG_B, picture: PIC_SETH, score: 998 },
+        board: SAMPLES[0].board,
+        bestWord: { word: "BITCOIN", points: 76, bonus: true },
+        wordsPlayed: 31,
+      }),
+  ],
+  [
+    "Tie",
+    () =>
+      renderResultCard({
+        outcome: "tied",
+        me: { name: "Daniel", picture: PIC_DANIEL, score: 280 },
+        opponent: { name: "Seth", picture: PIC_SETH, score: 280 },
+        board: SAMPLES[0].board,
+        bestWord: { word: "KITE", points: 14 },
+        wordsPlayed: 19,
+      }),
+  ],
+];
+
+function ResultCards() {
+  const [urls, setUrls] = useState<string[]>([]);
+  useEffect(() => {
+    Promise.all(CARD_SAMPLES.map(([, render]) => render())).then((blobs) =>
+      setUrls(blobs.map((b) => URL.createObjectURL(b))),
+    );
+  }, []);
+  return (
+    <div style={{ padding: 24, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24, color: "#ccc" }}>
+      {urls.map((u, i) => (
+        <figure key={u} style={{ margin: 0 }}>
+          <figcaption style={{ fontSize: 14, marginBottom: 6 }}>{CARD_SAMPLES[i][0]}</figcaption>
+          <img src={u} alt="" style={{ width: "100%", borderRadius: 10, display: "block" }} />
+        </figure>
+      ))}
+    </div>
+  );
+}
+
 export default function MoveCardDemo() {
-  return new URLSearchParams(window.location.search).get("bonus") === "1" ? <BonusCompare /> : <MoveCards />;
+  // Plain black page, without the app's tile background, so only the cards show.
+  useEffect(() => {
+    const prev = document.body.style.background;
+    document.body.style.background = "#000";
+    return () => {
+      document.body.style.background = prev;
+    };
+  }, []);
+  const q = new URLSearchParams(window.location.search);
+  if (q.get("cards") === "1") return <ResultCards />;
+  if (q.get("avatars") === "1") return <AvatarCompare />;
+  return q.get("bonus") === "1" ? <BonusCompare /> : <MoveCards />;
 }
 
 function MoveCards() {
