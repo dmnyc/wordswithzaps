@@ -44,6 +44,14 @@
     height: 26px;
 }
 
+.app.game-mode .nav-logo.full {
+    display: none;
+}
+
+.app.game-mode .nav-logo.abbr {
+    display: block;
+}
+
 .nav-right {
     display: flex;
     align-items: center;

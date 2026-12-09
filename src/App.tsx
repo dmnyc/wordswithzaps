@@ -16,6 +16,10 @@ import ZapAnimation from "./components/ZapAnimation";
 import { sendPayment } from "./wallet/walletManager";
 import { rebroadcastGame } from "./nostr/games";
 import { startSubscriptions, stopSubscriptions } from "./nostr/zapReceipts";
+import {
+  startUserGamesSync,
+  stopUserGamesSync,
+} from "./stores/userGamesStore";
 import { clearGamestrCache } from "./nostr/gamestr";
 import { getZapAnimationEnabled } from "./settings/appSettings";
 import "./index.css";
@@ -510,14 +514,19 @@ function App() {
     };
   }, [pendingEnrichment]);
 
-  // Start/stop zap notification subscriptions based on connection state
+  // Start/stop zap notification & user game subscriptions based on connection state
   useEffect(() => {
     if (isConnected && user?.pubkey) {
       startSubscriptions(user.pubkey);
+      startUserGamesSync(user.pubkey);
     } else {
       stopSubscriptions();
+      stopUserGamesSync();
     }
-    return () => stopSubscriptions();
+    return () => {
+      stopSubscriptions();
+      stopUserGamesSync();
+    };
   }, [isConnected, user?.pubkey]);
 
   const handleConnected = () => {

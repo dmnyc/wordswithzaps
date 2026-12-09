@@ -314,16 +314,6 @@ function drawTile(
     ctx.textAlign = "right";
     ctx.textBaseline = "alphabetic";
     ctx.fillText(String(value), x + size * (1 - 3 / 36), y + size * (1 - 4 / 36));
-  } else if (!opts.lit || bonus) {
-    // The blank tile's dashed ring (white on a bonus word).
-    ctx.save();
-    ctx.setLineDash([size * 0.08, size * 0.06]);
-    ctx.strokeStyle = bonus ? "#ffffff" : "rgba(31, 111, 139, 0.45)";
-    if (bonus) ctx.globalAlpha = 0.6;
-    ctx.lineWidth = Math.max(1, size * 0.035);
-    roundRect(ctx, x + size * 0.11, y + size * 0.11, size * 0.78, size * 0.78, r * 0.7);
-    ctx.stroke();
-    ctx.restore();
   }
   ctx.restore();
 }

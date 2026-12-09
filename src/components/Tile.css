@@ -135,8 +135,8 @@
     font-size: calc(var(--cell-size, 36px) * 0.225);
 }
 
-/* Blank tiles: a paler face, a teal letter and a dashed ring, so a played
-   blank reads as "worth 0, stands in for this letter" at a glance. */
+/* Blank tiles: a paler face and a teal letter (with no point value), so a
+   played blank reads as "worth 0, stands in for this letter" at a glance. */
 .tile.blank,
 .tile.placed.blank,
 .tile.placed.blank:hover {
@@ -147,16 +147,7 @@
     color: #1f6f8b;
 }
 
-.tile.blank::after {
-    content: "";
-    position: absolute;
-    inset: 11%;
-    border: 1.5px dashed rgba(31, 111, 139, 0.55);
-    border-radius: 2px;
-    pointer-events: none;
-}
-
-/* The family color wins over the blank face; the ring turns white. */
+/* The family color wins over the blank face on bonus words. */
 .tile.placed.blank.bonus-bitcoin,
 .tile.placed.blank.bonus-bitcoin:hover {
     background: linear-gradient(145deg, #f7931a, #d57e16);
@@ -165,10 +156,6 @@
 .tile.placed.blank.bonus-nostr,
 .tile.placed.blank.bonus-nostr:hover {
     background: linear-gradient(145deg, #8a5cf6, #774fd4);
-}
-
-.tile.blank.bonus-word::after {
-    border-color: rgba(255, 255, 255, 0.7);
 }
 
 .tile.blank.bonus-word .tile-letter {

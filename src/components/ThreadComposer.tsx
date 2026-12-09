@@ -530,16 +530,18 @@ export default function ThreadComposer({
             <span className="tc-hint">Public on Nostr · ⌘/Ctrl+Enter to post</span>
           )}
         </div>
-        <EmojiButton
-          open={emojiOpen}
-          onToggle={() => setEmojiOpen((o) => !o)}
-          disabled={disabled || busy}
-        />
         {nearLimit && (
           <span className={`tc-counter${length >= maxLength ? " full" : ""}`}>
             {length}/{maxLength}
           </span>
         )}
+        <EmojiButton
+          open={emojiOpen}
+          onToggle={() => setEmojiOpen((o) => !o)}
+          disabled={disabled || busy}
+        />
+      </div>
+      <div className="tc-actions">
         {phase.kind === "countdown" ? (
           <>
             <button type="button" className="tc-btn cancel" onClick={cancelCountdown}>

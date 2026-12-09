@@ -51,6 +51,7 @@ import {
 } from "../settings/appSettings";
 import { updateGamestrAfterGame, isGamePublished } from "../nostr/gamestr";
 import ZapNudgeModal from "./ZapNudgeModal";
+import { NudgeModal } from "./NudgeModal";
 import GameThreadModal from "./GameThreadModal";
 import { buildShareLink } from "../utils/shareUrl";
 import type { RackReturnFlight } from "../utils/rackMotion";
@@ -62,7 +63,13 @@ import { ZTileLoader } from "./ZTileLoader";
 import { detectAchievement, type Achievement } from "../utils/achievements";
 import { nip19 } from "nostr-tools";
 import { fetchProfile } from "../nostr/profiles";
-import { canDeclareAbandoned } from "../utils/gameDecay";
+import { canDeclareAbandoned, getDecayTier } from "../utils/gameDecay";
+import {
+  countOtherGamesWaitingOnMe,
+  normalizeTimestampSeconds,
+} from "../utils/userGames";
+import { useUserGames } from "../hooks/useUserGames";
+import { patchUserGameState } from "../stores/userGamesStore";
 import { computeGameEndStats, type GameEndStats } from "../utils/gameStats";
 import DevTools from "./DevTools";
 import TileBagInspector from "./TileBagInspector";
@@ -229,6 +236,62 @@ export function GameView({
   const isCreator = gameState?.meta.playerOne === myPubkey;
   const { zapUser, state: walletState, bitcoinConnectConnected } = useWallet();
   const isWalletConnected = walletState.connected || bitcoinConnectConnected;
+  const { games: userGames } = useUserGames();
+  const [showNudgeModal, setShowNudgeModal] = useState(false);
+
+  const otherWaitingGamesCount = useMemo(
+    () => countOtherGamesWaitingOnMe(userGames, myPubkey, gameId),
+    [userGames, myPubkey, gameId],
+  );
+
+  const currentGameSummary = useMemo(
+    () => userGames.find((g) => g.gameId === gameId) ?? null,
+    [userGames, gameId],
+  );
+
+  const lastMoveUpdatedAt = useMemo(
+    () =>
+      normalizeTimestampSeconds(gameState?.turn.timestamp) ||
+      currentGameSummary?.updatedAt ||
+      0,
+    [gameState?.turn.timestamp, currentGameSummary?.updatedAt],
+  );
+
+  const opponentDecay = useMemo(() => {
+    if (!gameState || isMyTurn || gameState.meta.status !== "active") {
+      return null;
+    }
+    if (!lastMoveUpdatedAt) return null;
+    return getDecayTier(lastMoveUpdatedAt);
+  }, [gameState, isMyTurn, lastMoveUpdatedAt]);
+
+  const canNudgeOpponent = Boolean(
+    opponentDecay && opponentDecay.tier !== "fresh",
+  );
+
+  useEffect(() => {
+    if (!gameState) return;
+    const history = Array.isArray(gameState.scoring?.history)
+      ? gameState.scoring.history
+      : [];
+    const lastMove = history[history.length - 1];
+    patchUserGameState({
+      gameId,
+      activePlayer: gameState.turn.activePlayer,
+      status: gameState.meta.status,
+      updatedAt: lastMoveUpdatedAt || undefined,
+      p1Score: gameState.scoring.p1Score,
+      p2Score: gameState.scoring.p2Score,
+      lastMoveWord: lastMove ? lastMove.word : null,
+      lastMoveScore: lastMove?.score,
+      lastMovePlayer: lastMove?.player,
+      winner: gameState.meta.winner,
+    });
+  }, [
+    gameId,
+    gameState,
+    lastMoveUpdatedAt,
+  ]);
 
   const gameThreadContext = useMemo<GameThreadContext | undefined>(() => {
     const playerOne = gameState?.meta.playerOne;
@@ -291,6 +354,7 @@ export function GameView({
     gameThreadContext,
     gameState?.turn.index,
     showZapModal,
+    showNudgeModal,
     showGameOverModal,
   ]);
 
@@ -1352,17 +1416,100 @@ export function GameView({
     ],
   );
 
+  const handleNudgeConfirm = useCallback(
+    async (options: {
+      zapAmount: number;
+      shareMode: ShareMode;
+      replyTo?: string;
+      publicMessage: string;
+      zapComment: string;
+    }) => {
+      if (!opponentPubkey) return;
+
+      const zapPromise =
+        options.zapAmount > 0 && isWalletConnected
+          ? zapUser({
+              recipientPubkey: opponentPubkey,
+              amountSats: options.zapAmount,
+              gameId,
+              gameAddress,
+              moveDescription: options.zapComment,
+            })
+              .then(() => {
+                triggerZapAnimation();
+                onToast?.(
+                  `Sent ${options.zapAmount} sat${options.zapAmount === 1 ? "" : "s"}!`,
+                  "success",
+                );
+              })
+              .catch((err) => {
+                const msg = err instanceof Error ? err.message : String(err);
+                onToast?.(`Zap failed: ${msg}`, "error");
+              })
+          : null;
+
+      const hadExistingThread = Boolean(gameThread);
+      const sharePromise =
+        options.shareMode !== "none"
+          ? publishShareMessage({
+              text: options.publicMessage,
+              shareMode: options.shareMode as Exclude<ShareMode, "none">,
+              recipientPubkey: opponentPubkey,
+              replyTo: options.replyTo,
+              gameContext: gameThreadContext,
+              gameThread,
+            })
+              .then((result) => {
+                if (result.thread) {
+                  setGameThread(result.thread);
+                }
+                const label =
+                  options.shareMode === "public-thread"
+                    ? hadExistingThread ||
+                      (result.thread && result.thread.postCount > 1)
+                      ? "Posted nudge to game thread"
+                      : "Started game thread on Nostr"
+                    : "Posted nudge to Nostr";
+                onToast?.(label, "success");
+              })
+              .catch((err) => {
+                const msg = err instanceof Error ? err.message : String(err);
+                onToast?.(`Share failed: ${msg}`, "error");
+              })
+          : null;
+
+      setShowNudgeModal(false);
+
+      const promises: Promise<void>[] = [];
+      if (zapPromise) promises.push(zapPromise);
+      if (sharePromise) promises.push(sharePromise);
+      if (promises.length > 0) void Promise.allSettled(promises);
+    },
+    [
+      opponentPubkey,
+      isWalletConnected,
+      zapUser,
+      gameId,
+      gameAddress,
+      triggerZapAnimation,
+      onToast,
+      gameThread,
+      gameThreadContext,
+    ],
+  );
+
   const handleForfeit = useCallback(() => {
     if (
       !isMyTurn &&
       gameState &&
-      canDeclareAbandoned(Math.floor(gameState.turn.timestamp / 1000))
+      lastMoveUpdatedAt > 0 &&
+      canDeclareAbandoned(lastMoveUpdatedAt)
     ) {
       setConfirmAction("abandon");
     } else {
       setConfirmAction("forfeit");
     }
-  }, [isMyTurn, gameState]);
+  }, [isMyTurn, gameState, lastMoveUpdatedAt]);
 
   const handleDeleteGame = useCallback(() => {
     if (!isCreator) return;
@@ -1652,6 +1799,7 @@ export function GameView({
           }
           forfeitDisabled={isLoading}
           onBackToLobby={onBackToLobby}
+          otherWaitingGamesCount={otherWaitingGamesCount}
           onZapUser={(pubkey, amount, message) => {
             zapUser({
               recipientPubkey: pubkey,
@@ -1748,8 +1896,11 @@ export function GameView({
         isLoading={isLoading}
         isMyTurn={isMyTurn}
         gameOver={gameState.meta.status !== "active"}
+        canNudge={canNudgeOpponent}
+        nudgeLabel={opponentDecay ? `Nudge (${opponentDecay.label})` : undefined}
         pendingScore={validation?.score}
         onPlay={handlePlay}
+        onNudge={() => setShowNudgeModal(true)}
         onPass={handlePass}
         onExchange={handleExchange}
         onClear={handleClear}
@@ -1758,6 +1909,29 @@ export function GameView({
       />
 
       <TileBagInspector tileBag={gameState.tileBag} />
+
+      {showNudgeModal && opponentDecay && opponentPubkey && (
+        <NudgeModal
+          open={showNudgeModal}
+          opponentName={opponentLabel}
+          opponentPubkey={opponentPubkey}
+          gameId={gameId}
+          gameLink={gameLink}
+          updatedAt={lastMoveUpdatedAt}
+          decay={opponentDecay}
+          walletConnected={isWalletConnected}
+          gameThread={gameThread}
+          loadingThread={loadingGameThread}
+          onZap={zapUser}
+          onConfirm={handleNudgeConfirm}
+          onDeclareAbandoned={() => {
+            setShowNudgeModal(false);
+            setConfirmAction("abandon");
+          }}
+          onClose={() => setShowNudgeModal(false)}
+          onOpenWalletSettings={onOpenWalletSettings}
+        />
+      )}
 
 
       <ExchangeTilesModal

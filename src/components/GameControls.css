@@ -70,6 +70,27 @@
     font-size: 14px;
 }
 
+.play-btn.nudge-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    background: rgba(255, 204, 0, 0.16);
+    color: #ffcc00;
+    box-shadow: inset 0 0 0 1px rgba(255, 204, 0, 0.45);
+}
+
+.play-btn.nudge-btn:not(:disabled):hover {
+    background: rgba(255, 204, 0, 0.24);
+    box-shadow: inset 0 0 0 1px rgba(255, 204, 0, 0.7);
+}
+
+.nudge-btn-icon {
+    width: 17px;
+    height: 17px;
+    flex-shrink: 0;
+}
+
 .play-btn-wrap {
     position: relative;
     display: inline-flex;
@@ -171,6 +192,10 @@
         font-weight: 700;
         border-radius: 10px;
         box-shadow: 0 4px 12px rgba(255, 204, 0, 0.3);
+    }
+
+    .play-btn.nudge-btn {
+        box-shadow: inset 0 0 0 1px rgba(255, 204, 0, 0.45);
     }
 
     .pending-score {
