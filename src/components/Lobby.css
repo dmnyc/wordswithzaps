@@ -405,7 +405,7 @@
 .wallet-prompt {
     text-align: center;
     padding: 16px 20px;
-    margin-bottom: 16px;
+    margin-bottom: 24px;
     background: rgba(255, 204, 0, 0.06);
     border: 1px solid rgba(255, 204, 0, 0.15);
     border-radius: 12px;
