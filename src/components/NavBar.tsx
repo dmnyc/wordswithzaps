@@ -3,13 +3,7 @@ import type { NDKUser } from "@nostr-dev-kit/ndk";
 import type { WalletProviderType } from "../types/wallet";
 
 import {
-  SparkLogo,
-  NwcLogo,
-  BitcoinConnectLogo,
-  EyeIcon,
-} from "./icons/WalletIcons";
-import { updateSetting } from "../settings/nostrSettings";
-import {
+  getBalanceHidden,
   getZapAnimationEnabled,
   setZapAnimationEnabled,
   getDefaultNostrClient,
@@ -18,6 +12,7 @@ import {
   setDevToolsVisible,
   getMoveCardsEnabled,
   setMoveCardsEnabled,
+  subscribeAppSettings,
 } from "../settings/appSettings";
 import NotificationBell from "./NotificationBell";
 import { NOSTR_CLIENTS } from "../utils/nostrClients";
@@ -39,8 +34,6 @@ import {
 import { presenceClass, usePresence } from "../hooks/usePresence";
 import "./NavBar.css";
 import PopNumber from "./motion/PopNumber";
-
-const BALANCE_HIDDEN_KEY = "wordswithzaps_balance_hidden";
 
 interface NavBarProps {
   user: NDKUser | null;
@@ -79,19 +72,6 @@ function readNavCollapsed(): boolean {
   } catch {
     return true;
   }
-}
-
-function WalletTypeIcon({ walletType }: { walletType?: WalletProviderType }) {
-  if (walletType === "spark") {
-    return <SparkLogo className="wallet-type-icon spark" />;
-  }
-  if (walletType === "nwc") {
-    return <NwcLogo className="wallet-type-icon nwc" />;
-  }
-  if (walletType === "bitcoin-connect") {
-    return <BitcoinConnectLogo className="wallet-type-icon bitcoin-connect" />;
-  }
-  return null;
 }
 
 export function NavBar({
@@ -155,19 +135,10 @@ export function NavBar({
     setZapAnimationOn(getZapAnimationEnabled());
     setNostrClient(getDefaultNostrClient());
   }, [menuOpen]);
-  const [walletMenuOpen, setWalletMenuOpen] = useState(false);
-  const [hideBalance, setHideBalance] = useState(() => {
-    if (typeof window === "undefined") return false;
-    try {
-      return localStorage.getItem(BALANCE_HIDDEN_KEY) === "true";
-    } catch {
-      return false;
-    }
-  });
+  const [hideBalance, setHideBalance] = useState(getBalanceHidden);
 
-  // Keep each menu mounted briefly after closing so it can animate out.
+  // Keep the menu mounted briefly after closing so it can animate out.
   const userMenu = usePresence(menuOpen, 150);
-  const walletMenu = usePresence(walletMenuOpen, 150);
 
   const [profileSnapshot, setProfileSnapshot] = useState<Record<
     string,
@@ -179,7 +150,6 @@ export function NavBar({
     const handleClickOutside = (event: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
         setMenuOpen(false);
-        setWalletMenuOpen(false);
       }
     };
 
@@ -188,14 +158,10 @@ export function NavBar({
   }, []);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(BALANCE_HIDDEN_KEY, String(hideBalance));
-      // Sync to relays
-      updateSetting("balanceHidden", hideBalance);
-    } catch {
-      // Ignore storage errors
-    }
-  }, [hideBalance]);
+    return subscribeAppSettings(() => {
+      setHideBalance(getBalanceHidden());
+    });
+  }, []);
 
   useEffect(() => {
     if (!user) {
@@ -238,8 +204,6 @@ export function NavBar({
   const picture = profile?.picture || profile?.image;
   const balanceKnown = walletBalance !== undefined && walletBalance !== null;
   const hasWallet = walletConnected || walletType !== "none";
-  const hasUsdb =
-    Boolean(walletUsdbBalance) && Number(walletUsdbBalance) > 0;
   const showUsdbPrimary = Boolean(
     walletType === "spark" && walletStableBalanceActive && walletUsdbBalance,
   );
@@ -250,14 +214,6 @@ export function NavBar({
       : hasWallet || walletLoading
         ? "..."
         : "Set up";
-  const walletTypeLabel =
-    walletType === "spark"
-      ? "Spark Wallet"
-      : walletType === "nwc"
-        ? "NWC Wallet"
-        : walletType === "bitcoin-connect"
-          ? "Bitcoin Connect"
-          : "No wallet connected";
 
   return (
     <nav className={`main-nav${collapsed ? " collapsed" : ""}`}>
@@ -303,10 +259,11 @@ export function NavBar({
             <button
               className={`wallet-status-btn ${hideBalance ? "balance-hidden" : ""}`}
               onClick={() => {
-                setWalletMenuOpen((prev) => !prev);
                 setMenuOpen(false);
+                onOpenWalletSettings();
               }}
-              title="Wallet"
+              title="Open Wallet"
+              aria-label="Open Wallet"
             >
               <img
                 src="/assets/bolt-yellow.svg"
@@ -325,57 +282,6 @@ export function NavBar({
                 </span>
               )}
             </button>
-            {walletMenu.mounted && (
-              <div
-                className={`wallet-menu t-dropdown ${presenceClass(walletMenu.state)}`}
-                data-origin="top-right"
-              >
-                <div className="wallet-menu-header">
-                  {walletType !== "none" && (
-                    <WalletTypeIcon walletType={walletType} />
-                  )}
-                  <span className="wallet-menu-title">{walletTypeLabel}</span>
-                </div>
-                {walletType === "spark" &&
-                  !hideBalance &&
-                  (walletStableBalanceActive || hasUsdb) && (
-                    <div className="wallet-menu-balances">
-                      <div className="wallet-menu-balance-row">
-                        <span>Sats</span>
-                        <span>
-                          {balanceKnown
-                            ? walletBalance.toLocaleString()
-                            : "..."}
-                        </span>
-                      </div>
-                      <div className="wallet-menu-balance-row usdb">
-                        <span>USDB</span>
-                        <span>${walletUsdbBalance ?? "0.00"}</span>
-                      </div>
-                    </div>
-                  )}
-                {walletType !== "none" && (
-                  <button
-                    className="menu-item icon-row"
-                    onClick={() => {
-                      setHideBalance((prev) => !prev);
-                    }}
-                  >
-                    <EyeIcon className="menu-icon" />
-                    {hideBalance ? "Show balance" : "Hide balance"}
-                  </button>
-                )}
-                <button
-                  className="menu-item open-wallet"
-                  onClick={() => {
-                    setWalletMenuOpen(false);
-                    onOpenWalletSettings();
-                  }}
-                >
-                  Open Wallet
-                </button>
-              </div>
-            )}
           </div>
         )}
 
@@ -385,7 +291,6 @@ export function NavBar({
           className="user-button"
           onClick={() => {
             setMenuOpen((prev) => !prev);
-            setWalletMenuOpen(false);
           }}
         >
           <UserAvatar

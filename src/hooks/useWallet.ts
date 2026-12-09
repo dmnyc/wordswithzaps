@@ -27,6 +27,7 @@ import {
 import {
   createAndConnectWallet as createSparkWallet,
   importAndConnectWallet as importSparkWallet,
+  getSparkState,
   subscribeToSparkState,
 } from "../wallet/spark";
 import {
@@ -47,6 +48,7 @@ export interface UseWalletReturn {
   importSparkWallet: (mnemonic: string) => Promise<void>;
   reconnectSparkWallet: () => Promise<void>;
   hasSparkWallet: boolean;
+  sparkLightningAddress: string | null;
   setStableBalance: (enabled: boolean) => Promise<boolean>;
 
   // NWC (Bring Your Own NWC)
@@ -122,6 +124,7 @@ export function useWallet(): UseWalletReturn {
   const [walletStoreState, setWalletStoreState] = useState(() =>
     getWalletStoreState(),
   );
+  const [sparkState, setSparkState] = useState(() => getSparkState());
   const [bcState, setBcState] = useState(() => getBitcoinConnectState());
   const [nwcState, setNwcState] = useState(() => getNwcState());
   const initialized = useRef(false);
@@ -142,10 +145,10 @@ export function useWallet(): UseWalletReturn {
     return unsubscribe;
   }, []);
 
-  // Subscribe to Spark state changes (updates wallet store state when Spark changes)
+  // Subscribe to Spark state changes (updates wallet store state and lightning address)
   useEffect(() => {
     const unsubscribe = subscribeToSparkState(() => {
-      // Spark state change may affect wallet store state
+      setSparkState(getSparkState());
       setWalletStoreState(getWalletStoreState());
     });
     return unsubscribe;
@@ -320,6 +323,7 @@ export function useWallet(): UseWalletReturn {
     importSparkWallet: handleImportSparkWallet,
     reconnectSparkWallet: handleReconnectSparkWallet,
     hasSparkWallet,
+    sparkLightningAddress: sparkState.lightningAddress ?? null,
     setStableBalance: handleSetStableBalance,
 
     connectNwcWallet: handleConnectNwcWallet,

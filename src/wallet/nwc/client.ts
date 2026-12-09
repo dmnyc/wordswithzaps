@@ -86,6 +86,11 @@ interface Nip47Transaction {
   created_at: number;
   expires_at?: number;
   settled_at?: number;
+  metadata?: {
+    comment?: string;
+    nostr?: unknown;
+    [key: string]: unknown;
+  };
 }
 
 interface Nip47RpcResponse<T = Record<string, unknown>> {
@@ -623,6 +628,15 @@ export class NwcSessionClient {
         status = "pending";
       }
 
+      const metaComment =
+        typeof tx.metadata?.comment === "string" && tx.metadata.comment.trim()
+          ? tx.metadata.comment.trim()
+          : undefined;
+      const metaZapJson =
+        tx.metadata?.nostr && typeof tx.metadata.nostr === "object"
+          ? JSON.stringify(tx.metadata.nostr)
+          : undefined;
+
       return {
         id:
           tx.payment_hash ||
@@ -634,7 +648,10 @@ export class NwcSessionClient {
           typeof tx.fees_paid === "number" && tx.fees_paid > 0
             ? Math.floor(tx.fees_paid / 1000)
             : undefined,
-        description: tx.description || undefined,
+        description: metaZapJson || tx.description || metaComment || undefined,
+        invoice: tx.invoice || undefined,
+        paymentHash: tx.payment_hash || undefined,
+        preimage: tx.preimage || undefined,
         timestamp: tx.settled_at || tx.created_at || Math.floor(Date.now() / 1000),
         status,
       };

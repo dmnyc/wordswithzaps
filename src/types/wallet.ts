@@ -38,8 +38,10 @@ export interface SparkPayment {
   amountSats: number;
   feesSats?: number;
   description?: string;
+  invoice?: string;
   preimage?: string;
   paymentHash?: string;
+  lnAddress?: string;
   createdAt: number;
   settledAt?: number;
   status: "pending" | "succeeded" | "failed";
@@ -123,6 +125,10 @@ export interface Transaction {
   amountSats: number;
   feesSats?: number;
   description?: string;
+  invoice?: string;
+  paymentHash?: string;
+  preimage?: string;
+  lnAddress?: string;
   timestamp: number; // Unix timestamp (seconds)
   status: "pending" | "succeeded" | "failed";
   zapPubkey?: string; // Sender (incoming) or recipient (outgoing) pubkey from NIP-57 zap request

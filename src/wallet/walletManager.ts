@@ -7,6 +7,11 @@
 
 import { gameAddressOf, gameIdFromAddress } from "../nostr/threadReply";
 import {
+  applyLocalZapMetadata,
+  recordOutgoingZap,
+  sanitizeDescription,
+} from "./zapHistory";
+import {
   WalletKind,
   type Wallet,
   type ZapParams,
@@ -664,6 +669,7 @@ export async function sendPayment(
         }
 
         const result = await payWithBitcoinConnect(bolt11Invoice);
+        await refreshBalance();
         return { success: true, preimage: result.preimage };
       } catch (e) {
         const error = e instanceof Error ? e.message : "Payment failed";
@@ -976,6 +982,19 @@ export async function zapUser(params: ZapParams): Promise<string> {
     throw new Error(result.error || "Payment failed");
   }
 
+  const senderPubkey = getCurrentUser()?.pubkey;
+  if (senderPubkey) {
+    recordOutgoingZap(senderPubkey, {
+      pubkey: recipientPubkey,
+      comment: moveDescription || undefined,
+      gameId: params.gameId || undefined,
+      amountSats,
+      timestamp: Math.floor(Date.now() / 1000),
+      invoice,
+      preimage: result.preimage || undefined,
+    });
+  }
+
   return result.preimage || "";
 }
 
@@ -1036,6 +1055,7 @@ export async function getTransactionHistory(
   const wallet = getActiveWallet();
   const limit = options.limit || 30;
   const offset = options.offset || 0;
+  const ownerPubkey = getCurrentUser()?.pubkey;
 
   // Bitcoin Connect path (NWC) — used when no embedded Spark wallet is active.
   if (!wallet) {
@@ -1057,9 +1077,13 @@ export async function getTransactionHistory(
             tx.zapComment = zapInfo.comment;
             tx.zapGameId = zapInfo.gameId;
           }
+          tx.description = sanitizeDescription(tx.description);
           return tx;
         });
-        return { transactions: enriched, hasMore: result.hasMore };
+        return {
+          transactions: applyLocalZapMetadata(ownerPubkey, enriched),
+          hasMore: result.hasMore,
+        };
       } catch (e) {
         console.error(
           "[WalletManager] Bitcoin Connect history failed:",
@@ -1086,7 +1110,11 @@ export async function getTransactionHistory(
             type: p.type,
             amountSats: p.amountSats,
             feesSats: p.feesSats,
-            description: p.description,
+            description: sanitizeDescription(p.description),
+            invoice: p.invoice,
+            paymentHash: p.paymentHash,
+            preimage: p.preimage,
+            lnAddress: p.lnAddress,
             timestamp: p.settledAt || p.createdAt,
             status: p.status,
             asset: p.asset,
@@ -1111,7 +1139,10 @@ export async function getTransactionHistory(
           return tx;
         });
         // Spark doesn't have a hasMore flag, estimate based on result count
-        return { transactions, hasMore: payments.length === limit };
+        return {
+          transactions: applyLocalZapMetadata(ownerPubkey, transactions),
+          hasMore: payments.length === limit,
+        };
       }
 
       case WalletKind.NWC: {
@@ -1126,9 +1157,13 @@ export async function getTransactionHistory(
             tx.zapComment = zapInfo.comment;
             tx.zapGameId = zapInfo.gameId;
           }
+          tx.description = sanitizeDescription(tx.description);
           return tx;
         });
-        return { transactions: enriched, hasMore: result.hasMore };
+        return {
+          transactions: applyLocalZapMetadata(ownerPubkey, enriched),
+          hasMore: result.hasMore,
+        };
       }
 
       default:

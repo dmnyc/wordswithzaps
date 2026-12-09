@@ -278,18 +278,22 @@ export function mapSdkPayment(p: Payment): SparkPayment {
   const feesSats = feesNum > 0 ? feesNum : undefined;
 
   let description: string | undefined;
+  let invoice: string | undefined;
   let preimage: string | undefined;
   let paymentHash: string | undefined;
+  let lnAddress: string | undefined;
   let zapRequestJson: string | undefined;
 
   if (details?.type === "lightning") {
     description =
-      details.description ||
       details.lnurlReceiveMetadata?.senderComment ||
       details.lnurlPayInfo?.comment ||
+      details.description ||
       undefined;
+    invoice = details.invoice || undefined;
     preimage = details.htlcDetails?.preimage;
     paymentHash = details.htlcDetails?.paymentHash;
+    lnAddress = details.lnurlPayInfo?.lnAddress || undefined;
     zapRequestJson = details.lnurlReceiveMetadata?.nostrZapRequest;
   } else if (details?.type === "spark") {
     description = details.invoiceDetails?.description || undefined;
@@ -307,8 +311,10 @@ export function mapSdkPayment(p: Payment): SparkPayment {
     amountSats: Number.isFinite(amountSats) ? amountSats : 0,
     feesSats,
     description,
+    invoice,
     preimage,
     paymentHash,
+    lnAddress,
     createdAt: timestamp,
     status,
     asset: "btc",

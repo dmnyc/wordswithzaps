@@ -245,6 +245,30 @@ export function setDevToolsVisible(visible: boolean): void {
   }
 }
 
+const BALANCE_HIDDEN_KEY = "wordswithzaps_balance_hidden";
+
+export function getBalanceHidden(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return localStorage.getItem(BALANCE_HIDDEN_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function setBalanceHidden(hidden: boolean): void {
+  try {
+    const current = getBalanceHidden();
+    localStorage.setItem(BALANCE_HIDDEN_KEY, String(hidden));
+    if (current !== hidden) {
+      notifyListeners();
+      updateSetting("balanceHidden", hidden);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function subscribeAppSettings(listener: SettingsListener): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
