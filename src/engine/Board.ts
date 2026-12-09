@@ -19,6 +19,7 @@ export interface WordFound {
   coords: string[];
   score: number;
   isBonus: boolean;
+  zapBonus: number;
 }
 
 /**
@@ -234,9 +235,14 @@ export function extractWord(
   }
 
   const word = letters.join("");
-  const score = calculateWordScore(board, placements, coords, word);
+  const { total: score, zapBonus } = calculateWordScoreBreakdown(
+    board,
+    placements,
+    coords,
+    word,
+  );
 
-  return { word, coords, score, isBonus: isBonusWord(word) };
+  return { word, coords, score, isBonus: isBonusWord(word), zapBonus };
 }
 
 /**
@@ -290,15 +296,12 @@ export function findAllWords(
   return words;
 }
 
-/**
- * Calculate score for a single word
- */
-export function calculateWordScore(
+function calculateWordScoreBreakdown(
   board: Record<string, string | { letter: string; isBlank?: boolean }>,
   placements: TilePlacement[],
   wordCoords: string[],
   word?: string,
-): number {
+): { total: number; zapBonus: number } {
   let wordScore = 0;
   let wordMultiplier = 1;
   let zapBonus = 0;
@@ -359,7 +362,19 @@ export function calculateWordScore(
     total *= BONUS_WORD_MULTIPLIER;
   }
 
-  return total;
+  return { total, zapBonus };
+}
+
+/**
+ * Calculate score for a single word
+ */
+export function calculateWordScore(
+  board: Record<string, string | { letter: string; isBlank?: boolean }>,
+  placements: TilePlacement[],
+  wordCoords: string[],
+  word?: string,
+): number {
+  return calculateWordScoreBreakdown(board, placements, wordCoords, word).total;
 }
 
 /**

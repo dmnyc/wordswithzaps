@@ -808,3 +808,61 @@ export async function publishThreadReply(options: {
 
   return { eventId: event.id, relays };
 }
+
+export interface GameZapTimestamp {
+  senderPubkey: string;
+  createdAt: number;
+}
+
+/**
+ * Fetch zap receipts (kind 9735) tagged with this game's address (`#a`),
+ * returning the zapper's pubkey and timestamp so legacy moves that were zapped
+ * without a public thread note can still recover their exact time.
+ */
+export async function fetchGameZapTimestamps(
+  context: GameThreadContext,
+): Promise<GameZapTimestamp[]> {
+  const gameAddress = getGameThreadAddress(context.gameId, context.playerOne);
+  const players = Array.from(
+    new Set([context.playerOne, context.playerTwo].filter(Boolean) as string[]),
+  );
+  const playerSet = new Set(players.map((p) => p.toLowerCase()));
+  const relayUrls = await getDiscoveryRelayUrls(players).catch(() => []);
+
+  const events = await fetchEvents(
+    { kinds: [9735], "#a": [gameAddress], limit: 100 },
+    { relayUrls, timeoutMs: 5000 },
+  );
+
+  const results: GameZapTimestamp[] = [];
+  const seen = new Set<string>();
+  for (const ev of events) {
+    if (!ev.id || seen.has(ev.id)) continue;
+    seen.add(ev.id);
+
+    let senderPubkey = "";
+    let createdAt = ev.created_at ?? 0;
+    const descTag = ev.tags.find((t) => t[0] === "description" && t[1]);
+    if (descTag?.[1]) {
+      try {
+        const zapReq = JSON.parse(descTag[1]) as {
+          pubkey?: string;
+          created_at?: number;
+        };
+        if (typeof zapReq.pubkey === "string") {
+          senderPubkey = zapReq.pubkey.toLowerCase();
+        }
+        if (typeof zapReq.created_at === "number" && zapReq.created_at > 0) {
+          createdAt = zapReq.created_at;
+        }
+      } catch {
+        // Ignore malformed description
+      }
+    }
+    if (!senderPubkey || !createdAt || !playerSet.has(senderPubkey)) continue;
+    results.push({ senderPubkey, createdAt });
+  }
+
+  return results.sort((a, b) => a.createdAt - b.createdAt);
+}
+

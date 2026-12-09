@@ -1,0 +1,450 @@
+/* 2.0 Bonus Word celebration: physical bonus-word metal tiles, single shared
+   top-left light source, calm fluid motion (docs/STYLE_GUIDE.md). */
+
+.bonus-2-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 16px;
+    background: rgba(11, 11, 11, 0.72);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    opacity: 0;
+    transition: opacity 260ms var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.bonus-2-overlay.is-open {
+    opacity: 1;
+}
+
+.bonus-2-overlay.is-closing {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 260ms var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+/* Soft ambient family-tinted light pool behind the word. */
+.bonus-2-glow {
+    position: absolute;
+    width: min(560px, 92vw);
+    height: min(320px, 60vh);
+    border-radius: 50%;
+    pointer-events: none;
+    opacity: 0;
+    transform: scale(0.86);
+    transition:
+        opacity 420ms var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1)),
+        transform 520ms var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.bonus-2-overlay.kind-bitcoin .bonus-2-glow {
+    background: radial-gradient(
+        circle,
+        rgba(247, 147, 26, 0.28) 0%,
+        rgba(247, 147, 26, 0.08) 45%,
+        transparent 72%
+    );
+}
+
+.bonus-2-overlay.kind-nostr .bonus-2-glow {
+    background: radial-gradient(
+        circle,
+        rgba(138, 92, 246, 0.3) 0%,
+        rgba(138, 92, 246, 0.09) 45%,
+        transparent 72%
+    );
+}
+
+.bonus-2-overlay.kind-mixed .bonus-2-glow {
+    background: radial-gradient(
+        circle,
+        rgba(247, 147, 26, 0.22) 0%,
+        rgba(138, 92, 246, 0.16) 45%,
+        transparent 72%
+    );
+}
+
+.bonus-2-overlay.is-open .bonus-2-glow {
+    opacity: 1;
+    transform: scale(1);
+}
+
+.bonus-2-overlay.is-closing .bonus-2-glow {
+    opacity: 0;
+    transform: scale(1.06);
+}
+
+/* Subtle single-pulse halo ring confirming the bonus word. */
+.bonus-2-halo {
+    position: absolute;
+    width: 240px;
+    height: 240px;
+    border-radius: 50%;
+    pointer-events: none;
+    opacity: 0;
+    border: 1.5px solid rgba(255, 204, 0, 0.35);
+}
+
+.bonus-2-overlay.kind-bitcoin .bonus-2-halo {
+    border-color: rgba(255, 179, 71, 0.42);
+}
+
+.bonus-2-overlay.kind-nostr .bonus-2-halo {
+    border-color: rgba(195, 155, 255, 0.42);
+}
+
+.bonus-2-overlay.is-open .bonus-2-halo {
+    animation: bonusHaloExpand 760ms var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1)) 60ms forwards;
+}
+
+@keyframes bonusHaloExpand {
+    0% {
+        opacity: 0;
+        transform: scale(0.72);
+    }
+    24% {
+        opacity: 0.45;
+    }
+    100% {
+        opacity: 0;
+        transform: scale(1.75);
+    }
+}
+
+.bonus-2-stage {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+    max-width: 100%;
+    transform: translateY(10px) scale(0.97);
+    opacity: 0;
+    transition:
+        transform 320ms var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1)),
+        opacity 260ms var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.bonus-2-overlay.is-open .bonus-2-stage {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+}
+
+.bonus-2-overlay.is-closing .bonus-2-stage {
+    transform: translateY(-8px) scale(0.97);
+    opacity: 0;
+    transition:
+        transform 240ms var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1)),
+        opacity 220ms var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+/* 2.0 Family chip matching move card styling. */
+.bonus-2-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    line-height: 1;
+    border: 1px solid transparent;
+}
+
+.bonus-2-chip.kind-bitcoin {
+    background: rgba(247, 147, 26, 0.16);
+    border-color: rgba(247, 147, 26, 0.36);
+    color: #ffb347;
+}
+
+.bonus-2-chip.kind-nostr {
+    background: rgba(138, 92, 246, 0.2);
+    border-color: rgba(138, 92, 246, 0.4);
+    color: #c39bff;
+}
+
+.bonus-2-symbol {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.bonus-2-symbol.bitcoin {
+    font-size: 14px;
+    font-weight: 800;
+    line-height: 1;
+}
+
+.bonus-2-symbol.nostr {
+    width: 14px;
+    height: 15px;
+}
+
+.bonus-2-words {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    max-width: 100%;
+}
+
+.bonus-2-word-group {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    max-width: 100%;
+}
+
+/* Connected row of physical 2.0 bonus-word metal tiles.
+   Tile size scales cleanly for long words on narrow phones so the word
+   stays on one unbroken row and shares one light source. */
+.bonus-2-word {
+    --tile-gap: 6px;
+    --tile-size: min(
+        56px,
+        calc((100vw - 44px - (var(--word-len) - 1) * var(--tile-gap)) / var(--word-len))
+    );
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--tile-gap);
+}
+
+.bonus-2-tile {
+    position: relative;
+    overflow: hidden;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--tile-size);
+    height: var(--tile-size);
+    border-radius: max(4px, calc(var(--tile-size) * 0.11));
+    /* Six-stop 2.0 bonus-word metal shared continuously across the word. */
+    background-size: calc(var(--word-len) * 100%) 100%;
+    background-position: var(--tile-pos, 0%) 0;
+    box-shadow:
+        0 10px 24px rgba(0, 0, 0, 0.48),
+        inset 0 1px 0 rgba(255, 255, 255, 0.38),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+    opacity: 0;
+    transform: translateY(14px) scale(0.92);
+    will-change: transform, opacity;
+}
+
+.bonus-2-word.kind-bitcoin .bonus-2-tile {
+    background-image: linear-gradient(
+        145deg,
+        #fabe76 0%,
+        #f7931a 24%,
+        #c17314 46%,
+        #fabc71 68%,
+        #f7931a 86%,
+        #945810 100%
+    );
+    box-shadow:
+        0 10px 26px rgba(0, 0, 0, 0.5),
+        0 0 18px rgba(247, 147, 26, 0.22),
+        inset 0 1px 0 rgba(255, 255, 255, 0.4),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.28);
+}
+
+.bonus-2-word.kind-nostr .bonus-2-tile {
+    background-image: linear-gradient(
+        145deg,
+        #b99dfa 0%,
+        #8a5cf6 24%,
+        #6c48c0 46%,
+        #b69af9 68%,
+        #8a5cf6 86%,
+        #533794 100%
+    );
+    box-shadow:
+        0 10px 26px rgba(0, 0, 0, 0.5),
+        0 0 18px rgba(138, 92, 246, 0.25),
+        inset 0 1px 0 rgba(255, 255, 255, 0.4),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.28);
+}
+
+/* Single continuous 115deg specular sheen sweeping across the whole word. */
+.bonus-2-tile::after {
+    content: "";
+    position: absolute;
+    inset: -20%;
+    pointer-events: none;
+    background: linear-gradient(
+        115deg,
+        transparent 30%,
+        rgba(255, 255, 255, 0.45) 45%,
+        transparent 58%
+    );
+    mix-blend-mode: soft-light;
+    opacity: 0;
+    transform: translateX(-140%);
+}
+
+.bonus-2-overlay.is-open .bonus-2-tile {
+    animation: bonusTileRise 380ms var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1))
+        calc(70ms + var(--tile-i) * 38ms + var(--word-idx, 0) * 140ms) forwards;
+}
+
+.bonus-2-overlay.is-closing .bonus-2-tile {
+    opacity: 1;
+    transform: none;
+    animation: none;
+}
+
+.bonus-2-overlay.is-open .bonus-2-tile::after {
+    animation: bonusSheenSweep 680ms var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1))
+        calc(360ms + var(--tile-i) * 42ms + var(--word-idx, 0) * 140ms) forwards;
+}
+
+@keyframes bonusTileRise {
+    0% {
+        opacity: 0;
+        transform: translateY(14px) scale(0.92);
+    }
+    100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes bonusSheenSweep {
+    0% {
+        opacity: 0;
+        transform: translateX(-130%);
+    }
+    20% {
+        opacity: 1;
+    }
+    80% {
+        opacity: 1;
+    }
+    100% {
+        opacity: 0;
+        transform: translateX(130%);
+    }
+}
+
+/* Tile typography — exact ratios from docs/STYLE_GUIDE.md */
+.bonus-2-tile-letter {
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    font-size: calc(var(--tile-size) * 0.556);
+    font-weight: 700;
+    color: #ffffff;
+    line-height: 1;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+.bonus-2-tile-value {
+    position: absolute;
+    right: calc(var(--tile-size) * 0.085);
+    bottom: calc(var(--tile-size) * 0.055);
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    font-size: calc(var(--tile-size) * 0.25);
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.88);
+    line-height: 1;
+    text-shadow: 0 1px 1px rgba(0, 0, 0, 0.3);
+}
+
+/* Multiplier & points line beneath the tiles. */
+.bonus-2-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    border-radius: 10px;
+    background: rgba(20, 20, 20, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    opacity: 0;
+    transform: translateY(6px);
+    transition:
+        opacity 300ms var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1)) 200ms,
+        transform 320ms var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1)) 200ms;
+}
+
+.bonus-2-overlay.is-open .bonus-2-meta {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+.bonus-2-overlay.is-closing .bonus-2-meta {
+    transition-delay: 0ms;
+}
+
+.bonus-2-multiplier {
+    color: var(--accent, #ffcc00);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-size: 13px;
+}
+
+.bonus-2-dot {
+    color: rgba(255, 255, 255, 0.28);
+}
+
+.bonus-2-points {
+    color: #f5f5f5;
+    font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 520px) {
+    .bonus-2-stage {
+        gap: 14px;
+    }
+
+    .bonus-2-word {
+        --tile-gap: 4px;
+    }
+
+    .bonus-2-chip {
+        font-size: 11px;
+        padding: 5px 12px;
+    }
+
+    .bonus-2-meta {
+        font-size: 13px;
+        padding: 5px 12px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bonus-2-overlay,
+    .bonus-2-glow,
+    .bonus-2-stage,
+    .bonus-2-meta {
+        transition: none !important;
+    }
+
+    .bonus-2-halo,
+    .bonus-2-tile::after {
+        display: none !important;
+    }
+
+    .bonus-2-tile {
+        opacity: 1 !important;
+        transform: none !important;
+        animation: none !important;
+    }
+
+    .bonus-2-meta {
+        opacity: 1 !important;
+        transform: none !important;
+    }
+}

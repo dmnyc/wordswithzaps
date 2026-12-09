@@ -180,6 +180,7 @@
 
 .back-btn,
 .thread-btn,
+.history-btn,
 .rules-btn,
 .share-btn,
 .relay-btn,
@@ -272,6 +273,18 @@
     font-weight: 700;
     line-height: 16px;
     text-align: center;
+}
+
+.history-btn {
+    background: rgba(247, 147, 26, 0.16);
+}
+
+.history-btn:hover {
+    background: rgba(247, 147, 26, 0.28);
+}
+
+.history-btn .action-icon {
+    color: #ffb347;
 }
 
 .rules-btn {
@@ -430,7 +443,7 @@
         display: flex;
         justify-content: center;
         margin-left: 0;
-        gap: 10px;
+        gap: 8px;
     }
 }
 

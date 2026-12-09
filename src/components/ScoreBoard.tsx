@@ -22,6 +22,8 @@ interface ScoreBoardProps {
   onShare?: () => void;
   onForfeit?: () => void;
   onShowRules?: () => void;
+  onShowHistory?: () => void;
+  moveCount?: number;
   onShowRelays?: () => void;
   onShowThread?: () => void;
   threadPostCount?: number;
@@ -50,6 +52,8 @@ export function ScoreBoard({
   onShare,
   onForfeit,
   onShowRules,
+  onShowHistory,
+  moveCount = 0,
   onShowRelays,
   onShowThread,
   threadPostCount = 0,
@@ -223,6 +227,38 @@ export function ScoreBoard({
               )}
             </button>
           )}
+          {onShowHistory && (
+            <button
+              className="history-btn"
+              onClick={onShowHistory}
+              title={
+                moveCount > 0
+                  ? `Move history (${moveCount} turn${moveCount === 1 ? "" : "s"})`
+                  : "Move history"
+              }
+              aria-label={
+                moveCount > 0
+                  ? `Move history, ${moveCount} turn${moveCount === 1 ? "" : "s"}`
+                  : "Move history"
+              }
+              type="button"
+            >
+              <svg
+                className="action-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                <path d="M3 3v5h5" />
+                <path d="M12 7v5l3 2" />
+              </svg>
+            </button>
+          )}
           {onShowRules && (
             <button
               className="rules-btn"
@@ -384,6 +420,38 @@ export function ScoreBoard({
                   {threadUnreadCount > 99 ? "99+" : threadUnreadCount}
                 </span>
               )}
+            </button>
+          )}
+          {onShowHistory && (
+            <button
+              className="history-btn"
+              onClick={onShowHistory}
+              title={
+                moveCount > 0
+                  ? `Move history (${moveCount} turn${moveCount === 1 ? "" : "s"})`
+                  : "Move history"
+              }
+              aria-label={
+                moveCount > 0
+                  ? `Move history, ${moveCount} turn${moveCount === 1 ? "" : "s"}`
+                  : "Move history"
+              }
+              type="button"
+            >
+              <svg
+                className="action-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                <path d="M3 3v5h5" />
+                <path d="M12 7v5l3 2" />
+              </svg>
             </button>
           )}
           {onShowRules && (

@@ -25,6 +25,7 @@ import {
   renderMoveCard,
   renderResultCard,
   resultCardAlt,
+  type BoardBonusMove,
   type ResultCardData,
   type BonusKind,
   type ChallengeCardData,
@@ -58,6 +59,8 @@ import type { RackReturnFlight } from "../utils/rackMotion";
 import GameOverModal from "./GameOverModal";
 import AchievementModal from "./AchievementModal";
 import GameRulesModal from "./GameRulesModal";
+import MoveHistoryModal from "./MoveHistoryModal";
+import BonusWordCelebration from "./BonusWordCelebration";
 import Modal from "./Modal";
 import { ZTileLoader } from "./ZTileLoader";
 import { detectAchievement, type Achievement } from "../utils/achievements";
@@ -96,6 +99,9 @@ type WordScorePop = {
 
 const WORD_SCORE_POP_DURATION_MS = 900;
 const POST_MOVE_MODAL_DELAY_MS = 1000;
+const BONUS_INTRO_DELAY_MS = 260;
+const CELEBRATION_PAUSE_MS = 220;
+const BINGO_CELEBRATION_MS = 2200;
 export function GameView({
   gameId,
   opponentPubkey,
@@ -123,6 +129,7 @@ export function GameView({
     declareAbandoned,
     deleteGame,
     repairRack,
+    repairBonusWords,
   } = useGame();
 
   const [pendingPlacements, setPendingPlacements] = useState<TilePlacement[]>(
@@ -157,6 +164,7 @@ export function GameView({
     placed?: { x: number; y: number }[];
     bingo?: boolean;
     bonusWords?: string[];
+    boardBonusMoves?: BoardBonusMove[];
   } | null>(null);
   const [opponentDisplayName, setOpponentDisplayName] = useState<string | null>(
     null,
@@ -198,13 +206,15 @@ export function GameView({
     getPublishToLeaderboard,
   );
   const [showRulesModal, setShowRulesModal] = useState(false);
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [pendingAchievement, setPendingAchievement] =
     useState<Achievement | null>(null);
   const [showBingoCelebration, setShowBingoCelebration] = useState(false);
-  const [showBonusCelebration, setShowBonusCelebration] = useState(false);
-  const [bonusCelebrationWords, setBonusCelebrationWords] = useState<string[]>(
-    [],
-  );
+  const [bonusCelebration, setBonusCelebration] = useState<{
+    open: boolean;
+    words: string[];
+    points?: number;
+  }>({ open: false, words: [] });
   const [showVictoryCelebration, setShowVictoryCelebration] = useState(false);
   const [wordScorePop, setWordScorePop] = useState<WordScorePop | null>(null);
   const [devBonusTiles, setDevBonusTiles] = useState<
@@ -221,6 +231,32 @@ export function GameView({
   const postMoveModalTimeoutRef = useRef<number | null>(null);
   const bingoTimeoutRef = useRef<number | null>(null);
   const bonusCelebrationTimeoutRef = useRef<number | null>(null);
+  const pendingPostMoveShareRef = useRef(false);
+  const showZapModalRef = useRef(showZapModal);
+  showZapModalRef.current = showZapModal;
+  const devBonusPreviewToggleRef = useRef(0);
+
+  const schedulePostMoveShare = useCallback((delayMs: number) => {
+    if (postMoveModalTimeoutRef.current !== null) {
+      window.clearTimeout(postMoveModalTimeoutRef.current);
+      postMoveModalTimeoutRef.current = null;
+    }
+    postMoveModalTimeoutRef.current = window.setTimeout(() => {
+      postMoveModalTimeoutRef.current = null;
+      if (!pendingPostMoveShareRef.current) return;
+      pendingPostMoveShareRef.current = false;
+      setShowZapModal(true);
+    }, delayMs);
+  }, []);
+
+  const handleBonusCelebrationClose = useCallback(() => {
+    setBonusCelebration((prev) => (prev.open ? { ...prev, open: false } : prev));
+  }, []);
+
+  const handleBonusCelebrationExited = useCallback(() => {
+    if (!pendingPostMoveShareRef.current) return;
+    schedulePostMoveShare(CELEBRATION_PAUSE_MS);
+  }, [schedulePostMoveShare]);
 
   const opponentLabel = opponentDisplayName || "Opponent";
   const opponentNpub = useMemo(() => {
@@ -472,11 +508,22 @@ export function GameView({
       gameState.meta.status === "completed" ||
       gameState.meta.status === "abandoned";
     if (ended) {
-      // Suppress any pending post-move ZapNudgeModal — game is over
+      // Suppress any pending post-move celebrations or ZapNudgeModal — game is over
+      pendingPostMoveShareRef.current = false;
       if (postMoveModalTimeoutRef.current !== null) {
         window.clearTimeout(postMoveModalTimeoutRef.current);
         postMoveModalTimeoutRef.current = null;
       }
+      if (bingoTimeoutRef.current !== null) {
+        window.clearTimeout(bingoTimeoutRef.current);
+        bingoTimeoutRef.current = null;
+      }
+      if (bonusCelebrationTimeoutRef.current !== null) {
+        window.clearTimeout(bonusCelebrationTimeoutRef.current);
+        bonusCelebrationTimeoutRef.current = null;
+      }
+      setShowBingoCelebration(false);
+      setBonusCelebration((prev) => (prev.open ? { ...prev, open: false } : prev));
       setShowZapModal(false);
       setPendingMoveSummary(null);
 
@@ -790,6 +837,12 @@ export function GameView({
     for (const p of pendingPlacements) {
       boardAfter[`${p.x},${p.y}`] = p.isBlank ? { letter: p.letter, isBlank: true } : p.letter;
     }
+    const boardBonusMoves: BoardBonusMove[] = (gameState?.scoring.history ?? [])
+      .filter((m) => m.bonusWordCoords && m.bonusWordCoords.length > 0)
+      .map((m) => ({
+        bonusWords: m.bonusWords,
+        bonusWordCoords: m.bonusWordCoords,
+      }));
     const moveSummary = {
       word: mainWord,
       points,
@@ -801,6 +854,7 @@ export function GameView({
       placed: pendingPlacements.map(({ x, y }) => ({ x, y })),
       bingo: pendingPlacements.length === 7,
       bonusWords: validation.bonusWords ?? [],
+      boardBonusMoves,
     };
 
     const wasBingo = pendingPlacements.length === 7;
@@ -810,43 +864,57 @@ export function GameView({
       onToast?.("Move synced", "info");
       setPendingPlacements([]);
 
-      // Show bingo celebration if all 7 tiles were played
-      if (wasBingo) {
-        setShowBingoCelebration(true);
-        triggerZapAnimation();
-        if (bingoTimeoutRef.current !== null) {
-          window.clearTimeout(bingoTimeoutRef.current);
-        }
-        bingoTimeoutRef.current = window.setTimeout(() => {
-          setShowBingoCelebration(false);
-          bingoTimeoutRef.current = null;
-        }, 2500);
+      // Cancel any leftover post-move timers before starting the new sequence.
+      if (bingoTimeoutRef.current !== null) {
+        window.clearTimeout(bingoTimeoutRef.current);
+        bingoTimeoutRef.current = null;
       }
-
-      // Show bonus word celebration
-      const bonusWords = validation.bonusWords;
-      if (bonusWords && bonusWords.length > 0) {
-        setBonusCelebrationWords(bonusWords);
-        setShowBonusCelebration(true);
-        if (bonusCelebrationTimeoutRef.current !== null) {
-          window.clearTimeout(bonusCelebrationTimeoutRef.current);
-        }
-        bonusCelebrationTimeoutRef.current = window.setTimeout(() => {
-          setShowBonusCelebration(false);
-          bonusCelebrationTimeoutRef.current = null;
-        }, 2500);
+      if (bonusCelebrationTimeoutRef.current !== null) {
+        window.clearTimeout(bonusCelebrationTimeoutRef.current);
+        bonusCelebrationTimeoutRef.current = null;
+      }
+      if (postMoveModalTimeoutRef.current !== null) {
+        window.clearTimeout(postMoveModalTimeoutRef.current);
+        postMoveModalTimeoutRef.current = null;
       }
 
       triggerWordScorePop(points);
-
       setPendingMoveSummary(moveSummary);
-      if (postMoveModalTimeoutRef.current !== null) {
-        window.clearTimeout(postMoveModalTimeoutRef.current);
+      pendingPostMoveShareRef.current = true;
+
+      const bonusWords = validation.bonusWords ?? [];
+      const hasBonus = bonusWords.length > 0;
+
+      if (wasBingo) {
+        // Play Zapathon first; hand off cleanly after a breathing pause to either
+        // the Bonus Word celebration or the Turn Share modal.
+        setShowBingoCelebration(true);
+        triggerZapAnimation();
+        bingoTimeoutRef.current = window.setTimeout(() => {
+          setShowBingoCelebration(false);
+          bingoTimeoutRef.current = null;
+          if (!pendingPostMoveShareRef.current) return;
+          if (hasBonus) {
+            bonusCelebrationTimeoutRef.current = window.setTimeout(() => {
+              bonusCelebrationTimeoutRef.current = null;
+              if (!pendingPostMoveShareRef.current) return;
+              setBonusCelebration({ open: true, words: bonusWords, points });
+            }, CELEBRATION_PAUSE_MS);
+          } else {
+            schedulePostMoveShare(CELEBRATION_PAUSE_MS);
+          }
+        }, BINGO_CELEBRATION_MS);
+      } else if (hasBonus) {
+        // Brief beat so the played tiles settle on the board, then open the 2.0
+        // Bonus Word celebration. Turn Share opens cleanly in onExited after a pause.
+        bonusCelebrationTimeoutRef.current = window.setTimeout(() => {
+          bonusCelebrationTimeoutRef.current = null;
+          if (!pendingPostMoveShareRef.current) return;
+          setBonusCelebration({ open: true, words: bonusWords, points });
+        }, BONUS_INTRO_DELAY_MS);
+      } else {
+        schedulePostMoveShare(POST_MOVE_MODAL_DELAY_MS);
       }
-      postMoveModalTimeoutRef.current = window.setTimeout(() => {
-        setShowZapModal(true);
-        postMoveModalTimeoutRef.current = null;
-      }, POST_MOVE_MODAL_DELAY_MS);
     }
   }, [
     availableRack,
@@ -857,6 +925,7 @@ export function GameView({
     makeMove,
     myPubkey,
     pendingPlacements,
+    schedulePostMoveShare,
     triggerWordScorePop,
     triggerZapAnimation,
     validation,
@@ -879,8 +948,9 @@ export function GameView({
     // Later turns: the move snapshot, for moves only.
     const challenge = Boolean(summary?.isFirstMove);
     if (
-      !showZapModal ||
       !summary ||
+      showVictoryCelebration ||
+      showGameOverModal ||
       (!challenge && (summary.kind !== "move" || !summary.board)) ||
       !getMoveCardsEnabled()
     ) {
@@ -924,6 +994,7 @@ export function GameView({
         opponentScore: summary.opponentScore,
         bingo: summary.bingo,
         bonusWords: summary.bonusWords,
+        boardBonusMoves: summary.boardBonusMoves,
       };
       render = renderMoveCard(data, { avatars: true });
       alt = moveCardAlt(data);
@@ -944,7 +1015,15 @@ export function GameView({
       canceled = true;
       if (src) URL.revokeObjectURL(src);
     };
-  }, [showZapModal, pendingMoveSummary, myDisplayName, opponentLabel, myPicture, opponentPicture]);
+  }, [
+    pendingMoveSummary,
+    showVictoryCelebration,
+    showGameOverModal,
+    myDisplayName,
+    opponentLabel,
+    myPicture,
+    opponentPicture,
+  ]);
 
   // The result card: the winner's card, or the tie card.
   useEffect(() => {
@@ -965,6 +1044,12 @@ export function GameView({
       me: { name: myDisplayName, picture: myPicture ?? undefined, score: scores.my },
       opponent: { name: opponentLabel, picture: opponentPicture ?? undefined, score: scores.opponent },
       board: gameState.board,
+      boardBonusMoves: gameState.scoring.history
+        .filter((m) => m.bonusWordCoords && m.bonusWordCoords.length > 0)
+        .map((m) => ({
+          bonusWords: m.bonusWords,
+          bonusWordCoords: m.bonusWordCoords,
+        })),
       bestWord: best
         ? {
             word: best,
@@ -1053,8 +1138,8 @@ export function GameView({
       }
 
       // Close modal immediately - zap and share run in the background
+      // pendingMoveSummary clears in ZapNudgeModal's onExited so the fade-out stays intact.
       setShowZapModal(false);
-      setPendingMoveSummary(null);
 
       // Build zap promise (if applicable)
       const zapPromise =
@@ -1740,6 +1825,19 @@ export function GameView({
     setDevBonusTiles(undefined);
   }, []);
 
+  const handleDevRepairBonusWords = useCallback(async () => {
+    const credited = await repairBonusWords();
+    if (credited.length > 0) {
+      const summary = credited
+        .map((c) => `${c.word} (+${c.pointsAdded})`)
+        .join(", ");
+      onToast?.(`Credited bonus word: ${summary}`, "success");
+    } else {
+      onToast?.("No uncredited bonus words found in history", "info");
+    }
+    return credited;
+  }, [repairBonusWords, onToast]);
+
   const handleDevTriggerZapathon = useCallback(() => {
     setShowBingoCelebration(true);
     triggerZapAnimation();
@@ -1751,14 +1849,13 @@ export function GameView({
   }, []);
 
   const handleDevTriggerBonusCelebration = useCallback(() => {
-    setBonusCelebrationWords(["BITCOIN"]);
-    setShowBonusCelebration(true);
-    if (bonusCelebrationTimeoutRef.current)
-      window.clearTimeout(bonusCelebrationTimeoutRef.current);
-    bonusCelebrationTimeoutRef.current = window.setTimeout(() => {
-      setShowBonusCelebration(false);
-      bonusCelebrationTimeoutRef.current = null;
-    }, 2500);
+    const sample =
+      devBonusPreviewToggleRef.current % 2 === 0
+        ? { words: ["BITCOIN"], points: 64 }
+        : { words: ["NOSTR"], points: 42 };
+    devBonusPreviewToggleRef.current += 1;
+    pendingPostMoveShareRef.current = false;
+    setBonusCelebration({ open: true, words: sample.words, points: sample.points });
   }, []);
 
   if (!gameState) {
@@ -1808,6 +1905,8 @@ export function GameView({
           currentUserPubkey={myPubkey}
           walletConnected={isWalletConnected}
           onShare={handleCopyLink}
+          onShowHistory={() => setShowHistoryModal(true)}
+          moveCount={gameState.scoring.history.length}
           onShowRules={() => setShowRulesModal(true)}
           onShowRelays={onOpenRelayList}
           onShowThread={
@@ -1995,7 +2094,11 @@ export function GameView({
           onConfirm={handleConfirmPlay}
           onClose={() => {
             setShowZapModal(false);
-            setPendingMoveSummary(null);
+          }}
+          onExited={() => {
+            if (!showZapModalRef.current) {
+              setPendingMoveSummary(null);
+            }
           }}
           onOpenWalletSettings={onOpenWalletSettings}
         />
@@ -2119,37 +2222,13 @@ export function GameView({
         </div>
       )}
 
-      {showBonusCelebration && (
-        <div className="bonus-celebration">
-          <div className="bonus-celebration-confetti">
-            {Array.from({ length: 20 }).map((_, i) => (
-              <div
-                key={i}
-                className="confetti-piece bonus-confetti-piece"
-                style={{
-                  left: `${Math.random() * 100}%`,
-                  animationDelay: `${Math.random() * 0.5}s`,
-                  animationDuration: `${2 + Math.random() * 1}s`,
-                }}
-              />
-            ))}
-          </div>
-          <div className="bonus-celebration-content">
-            <img
-              src="/assets/bonus_word.svg"
-              alt="Bonus Word"
-              className="bonus-celebration-graphic"
-            />
-            <div className="bonus-celebration-words">
-              {bonusCelebrationWords.map((w) => (
-                <span key={w} className="bonus-celebration-word">
-                  {w}
-                </span>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+      <BonusWordCelebration
+        open={bonusCelebration.open}
+        words={bonusCelebration.words}
+        points={bonusCelebration.points}
+        onRequestClose={handleBonusCelebrationClose}
+        onExited={handleBonusCelebrationExited}
+      />
 
       {showVictoryCelebration && (
         <div className="victory-celebration">
@@ -2193,6 +2272,18 @@ export function GameView({
         onClose={() => setShowRulesModal(false)}
       />
 
+      <MoveHistoryModal
+        open={showHistoryModal}
+        onClose={() => setShowHistoryModal(false)}
+        gameState={gameState}
+        myPubkey={myPubkey}
+        myPicture={myPicture}
+        opponentLabel={opponentLabel}
+        opponentPicture={opponentPicture}
+        gameThreadContext={gameThreadContext}
+        gameThread={gameThread}
+      />
+
 
       <DevTools
         onTriggerVictory={handleDevTriggerVictory}
@@ -2202,6 +2293,7 @@ export function GameView({
         onTriggerBonusCelebration={handleDevTriggerBonusCelebration}
         onTriggerAchievement={setPendingAchievement}
         onRepairRack={repairRack}
+        onRepairBonusWords={handleDevRepairBonusWords}
         onPlaceBonusWord={handleDevPlaceBonusWord}
         onClearBonusWord={devBonusTiles ? handleDevClearBonusWord : undefined}
       />

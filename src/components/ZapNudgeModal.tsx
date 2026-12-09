@@ -8,6 +8,7 @@ import {
   setZapNudgeDefaultAmount,
 } from "../settings/appSettings";
 import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
+import { presenceClass, usePresence } from "../hooks/usePresence";
 import type { GameThreadState, ShareMode } from "../nostr/share";
 import { MEDIA_SLOT, withMediaLine } from "../nostr/moveCardPost";
 import { NotePreview, ShareToggle, savedTurnShareMode } from "./ShareControls";
@@ -42,6 +43,8 @@ interface ZapNudgeModalProps {
     replyTo?: string;
   }) => void | Promise<void>;
   onClose: () => void;
+  /** Triggered after the modal's exit animation finishes and it unmounts. */
+  onExited?: () => void;
   onOpenWalletSettings?: () => void;
 }
 
@@ -66,6 +69,7 @@ export function ZapNudgeModal({
   loadingThread,
   onConfirm,
   onClose,
+  onExited,
   onOpenWalletSettings,
 }: ZapNudgeModalProps) {
   useBodyScrollLock(open);
@@ -154,11 +158,42 @@ export function ZapNudgeModal({
     };
   }, []);
 
-  if (!open) return null;
+  const { mounted, state } = usePresence(open, 150);
+  const wasMountedRef = useRef(false);
+  const onExitedRef = useRef(onExited);
+  onExitedRef.current = onExited;
+
+  useEffect(() => {
+    if (wasMountedRef.current && !mounted) {
+      onExitedRef.current?.();
+    }
+    wasMountedRef.current = mounted;
+  }, [mounted]);
+
+  useEffect(() => {
+    if (!open || isSubmitting) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open, isSubmitting, onClose]);
+
+  if (!mounted) return null;
+  const motion = presenceClass(state);
 
   return (
-    <div className="zap-modal-overlay">
-      <div className="zap-modal">
+    <div className={`zap-modal-overlay t-modal-backdrop ${motion}`}>
+      <div
+        className={`zap-modal t-modal ${motion}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Share & Zap"
+      >
         <button
           className="zap-modal-close"
           onClick={onClose}
