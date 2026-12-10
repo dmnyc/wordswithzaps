@@ -1,0 +1,187 @@
+/* Compact 24h | 7d segmented toggle, modeled on Amethyst's NotificationSummaryPeriodToggle. */
+.zap-period-toggle {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.zap-period-segment {
+    padding: 2px 7px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: #9a9a9a;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.45;
+    cursor: pointer;
+    transition:
+        background-color 0.15s ease,
+        color 0.15s ease;
+}
+
+.zap-period-segment:hover:not(.active) {
+    color: #e2e2e2;
+}
+
+.zap-period-segment.active {
+    background: rgba(255, 204, 0, 0.16);
+    color: var(--accent, #ffcc00);
+    font-weight: 600;
+}
+
+.zap-chart-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 26px;
+    padding: 0 7px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.04);
+    color: #9a9a9a;
+    cursor: pointer;
+    transition:
+        background-color 0.15s ease,
+        border-color 0.15s ease,
+        color 0.15s ease;
+}
+
+.zap-chart-toggle:hover {
+    color: #eee;
+    border-color: rgba(255, 255, 255, 0.24);
+}
+
+.zap-chart-toggle.active {
+    background: rgba(255, 204, 0, 0.16);
+    border-color: rgba(255, 204, 0, 0.45);
+    color: var(--accent, #ffcc00);
+}
+
+/* Zap activity spline chart container */
+.zap-chart {
+    padding: 8px 16px 6px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    background: rgba(255, 255, 255, 0.018);
+}
+
+.zap-chart-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+}
+
+.zap-chart-stat {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    min-width: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.zap-chart-bolt {
+    font-size: 12px;
+    line-height: 1;
+}
+
+.zap-chart-count {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #f0f0f0;
+}
+
+.zap-chart-sats {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: rgba(255, 204, 0, 0.85);
+}
+
+.zap-chart-context {
+    flex-shrink: 0;
+    font-size: 11px;
+    color: #848484;
+    font-variant-numeric: tabular-nums;
+}
+
+.zap-chart-context.active {
+    color: #d6d6d6;
+    font-weight: 600;
+}
+
+.zap-chart-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 108px;
+    touch-action: none;
+    user-select: none;
+    cursor: crosshair;
+}
+
+.zap-chart-grid {
+    stroke: rgba(255, 255, 255, 0.06);
+    stroke-width: 1;
+    stroke-dasharray: 2 3;
+}
+
+.zap-chart-grid.baseline {
+    stroke: rgba(255, 255, 255, 0.1);
+    stroke-dasharray: none;
+}
+
+.zap-chart-line {
+    stroke: var(--accent, #ffcc00);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.zap-chart-line.empty {
+    stroke: rgba(255, 204, 0, 0.35);
+    stroke-width: 1.5;
+}
+
+.zap-chart-dot {
+    fill: var(--accent, #ffcc00);
+}
+
+.zap-chart-dot.active {
+    fill: #ffffff;
+    stroke: var(--accent, #ffcc00);
+    stroke-width: 2;
+}
+
+.zap-chart-dot-halo {
+    fill: rgba(255, 204, 0, 0.22);
+}
+
+.zap-chart-guide {
+    stroke: rgba(255, 204, 0, 0.32);
+    stroke-width: 1;
+    stroke-dasharray: 2 2;
+}
+
+.zap-chart-axis-label {
+    fill: #7d7d7d;
+    font-size: 9.5px;
+    font-variant-numeric: tabular-nums;
+}
+
+.zap-chart-axis-label.active {
+    fill: #ffcc00;
+    font-weight: 600;
+}
+
+.notification-panel.expanded .zap-chart {
+    padding: 10px 24px 8px;
+}
+
+.notification-panel.expanded .zap-chart-svg {
+    max-height: 140px;
+}

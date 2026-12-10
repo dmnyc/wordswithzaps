@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo, useRef } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useGame } from "../hooks/useGame";
 import { useUserGames } from "../hooks/useUserGames";
 import { getCurrentUser } from "../nostr/client";
@@ -41,6 +41,14 @@ import { declareGameAbandoned } from "../nostr/abandonGame";
 import { Modal } from "./Modal";
 import { useWallet } from "../hooks/useWallet";
 import { isGameDismissed, addDismissedGame } from "../settings/appSettings";
+import {
+  clearUserNudge,
+  formatNudgeCooldown,
+  getNudgeCooldownRemainingMs,
+  getNudgeCooldowns,
+  recordUserNudge,
+  subscribeToNudgeCooldowns,
+} from "../stores/nudgeCooldownStore";
 import "./Lobby.css";
 import { buildShareLink } from "../utils/shareUrl";
 
@@ -106,6 +114,19 @@ export function Lobby({
   const { zapUser, state: walletState } = useWallet();
   const isWalletConnected = walletState.connected;
   const user = getCurrentUser();
+  const nudgeCooldowns = useSyncExternalStore(
+    subscribeToNudgeCooldowns,
+    () => getNudgeCooldowns(user?.pubkey),
+  );
+  const [cooldownNowMs, setCooldownNowMs] = useState(() => Date.now());
+  const hasActiveNudgeCooldown = Object.keys(nudgeCooldowns).length > 0;
+
+  useEffect(() => {
+    if (!hasActiveNudgeCooldown) return;
+    setCooldownNowMs(Date.now());
+    const id = window.setInterval(() => setCooldownNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, [hasActiveNudgeCooldown, nudgeCooldowns]);
 
   useEffect(() => {
     if (prefillGameId && !joinGameId) {
@@ -444,18 +465,32 @@ export function Lobby({
           </div>
         </div>
 
-        {!ended && decay && decay.tier !== "fresh" && (
-          <button
-            className="nudge-icon-btn"
-            title="Send a nudge"
-            onClick={(e) => {
-              e.stopPropagation();
-              setNudgeTarget({ game, decay });
-            }}
-          >
-            <TbHandFingerRight className="nudge-icon" />
-          </button>
-        )}
+        {!ended && decay && decay.tier !== "fresh" && (() => {
+          const nudgeCooldownMs = getNudgeCooldownRemainingMs(
+            user?.pubkey,
+            opponentPubkey,
+            cooldownNowMs,
+          );
+          const onNudgeCooldown = nudgeCooldownMs > 0;
+          const nudgeTitle = onNudgeCooldown
+            ? `Already nudged — available in ${formatNudgeCooldown(nudgeCooldownMs)}`
+            : "Send a nudge";
+          return (
+            <button
+              className="nudge-icon-btn"
+              title={nudgeTitle}
+              aria-label={nudgeTitle}
+              disabled={onNudgeCooldown}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (onNudgeCooldown) return;
+                setNudgeTarget({ game, decay });
+              }}
+            >
+              <TbHandFingerRight className="nudge-icon" />
+            </button>
+          );
+        })()}
 
         {ended && game.status === "completed" && (
           <div className="completed-icon-btn">
@@ -543,57 +578,74 @@ export function Lobby({
         nudgeTarget.game.opponentPubkey ||
         nudgeTarget.game.players.find((p) => p !== user?.pubkey) ||
         "";
+      const remainingMs = getNudgeCooldownRemainingMs(user?.pubkey, opponentPubkey);
+      if (remainingMs > 0) {
+        setNudgeTarget(null);
+        onToast?.(
+          `Already nudged — try again in ${formatNudgeCooldown(remainingMs)}.`,
+          "info",
+        );
+        return;
+      }
 
-      const zapPromise =
-        options.zapAmount > 0 && isWalletConnected && opponentPubkey
-          ? zapUser({
-              recipientPubkey: opponentPubkey,
-              amountSats: options.zapAmount,
-              gameId: nudgeTarget.game.gameId,
-              gameAddress: nudgeGameContext
-                ? getGameThreadAddress(nudgeGameContext.gameId, nudgeGameContext.playerOne)
-                : undefined,
-              moveDescription: options.zapComment,
+      const willZap = options.zapAmount > 0 && isWalletConnected && Boolean(opponentPubkey);
+      const willShare = options.shareMode !== "none" && Boolean(opponentPubkey);
+      if (willZap || willShare) {
+        recordUserNudge(user?.pubkey, opponentPubkey);
+      }
+
+      let anySucceeded = false;
+
+      const zapPromise = willZap
+        ? zapUser({
+            recipientPubkey: opponentPubkey,
+            amountSats: options.zapAmount,
+            gameId: nudgeTarget.game.gameId,
+            gameAddress: nudgeGameContext
+              ? getGameThreadAddress(nudgeGameContext.gameId, nudgeGameContext.playerOne)
+              : undefined,
+            moveDescription: options.zapComment,
+          })
+            .then(() => {
+              anySucceeded = true;
+              onZapSent?.();
+              onToast?.(
+                `Sent ${options.zapAmount} sat${options.zapAmount === 1 ? "" : "s"}!`,
+                "success",
+              );
             })
-              .then(() => {
-                onZapSent?.();
-                onToast?.(
-                  `Sent ${options.zapAmount} sat${options.zapAmount === 1 ? "" : "s"}!`,
-                  "success",
-                );
-              })
-              .catch((err) => {
-                const msg = err instanceof Error ? err.message : String(err);
-                onToast?.(`Zap failed: ${msg}`, "error");
-              })
-          : null;
+            .catch((err) => {
+              const msg = err instanceof Error ? err.message : String(err);
+              onToast?.(`Zap failed: ${msg}`, "error");
+            })
+        : null;
 
       const hadExistingThread = Boolean(nudgeGameThread);
-      const sharePromise =
-        options.shareMode !== "none" && opponentPubkey
-          ? publishShareMessage({
-              text: options.publicMessage,
-              shareMode: options.shareMode as Exclude<ShareMode, "none">,
-              recipientPubkey: opponentPubkey,
-              replyTo: options.replyTo,
-              gameContext: nudgeGameContext,
-              gameThread: nudgeGameThread,
+      const sharePromise = willShare
+        ? publishShareMessage({
+            text: options.publicMessage,
+            shareMode: options.shareMode as Exclude<ShareMode, "none">,
+            recipientPubkey: opponentPubkey,
+            replyTo: options.replyTo,
+            gameContext: nudgeGameContext,
+            gameThread: nudgeGameThread,
+          })
+            .then((result) => {
+              anySucceeded = true;
+              const label =
+                options.shareMode === "public-thread"
+                  ? hadExistingThread ||
+                    (result.thread && result.thread.postCount > 1)
+                    ? "Replied in game thread!"
+                    : "Started game thread!"
+                  : "Shared publicly!";
+              onToast?.(label, "success");
             })
-              .then((result) => {
-                const label =
-                  options.shareMode === "public-thread"
-                    ? hadExistingThread ||
-                      (result.thread && result.thread.postCount > 1)
-                      ? "Replied in game thread!"
-                      : "Started game thread!"
-                    : "Shared publicly!";
-                onToast?.(label, "success");
-              })
-              .catch((err) => {
-                const msg = err instanceof Error ? err.message : String(err);
-                onToast?.(`Share failed: ${msg}`, "error");
-              })
-          : null;
+            .catch((err) => {
+              const msg = err instanceof Error ? err.message : String(err);
+              onToast?.(`Share failed: ${msg}`, "error");
+            })
+        : null;
 
       // Close modal immediately — zap and share run in the background
       setNudgeTarget(null);
@@ -601,7 +653,13 @@ export function Lobby({
       const promises: Promise<void>[] = [];
       if (zapPromise) promises.push(zapPromise);
       if (sharePromise) promises.push(sharePromise);
-      if (promises.length > 0) void Promise.allSettled(promises);
+      if (promises.length > 0) {
+        void Promise.allSettled(promises).then(() => {
+          if (!anySucceeded) {
+            clearUserNudge(user?.pubkey, opponentPubkey);
+          }
+        });
+      }
     },
     [
       nudgeTarget,
@@ -908,36 +966,39 @@ export function Lobby({
         )}
       </div>
 
-      {nudgeTarget && (
-        <NudgeModal
-          open={!!nudgeTarget}
-          opponentName={getOpponentName(
-            nudgeTarget.game.opponentPubkey ||
-              nudgeTarget.game.players.find((p) => p !== user?.pubkey) ||
-              "",
-          )}
-          opponentPubkey={
-            nudgeTarget.game.opponentPubkey ||
-            nudgeTarget.game.players.find((p) => p !== user?.pubkey) ||
-            ""
-          }
-          gameId={nudgeTarget.game.gameId}
-          gameLink={nudgeGameLink}
-          updatedAt={nudgeTarget.game.updatedAt}
-          decay={nudgeTarget.decay}
-          walletConnected={isWalletConnected}
-          gameThread={nudgeGameThread}
-          loadingThread={loadingNudgeThread}
-          onZap={zapUser}
-          onConfirm={handleNudgeConfirm}
-          onDeclareAbandoned={() => {
-            const game = nudgeTarget.game;
-            setNudgeTarget(null);
-            void handleDeclareAbandoned(game);
-          }}
-          onClose={() => setNudgeTarget(null)}
-        />
-      )}
+      {nudgeTarget && (() => {
+        const nudgeOpponentPubkey =
+          nudgeTarget.game.opponentPubkey ||
+          nudgeTarget.game.players.find((p) => p !== user?.pubkey) ||
+          "";
+        return (
+          <NudgeModal
+            open={!!nudgeTarget}
+            opponentName={getOpponentName(nudgeOpponentPubkey)}
+            opponentPubkey={nudgeOpponentPubkey}
+            gameId={nudgeTarget.game.gameId}
+            gameLink={nudgeGameLink}
+            updatedAt={nudgeTarget.game.updatedAt}
+            decay={nudgeTarget.decay}
+            walletConnected={isWalletConnected}
+            gameThread={nudgeGameThread}
+            loadingThread={loadingNudgeThread}
+            cooldownRemainingMs={getNudgeCooldownRemainingMs(
+              user?.pubkey,
+              nudgeOpponentPubkey,
+              cooldownNowMs,
+            )}
+            onZap={zapUser}
+            onConfirm={handleNudgeConfirm}
+            onDeclareAbandoned={() => {
+              const game = nudgeTarget.game;
+              setNudgeTarget(null);
+              void handleDeclareAbandoned(game);
+            }}
+            onClose={() => setNudgeTarget(null)}
+          />
+        );
+      })()}
 
       <Modal
         open={showBulkAbandon}

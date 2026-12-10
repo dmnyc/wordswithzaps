@@ -53,6 +53,14 @@ import {
 import { updateGamestrAfterGame, isGamePublished } from "../nostr/gamestr";
 import ZapNudgeModal from "./ZapNudgeModal";
 import { NudgeModal } from "./NudgeModal";
+import {
+  clearUserNudge,
+  formatNudgeCooldown,
+  getNudgeCooldownRemainingMs,
+  getNudgeCooldowns,
+  recordUserNudge,
+  subscribeToNudgeCooldowns,
+} from "../stores/nudgeCooldownStore";
 import GameThreadModal from "./GameThreadModal";
 import { buildShareLink } from "../utils/shareUrl";
 import type { RackReturnFlight } from "../utils/rackMotion";
@@ -305,6 +313,25 @@ export function GameView({
   const canNudgeOpponent = Boolean(
     opponentDecay && opponentDecay.tier !== "fresh",
   );
+
+  const nudgeCooldowns = useSyncExternalStore(
+    subscribeToNudgeCooldowns,
+    () => getNudgeCooldowns(myPubkey),
+  );
+  const [nudgeCooldownNowMs, setNudgeCooldownNowMs] = useState(() => Date.now());
+  const opponentNudgeCooldownMs = getNudgeCooldownRemainingMs(
+    myPubkey,
+    opponentPubkey,
+    nudgeCooldownNowMs,
+  );
+  const isOpponentNudgeOnCooldown = opponentNudgeCooldownMs > 0;
+
+  useEffect(() => {
+    if (!isOpponentNudgeOnCooldown) return;
+    setNudgeCooldownNowMs(Date.now());
+    const id = window.setInterval(() => setNudgeCooldownNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, [isOpponentNudgeOnCooldown, nudgeCooldowns]);
 
   useEffect(() => {
     if (!gameState) return;
@@ -1532,67 +1559,91 @@ export function GameView({
       zapComment: string;
     }) => {
       if (!opponentPubkey) return;
+      const remainingMs = getNudgeCooldownRemainingMs(myPubkey, opponentPubkey);
+      if (remainingMs > 0) {
+        setShowNudgeModal(false);
+        onToast?.(
+          `Already nudged — try again in ${formatNudgeCooldown(remainingMs)}.`,
+          "info",
+        );
+        return;
+      }
 
-      const zapPromise =
-        options.zapAmount > 0 && isWalletConnected
-          ? zapUser({
-              recipientPubkey: opponentPubkey,
-              amountSats: options.zapAmount,
-              gameId,
-              gameAddress,
-              moveDescription: options.zapComment,
+      const willZap = options.zapAmount > 0 && isWalletConnected;
+      const willShare = options.shareMode !== "none";
+      if (willZap || willShare) {
+        recordUserNudge(myPubkey, opponentPubkey);
+      }
+
+      let anySucceeded = false;
+
+      const zapPromise = willZap
+        ? zapUser({
+            recipientPubkey: opponentPubkey,
+            amountSats: options.zapAmount,
+            gameId,
+            gameAddress,
+            moveDescription: options.zapComment,
+          })
+            .then(() => {
+              anySucceeded = true;
+              triggerZapAnimation();
+              onToast?.(
+                `Sent ${options.zapAmount} sat${options.zapAmount === 1 ? "" : "s"}!`,
+                "success",
+              );
             })
-              .then(() => {
-                triggerZapAnimation();
-                onToast?.(
-                  `Sent ${options.zapAmount} sat${options.zapAmount === 1 ? "" : "s"}!`,
-                  "success",
-                );
-              })
-              .catch((err) => {
-                const msg = err instanceof Error ? err.message : String(err);
-                onToast?.(`Zap failed: ${msg}`, "error");
-              })
-          : null;
+            .catch((err) => {
+              const msg = err instanceof Error ? err.message : String(err);
+              onToast?.(`Zap failed: ${msg}`, "error");
+            })
+        : null;
 
       const hadExistingThread = Boolean(gameThread);
-      const sharePromise =
-        options.shareMode !== "none"
-          ? publishShareMessage({
-              text: options.publicMessage,
-              shareMode: options.shareMode as Exclude<ShareMode, "none">,
-              recipientPubkey: opponentPubkey,
-              replyTo: options.replyTo,
-              gameContext: gameThreadContext,
-              gameThread,
+      const sharePromise = willShare
+        ? publishShareMessage({
+            text: options.publicMessage,
+            shareMode: options.shareMode as Exclude<ShareMode, "none">,
+            recipientPubkey: opponentPubkey,
+            replyTo: options.replyTo,
+            gameContext: gameThreadContext,
+            gameThread,
+          })
+            .then((result) => {
+              anySucceeded = true;
+              if (result.thread) {
+                setGameThread(result.thread);
+              }
+              const label =
+                options.shareMode === "public-thread"
+                  ? hadExistingThread ||
+                    (result.thread && result.thread.postCount > 1)
+                    ? "Posted nudge to game thread"
+                    : "Started game thread on Nostr"
+                  : "Posted nudge to Nostr";
+              onToast?.(label, "success");
             })
-              .then((result) => {
-                if (result.thread) {
-                  setGameThread(result.thread);
-                }
-                const label =
-                  options.shareMode === "public-thread"
-                    ? hadExistingThread ||
-                      (result.thread && result.thread.postCount > 1)
-                      ? "Posted nudge to game thread"
-                      : "Started game thread on Nostr"
-                    : "Posted nudge to Nostr";
-                onToast?.(label, "success");
-              })
-              .catch((err) => {
-                const msg = err instanceof Error ? err.message : String(err);
-                onToast?.(`Share failed: ${msg}`, "error");
-              })
-          : null;
+            .catch((err) => {
+              const msg = err instanceof Error ? err.message : String(err);
+              onToast?.(`Share failed: ${msg}`, "error");
+            })
+        : null;
 
       setShowNudgeModal(false);
 
       const promises: Promise<void>[] = [];
       if (zapPromise) promises.push(zapPromise);
       if (sharePromise) promises.push(sharePromise);
-      if (promises.length > 0) void Promise.allSettled(promises);
+      if (promises.length > 0) {
+        void Promise.allSettled(promises).then(() => {
+          if (!anySucceeded) {
+            clearUserNudge(myPubkey, opponentPubkey);
+          }
+        });
+      }
     },
     [
+      myPubkey,
       opponentPubkey,
       isWalletConnected,
       zapUser,
@@ -2018,10 +2069,25 @@ export function GameView({
         isMyTurn={isMyTurn}
         gameOver={gameState.meta.status !== "active"}
         canNudge={canNudgeOpponent}
-        nudgeLabel={opponentDecay ? `Nudge (${opponentDecay.label})` : undefined}
+        nudgeDisabled={isOpponentNudgeOnCooldown}
+        nudgeLabel={
+          isOpponentNudgeOnCooldown
+            ? `Nudged (${formatNudgeCooldown(opponentNudgeCooldownMs, { compact: true })})`
+            : opponentDecay
+              ? `Nudge (${opponentDecay.label})`
+              : undefined
+        }
+        nudgeTitle={
+          isOpponentNudgeOnCooldown
+            ? `Already nudged ${opponentLabel} — available in ${formatNudgeCooldown(opponentNudgeCooldownMs)}`
+            : "Send a nudge to your opponent"
+        }
         pendingScore={validation?.score}
         onPlay={handlePlay}
-        onNudge={() => setShowNudgeModal(true)}
+        onNudge={() => {
+          if (isOpponentNudgeOnCooldown) return;
+          setShowNudgeModal(true);
+        }}
         onPass={handlePass}
         onExchange={handleExchange}
         onClear={handleClear}
@@ -2043,6 +2109,7 @@ export function GameView({
           walletConnected={isWalletConnected}
           gameThread={gameThread}
           loadingThread={loadingGameThread}
+          cooldownRemainingMs={opponentNudgeCooldownMs}
           onZap={zapUser}
           onConfirm={handleNudgeConfirm}
           onDeclareAbandoned={() => {

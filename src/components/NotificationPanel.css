@@ -59,9 +59,25 @@
 
 .notification-filters {
     display: flex;
-    gap: 6px;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
     padding: 8px 16px;
     border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.notification-filter-tabs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.notification-chart-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
 }
 
 .notification-filter {
@@ -119,8 +135,137 @@
 
 .notification-group-header {
     display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.notification-group-top {
+    display: flex;
     align-items: center;
     gap: 10px;
+}
+
+.notification-group-games {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-left: 46px;
+}
+
+.notification-group-game {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 6px 9px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.035);
+    color: #c8c8c8;
+    font: inherit;
+    font-size: 12px;
+    line-height: 1.25;
+    text-align: left;
+}
+
+.notification-group-game.interactive {
+    border-color: rgba(255, 204, 0, 0.22);
+    background: rgba(255, 204, 0, 0.05);
+    cursor: pointer;
+    transition:
+        border-color 0.15s ease,
+        background-color 0.15s ease;
+}
+
+.notification-group-game.interactive:hover,
+.notification-group-game.interactive:focus-visible {
+    border-color: rgba(255, 204, 0, 0.48);
+    background: rgba(255, 204, 0, 0.11);
+}
+
+.notification-game-score {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 3px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+}
+
+.notification-game-score-num {
+    font-weight: 700;
+    color: #d6d6d6;
+}
+
+.notification-game-score-num.mine {
+    color: #ffffff;
+}
+
+.notification-game-score-dash {
+    color: #777;
+    font-weight: 500;
+}
+
+.notification-game-fallback {
+    font-size: 12px;
+    font-weight: 600;
+    color: #b5b5b5;
+    flex-shrink: 0;
+}
+
+.notification-game-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.4;
+    flex-shrink: 0;
+}
+
+.notification-game-pill.turn {
+    background: rgba(255, 204, 0, 0.16);
+    color: #ffcc00;
+}
+
+.notification-game-pill.waiting,
+.notification-game-pill.ended {
+    background: rgba(255, 255, 255, 0.08);
+    color: #a6a6a6;
+}
+
+.notification-game-detail {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11.5px;
+    color: #9e9e9e;
+}
+
+.notification-game-id {
+    margin-left: auto;
+    flex-shrink: 0;
+    color: #7d7d7d;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+}
+
+.notification-game-chevron {
+    flex-shrink: 0;
+    width: 14px;
+    height: 14px;
+    margin-right: -2px;
+    color: rgba(255, 204, 0, 0.72);
+    transition: transform 0.15s ease, color 0.15s ease;
+}
+
+.notification-group-game.interactive:hover .notification-game-chevron {
+    color: #ffcc00;
+    transform: translateX(2px);
 }
 
 .notification-avatar-btn {
@@ -230,6 +375,43 @@
     align-items: baseline;
     justify-content: space-between;
     gap: 8px;
+}
+
+.notification-item-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    min-width: 0;
+}
+
+.notification-item-game-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.04);
+    color: #b5b5b5;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.45;
+}
+
+.notification-item-game-tag.interactive {
+    cursor: pointer;
+    transition:
+        border-color 0.15s ease,
+        background-color 0.15s ease,
+        color 0.15s ease;
+}
+
+.notification-item-game-tag.interactive:hover,
+.notification-item-game-tag.interactive:focus-visible {
+    border-color: rgba(255, 204, 0, 0.45);
+    background: rgba(255, 204, 0, 0.12);
+    color: #ffdf5d;
 }
 
 .notification-item-kind {
@@ -642,6 +824,10 @@
 
 .notification-panel.expanded .notification-panel-header {
     padding: 16px 24px 14px;
+}
+
+.notification-panel.expanded .notification-filters {
+    padding: 10px 24px;
 }
 
 .notification-panel.expanded .notification-panel-title {

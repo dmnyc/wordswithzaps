@@ -10,6 +10,7 @@ import {
 import type { DecayInfo } from "../utils/gameDecay";
 import { canDeclareAbandoned } from "../utils/gameDecay";
 import type { GameThreadState, ShareMode } from "../nostr/share";
+import { formatNudgeCooldown } from "../stores/nudgeCooldownStore";
 import Modal from "./Modal";
 import { SharePreviewBody, ShareToggle, savedTurnShareMode } from "./ShareControls";
 import { EmojiButton, EmojiPanel } from "./EmojiPicker";
@@ -28,6 +29,8 @@ interface NudgeModalProps {
   walletConnected: boolean;
   gameThread?: GameThreadState | null;
   loadingThread?: boolean;
+  /** Remaining ms in the 24h per-user nudge cooldown (0 when ready to nudge). */
+  cooldownRemainingMs?: number;
   onZap: (params: {
     recipientPubkey: string;
     amountSats: number;
@@ -57,6 +60,7 @@ export function NudgeModal({
   walletConnected,
   gameThread,
   loadingThread,
+  cooldownRemainingMs = 0,
   onConfirm,
   onDeclareAbandoned,
   onClose,
@@ -146,8 +150,10 @@ export function NudgeModal({
     setShareMethodDefault(shareMode as ShareMethod);
   }, [shareMode, saveShareSetting]);
 
+  const onCooldown = cooldownRemainingMs > 0;
+
   const handleConfirm = () => {
-    if (isSubmitting) return;
+    if (isSubmitting || onCooldown) return;
     if (confirmLabel === "Done") {
       onClose();
       return;
@@ -174,6 +180,14 @@ export function NudgeModal({
           <strong>{opponentName}</strong> has been idle for{" "}
           <span className={`nudge-time ${decay.tier}`}>{waitLabel}</span>
         </p>
+
+        {onCooldown && (
+          <p className="nudge-cooldown-notice">
+            You already nudged <strong>{opponentName}</strong>. You can nudge
+            them again in{" "}
+            <strong>{formatNudgeCooldown(cooldownRemainingMs)}</strong>.
+          </p>
+        )}
 
         {walletConnected ? (
           <>
@@ -347,9 +361,11 @@ export function NudgeModal({
           <button
             className="nudge-btn primary"
             onClick={handleConfirm}
-            disabled={isSubmitting}
+            disabled={isSubmitting || onCooldown}
           >
-            {confirmLabel}
+            {onCooldown
+              ? `Nudge available in ${formatNudgeCooldown(cooldownRemainingMs)}`
+              : confirmLabel}
           </button>
         </div>
 
