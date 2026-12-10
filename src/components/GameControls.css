@@ -85,6 +85,14 @@
     box-shadow: inset 0 0 0 1px rgba(255, 204, 0, 0.7);
 }
 
+.play-btn.nudge-btn:disabled {
+    background: rgba(255, 255, 255, 0.06);
+    color: #8a8a8a;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+    opacity: 0.75;
+    cursor: not-allowed;
+}
+
 .nudge-btn-icon {
     width: 17px;
     height: 17px;

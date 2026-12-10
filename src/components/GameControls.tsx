@@ -10,7 +10,9 @@ interface GameControlsProps {
   isMyTurn: boolean;
   gameOver: boolean;
   canNudge?: boolean;
+  nudgeDisabled?: boolean;
   nudgeLabel?: string;
+  nudgeTitle?: string;
   pendingScore?: number;
   scorePop?: { id: number; points: number } | null;
   onPlay: () => void;
@@ -29,7 +31,9 @@ export function GameControls({
   isMyTurn,
   gameOver,
   canNudge = false,
+  nudgeDisabled = false,
   nudgeLabel,
+  nudgeTitle,
   pendingScore,
   scorePop = null,
   onPlay,
@@ -76,8 +80,8 @@ export function GameControls({
             <button
               className="control-btn play-btn nudge-btn"
               onClick={onNudge}
-              disabled={isLoading}
-              title="Send a nudge to your opponent"
+              disabled={isLoading || nudgeDisabled}
+              title={nudgeTitle ?? "Send a nudge to your opponent"}
             >
               <TbHandFingerRight className="nudge-btn-icon" aria-hidden="true" />
               <SwapText text={nudgeLabel ?? "Nudge opponent"} />

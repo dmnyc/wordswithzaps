@@ -1,6 +1,6 @@
 .share-toggle {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
     gap: 4px;
     padding: 4px;
     background: rgba(255, 255, 255, 0.06);
@@ -8,6 +8,9 @@
 }
 
 .share-toggle-option {
+    display: flex;
+    align-items: center;
+    justify-content: center;
     background: transparent;
     border: none;
     border-radius: 7px;
@@ -15,10 +18,19 @@
     padding: 9px 10px;
     font-size: 13px;
     font-weight: 600;
+    line-height: 1.25;
+    text-align: center;
     cursor: pointer;
     transition:
         background-color 0.15s,
         color 0.15s;
+}
+
+@media (max-width: 520px) {
+    .share-toggle-option {
+        padding: 9px 8px;
+        font-size: 12.5px;
+    }
 }
 
 .share-toggle-option:hover:not(.active) {

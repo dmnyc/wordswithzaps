@@ -1,4 +1,71 @@
 import type { Notification } from "../stores/notificationStore";
+import type { GameSummary } from "../nostr/games";
+import {
+  formatLobbyGameMeta,
+  getGameScorePreview,
+  isGameEnded,
+} from "./userGames";
+
+export interface NotificationGameHeaderInfo {
+  gameId: string;
+  shortId: string;
+  myScore: number | null;
+  opponentScore: number | null;
+  statusLabel: string | null;
+  statusTone: "turn" | "waiting" | "ended" | null;
+  lastMoveText: string | null;
+  updatedText: string | null;
+}
+
+/**
+ * Build compact game metadata for a notification group header (or multi-game
+ * item badge) so multiple games with the same opponent are easy to tell apart.
+ */
+export function getNotificationGameHeaderInfo(
+  summary: GameSummary | undefined,
+  gameId: string,
+  myPubkey: string | null | undefined,
+  nowSec: number = Math.floor(Date.now() / 1000),
+): NotificationGameHeaderInfo {
+  const shortId = `#${gameId.slice(0, summary ? 4 : 6)}`;
+  if (!summary) {
+    return {
+      gameId,
+      shortId,
+      myScore: null,
+      opponentScore: null,
+      statusLabel: null,
+      statusTone: null,
+      lastMoveText: null,
+      updatedText: null,
+    };
+  }
+
+  const score = getGameScorePreview(summary, myPubkey);
+  const lobbyMeta = formatLobbyGameMeta(summary, myPubkey, nowSec);
+  const ended = score ? score.isEnded : isGameEnded(summary);
+
+  let statusLabel: string | null = null;
+  let statusTone: "turn" | "waiting" | "ended" | null = null;
+  if (ended) {
+    statusLabel = lobbyMeta.moveText ?? "Final";
+    statusTone = "ended";
+  } else if (score) {
+    statusLabel = score.isMyTurn ? "Your turn" : "Waiting";
+    statusTone = score.isMyTurn ? "turn" : "waiting";
+  }
+
+  return {
+    gameId,
+    shortId,
+    myScore: score ? score.myScore : null,
+    opponentScore: score ? score.opponentScore : null,
+    statusLabel,
+    statusTone,
+    lastMoveText: ended ? null : lobbyMeta.moveText,
+    updatedText: lobbyMeta.timeText,
+  };
+}
 
 export interface NotificationDay {
   label: string;

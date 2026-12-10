@@ -362,9 +362,19 @@
         transform 0.1s;
 }
 
-.nudge-icon-btn:hover {
+.nudge-icon-btn:not(:disabled):hover {
     background: rgba(255, 204, 0, 0.25);
     transform: scale(1.1);
+}
+
+.nudge-icon-btn:disabled {
+    background: rgba(255, 255, 255, 0.06);
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.nudge-icon-btn:disabled .nudge-icon {
+    color: #9a9a9a;
 }
 
 .nudge-icon {

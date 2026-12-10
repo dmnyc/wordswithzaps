@@ -7,6 +7,7 @@ import type { NostrProfile } from "../types/nostr";
 import type { Notification } from "../stores/notificationStore";
 import {
   filterNotifications,
+  getNotificationGameHeaderInfo,
   groupNotifications,
   NOTIFICATION_FILTERS,
   saveNotificationFilter,
@@ -14,6 +15,7 @@ import {
   type NotificationFilter,
   type NotificationGroup,
 } from "../utils/notificationGroups";
+import { getUserGamesSnapshot, subscribeUserGames } from "../stores/userGamesStore";
 import { isMutedNotification } from "../utils/mute";
 import { getModeration, subscribeToModeration } from "../stores/moderationStore";
 import { isBlockLink, splitNoteContent, trimAroundBlocks } from "../utils/noteContent";
@@ -24,6 +26,7 @@ import NoteZapForm from "./NoteZapForm";
 import {
   TbArrowsMaximize,
   TbArrowsMinimize,
+  TbChevronRight,
   TbX,
   TbBolt,
   TbBoltFilled, TbHeart, TbHeartFilled, TbMessageCircle, TbMessageCircleFilled } from "react-icons/tb";
@@ -36,6 +39,14 @@ import {
 } from "../stores/noteActionsStore";
 import ProfileOverlay from "./ProfileOverlay";
 import ZapKindBadge from "./ZapKindBadge";
+import ZapActivityChart, { SplineChartIcon, ZapPeriodToggle } from "./ZapActivityChart";
+import {
+  savedZapChartOpen,
+  savedZapChartPeriod,
+  saveZapChartOpen,
+  saveZapChartPeriod,
+  type ZapChartPeriod,
+} from "../utils/zapActivityChart";
 import { opponentsOf, zapKindOf } from "../utils/zapKind";
 import "./NotificationPanel.css";
 
@@ -83,6 +94,23 @@ export default function NotificationPanel({
     setFilter(f);
     saveNotificationFilter(f);
   };
+  const [chartPeriod, setChartPeriod] = useState<ZapChartPeriod>(savedZapChartPeriod);
+  const pickChartPeriod = (period: ZapChartPeriod) => {
+    setChartPeriod(period);
+    saveZapChartPeriod(period);
+    if (!showChart) {
+      setShowChart(true);
+      saveZapChartOpen(true);
+    }
+  };
+  const [showChart, setShowChart] = useState<boolean>(savedZapChartOpen);
+  const toggleChart = () => {
+    setShowChart((prev) => {
+      const next = !prev;
+      saveZapChartOpen(next);
+      return next;
+    });
+  };
   const [profiles, setProfiles] = useState<Map<string, NostrProfile>>(new Map());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   // One open tray at a time under a post: the reply box, the reactions, or
@@ -94,6 +122,18 @@ export default function NotificationPanel({
   const inFlight = useRef<Set<string>>(new Set());
   const myPubkey = getCurrentUser()?.pubkey;
   const noteActions = useSyncExternalStore(subscribeToNoteActions, () => getNoteActions(myPubkey));
+  const { games } = useSyncExternalStore(
+    subscribeUserGames,
+    getUserGamesSnapshot,
+    getUserGamesSnapshot,
+  );
+  const gamesById = useMemo(() => {
+    const map = new Map<string, (typeof games)[number]>();
+    for (const game of games) {
+      map.set(game.gameId, game);
+    }
+    return map;
+  }, [games]);
   const toggleAction = (id: string, kind: "reply" | "react" | "zap") => {
     setActionError(null);
     setOpenAction((cur) => (cur?.id === id && cur.kind === kind ? null : { id, kind }));
@@ -246,10 +286,90 @@ export default function NotificationPanel({
       ),
     );
 
-  const renderItem = (n: Notification, groupGameId: string | undefined, isSpam: boolean) => {
+  const renderGameRow = (gameId: string, opponentPubkey: string, interactive: boolean) => {
+    const info = getNotificationGameHeaderInfo(gamesById.get(gameId), gameId, myPubkey);
+    const hasScore = info.myScore !== null && info.opponentScore !== null;
+    const detailText = info.lastMoveText ?? info.updatedText;
+    const content = (
+      <>
+        {hasScore ? (
+          <span
+            className="notification-game-score"
+            aria-label={`Score ${info.myScore} to ${info.opponentScore}`}
+          >
+            <span className="notification-game-score-num mine">{info.myScore}</span>
+            <span className="notification-game-score-dash" aria-hidden="true">
+              –
+            </span>
+            <span className="notification-game-score-num">{info.opponentScore}</span>
+          </span>
+        ) : (
+          <span className="notification-game-fallback">Game</span>
+        )}
+        {info.statusLabel && info.statusTone && (
+          <span className={`notification-game-pill ${info.statusTone}`}>
+            {info.statusLabel}
+          </span>
+        )}
+        {detailText && <span className="notification-game-detail">{detailText}</span>}
+        <span className="notification-game-id">{info.shortId}</span>
+        {interactive && (
+          <TbChevronRight className="notification-game-chevron" aria-hidden="true" />
+        )}
+      </>
+    );
+
+    if (interactive && onOpenGame) {
+      const labelParts = [
+        `Open game ${info.shortId}`,
+        hasScore ? `${info.myScore} to ${info.opponentScore}` : null,
+        info.statusLabel,
+        detailText,
+      ].filter(Boolean);
+      return (
+        <button
+          key={gameId}
+          type="button"
+          className="notification-group-game interactive"
+          aria-label={labelParts.join(", ")}
+          onClick={() => openGame(gameId, opponentPubkey)}
+        >
+          {content}
+        </button>
+      );
+    }
+
+    return (
+      <div key={gameId} className="notification-group-game">
+        {content}
+      </div>
+    );
+  };
+
+  const renderItem = (n: Notification, hasMultipleGames: boolean, isSpam: boolean) => {
     // Reply, react and zap: game thread posts only, and not in likely spam.
     const canReply = n.type === "thread" && !!n.eventId && !!myPubkey && !isSpam;
-    const showOpenGame = !!(n.gameId && n.gameId !== groupGameId && onOpenGame);
+    const itemGame =
+      hasMultipleGames && n.gameId
+        ? getNotificationGameHeaderInfo(gamesById.get(n.gameId), n.gameId, myPubkey)
+        : null;
+    const itemGameHasScore =
+      itemGame !== null && itemGame.myScore !== null && itemGame.opponentScore !== null;
+    const itemGameLabel = itemGame
+      ? itemGameHasScore
+        ? `${itemGame.shortId} · ${itemGame.myScore}–${itemGame.opponentScore}`
+        : itemGame.shortId
+      : null;
+    const itemGameTitle = itemGame
+      ? [
+          `Game ${itemGame.shortId}`,
+          itemGameHasScore ? `${itemGame.myScore}–${itemGame.opponentScore}` : null,
+          itemGame.statusLabel,
+          itemGame.lastMoveText ?? itemGame.updatedText,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : undefined;
     const open = openAction?.id === n.id ? openAction.kind : null;
     const who = nameFor(n.fromPubkey);
     const reacted = n.eventId ? noteActions.reactions[n.eventId] : undefined;
@@ -257,74 +377,80 @@ export default function NotificationPanel({
     return (
       <li key={n.id} className={`notification-item ${n.type}${n.read ? "" : " unread"}`}>
         <div className="notification-item-row">
-          {n.type === "zap" ? (
-            <span className="notification-item-zap">
-              <span className="notification-item-amount">
-                <span className="notification-item-bolt" aria-hidden="true">
-                  {"⚡"}
+          <div className="notification-item-meta">
+            {n.type === "zap" ? (
+              <span className="notification-item-zap">
+                <span className="notification-item-amount">
+                  <span className="notification-item-bolt" aria-hidden="true">
+                    {"⚡"}
+                  </span>
+                  {(n.amount ?? 0).toLocaleString()}
+                  <span className="notification-item-unit">sats</span>
                 </span>
-                {(n.amount ?? 0).toLocaleString()}
-                <span className="notification-item-unit">sats</span>
+                <ZapKindBadge kind={zapKindOf({ gameId: n.gameId, pubkey: n.fromPubkey }, opponents)} />
               </span>
-              <ZapKindBadge kind={zapKindOf({ gameId: n.gameId, pubkey: n.fromPubkey }, opponents)} />
-            </span>
-          ) : (
-            <span className="notification-item-kind">Posted in your game</span>
-          )}
+            ) : (
+              <span className="notification-item-kind">Posted in your game</span>
+            )}
+            {itemGame && itemGameLabel && (
+              onOpenGame ? (
+                <button
+                  type="button"
+                  className="notification-item-game-tag interactive"
+                  title={itemGameTitle}
+                  aria-label={`Open ${itemGameTitle ?? itemGameLabel}`}
+                  onClick={() => openGame(itemGame.gameId, n.fromPubkey)}
+                >
+                  {itemGameLabel}
+                </button>
+              ) : (
+                <span className="notification-item-game-tag" title={itemGameTitle}>
+                  {itemGameLabel}
+                </span>
+              )
+            )}
+          </div>
           <span className="notification-item-time">{formatTime(n.createdAt)}</span>
         </div>
         {n.content?.trim() && (
           <div className="notification-item-comment">{renderContent(n.content.trim(), !isSpam, n.fromPubkey)}</div>
         )}
-        {(canReply || showOpenGame) && (
+        {canReply && (
           <div className="notification-item-actions">
-            {canReply && (
-              <>
-                <button
-                  type="button"
-                  className={`notification-action icon${open === "reply" ? " active" : ""}`}
-                  aria-expanded={open === "reply"}
-                  aria-label={`Reply to ${who}`}
-                  title="Reply"
-                  onClick={() => toggleAction(n.id, "reply")}
-                >
-                  {open === "reply" ? <TbMessageCircleFilled /> : <TbMessageCircle />}
-                </button>
-                <button
-                  type="button"
-                  className={`notification-action icon${reacted ? " reacted" : ""}${open === "react" ? " active" : ""}`}
-                  aria-expanded={open === "react"}
-                  aria-label={reacted ? `You reacted ${reacted}. React again` : "React"}
-                  title={reacted ? `You reacted ${reacted}` : "React"}
-                  onClick={() => toggleAction(n.id, "react")}
-                >
-                  {reacted ? <TbHeartFilled /> : <TbHeart />}
-                  {reacted && reacted !== "❤️" && reacted !== "+" && (
-                    <span className="notification-action-emoji">{reacted}</span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  className={`notification-action icon${zapped ? " zapped" : ""}${open === "zap" ? " active" : ""}`}
-                  aria-expanded={open === "zap"}
-                  aria-label={zapped ? `You zapped ${zapped} sats. Zap again` : `Zap ${who}`}
-                  title={zapped ? `You zapped this ${zapped.toLocaleString()} sats` : "Zap"}
-                  onClick={() => toggleAction(n.id, "zap")}
-                >
-                  {zapped ? <TbBoltFilled /> : <TbBolt />}
-                  {zapped > 0 && <span className="notification-action-count">{zapped.toLocaleString()}</span>}
-                </button>
-              </>
-            )}
-            {showOpenGame && (
-              <button
-                type="button"
-                className="notification-action"
-                onClick={() => openGame(n.gameId!, n.fromPubkey)}
-              >
-                Open game
-              </button>
-            )}
+            <button
+              type="button"
+              className={`notification-action icon${open === "reply" ? " active" : ""}`}
+              aria-expanded={open === "reply"}
+              aria-label={`Reply to ${who}`}
+              title="Reply"
+              onClick={() => toggleAction(n.id, "reply")}
+            >
+              {open === "reply" ? <TbMessageCircleFilled /> : <TbMessageCircle />}
+            </button>
+            <button
+              type="button"
+              className={`notification-action icon${reacted ? " reacted" : ""}${open === "react" ? " active" : ""}`}
+              aria-expanded={open === "react"}
+              aria-label={reacted ? `You reacted ${reacted}. React again` : "React"}
+              title={reacted ? `You reacted ${reacted}` : "React"}
+              onClick={() => toggleAction(n.id, "react")}
+            >
+              {reacted ? <TbHeartFilled /> : <TbHeart />}
+              {reacted && reacted !== "❤️" && reacted !== "+" && (
+                <span className="notification-action-emoji">{reacted}</span>
+              )}
+            </button>
+            <button
+              type="button"
+              className={`notification-action icon${zapped ? " zapped" : ""}${open === "zap" ? " active" : ""}`}
+              aria-expanded={open === "zap"}
+              aria-label={zapped ? `You zapped ${zapped} sats. Zap again` : `Zap ${who}`}
+              title={zapped ? `You zapped this ${zapped.toLocaleString()} sats` : "Zap"}
+              onClick={() => toggleAction(n.id, "zap")}
+            >
+              {zapped ? <TbBoltFilled /> : <TbBolt />}
+              {zapped > 0 && <span className="notification-action-count">{zapped.toLocaleString()}</span>}
+            </button>
           </div>
         )}
         {actionError?.id === n.id && <p className="notification-action-error">{actionError.text}</p>}
@@ -379,12 +505,13 @@ export default function NotificationPanel({
 
   const renderGroup = (g: NotificationGroup, isSpam = false) => {
     const name = nameFor(g.pubkey);
-    const gameId = g.gameIds[0];
+    const hasMultipleGames = g.gameIds.length > 1;
+    const singleGameId = g.gameIds.length === 1 ? g.gameIds[0] : undefined;
     const isExpanded = expanded.has(g.pubkey);
     let budget = isExpanded ? Infinity : COLLAPSED_ITEMS;
     const summary = [
-      g.zapCount > 0 &&
-        `⚡ ${g.zapTotal.toLocaleString()} sats`,
+      hasMultipleGames && `${g.gameIds.length} games`,
+      g.zapCount > 0 && `⚡ ${g.zapTotal.toLocaleString()} sats`,
       g.postCount > 0 && `${g.postCount} ${g.postCount === 1 ? "post" : "posts"}`,
     ]
       .filter(Boolean)
@@ -392,31 +519,38 @@ export default function NotificationPanel({
     return (
       <section key={g.pubkey} className="notification-group" aria-label={name}>
         <header className="notification-group-header">
-          <button
-            type="button"
-            className="notification-avatar-btn"
-            title={`View ${name}'s profile`}
-            aria-label={`View ${name}'s profile`}
-            onClick={() => setProfileFor(g.pubkey)}
-          >
-            <UserAvatar
-              src={profiles.get(g.pubkey)?.picture}
-              className="notification-avatar-img"
-            />
-          </button>
-          <div className="notification-group-who">
-            <span className="notification-item-name">{name}</span>
-            <span className="notification-group-summary">{summary}</span>
-          </div>
-          {g.unread > 0 && <span className="notification-unread-dot" />}
-          {gameId && onOpenGame && (
+          <div className="notification-group-top">
             <button
               type="button"
-              className="notification-open-game"
-              onClick={() => openGame(gameId, g.pubkey)}
+              className="notification-avatar-btn"
+              title={`View ${name}'s profile`}
+              aria-label={`View ${name}'s profile`}
+              onClick={() => setProfileFor(g.pubkey)}
             >
-              Open game
+              <UserAvatar
+                src={profiles.get(g.pubkey)?.picture}
+                className="notification-avatar-img"
+              />
             </button>
+            <div className="notification-group-who">
+              <span className="notification-item-name">{name}</span>
+              <span className="notification-group-summary">{summary}</span>
+            </div>
+            {g.unread > 0 && <span className="notification-unread-dot" />}
+            {singleGameId && onOpenGame && (
+              <button
+                type="button"
+                className="notification-open-game"
+                onClick={() => openGame(singleGameId, g.pubkey)}
+              >
+                Open game
+              </button>
+            )}
+          </div>
+          {g.gameIds.length > 0 && (
+            <div className="notification-group-games">
+              {g.gameIds.map((id) => renderGameRow(id, g.pubkey, hasMultipleGames))}
+            </div>
           )}
         </header>
         {g.days.map((day) => {
@@ -427,7 +561,7 @@ export default function NotificationPanel({
             <div key={day.label} className="notification-day">
               <div className="notification-day-label">{day.label}</div>
               <ul className="notification-day-items">
-                {shown.map((n) => renderItem(n, gameId, isSpam))}
+                {shown.map((n) => renderItem(n, hasMultipleGames, isSpam))}
               </ul>
             </div>
           );
@@ -482,20 +616,40 @@ export default function NotificationPanel({
       </div>
 
       {(notifications.length > 0 || spam.length > 0) && (
-        <div className="notification-filters" role="tablist" aria-label="Show">
-          {NOTIFICATION_FILTERS.map(({ id, label }) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={filter === id}
-              className={`notification-filter${filter === id ? " active" : ""}`}
-              onClick={() => pickFilter(id)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <>
+          <div className="notification-filters">
+            <div className="notification-filter-tabs" role="tablist" aria-label="Show">
+              {NOTIFICATION_FILTERS.map(({ id, label }) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={filter === id}
+                  className={`notification-filter${filter === id ? " active" : ""}`}
+                  onClick={() => pickFilter(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="notification-chart-controls">
+              <ZapPeriodToggle period={chartPeriod} onChange={pickChartPeriod} />
+              <button
+                type="button"
+                className={`zap-chart-toggle${showChart ? " active" : ""}`}
+                aria-pressed={showChart}
+                aria-label={showChart ? "Hide zap activity chart" : "Show zap activity chart"}
+                title={showChart ? "Hide zap graph" : "Show zap graph"}
+                onClick={toggleChart}
+              >
+                <SplineChartIcon />
+              </button>
+            </div>
+          </div>
+          {showChart && (
+            <ZapActivityChart notifications={notifications} period={chartPeriod} />
+          )}
+        </>
       )}
 
       {groups.length === 0 && spamGroups.length === 0 ? (
