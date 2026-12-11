@@ -1,3 +1,5 @@
+import { PUBLIC_APP_ORIGIN } from "./shareUrl";
+
 /**
  * The text of a turn post in the game thread. The turn editor previews this
  * exact text and the same text is signed, so the two can never drift apart.
@@ -37,4 +39,44 @@ export function buildTurnShareText(
   }
   const turnLine = mention ? `It's your turn, ${mention}!` : "It's your turn!";
   return `I just played ${word} for ${pointsLabel} in #WordsWithZaps.\n\n${turnLine}\n\n${gameLink}`;
+}
+
+/**
+ * Concise default memo attached to a turn zap (kind 9734 content / LNURL comment).
+ * Kept short so Lightning wallets and Nostr notifications show the move clearly.
+ */
+export function buildTurnZapMessage(summary: TurnShareSummary): string {
+  const word = summary.word || "a move";
+  const points = summary.points;
+  const pointsLabel = `${points} point${points === 1 ? "" : "s"}`;
+
+  if (summary.isFirstMove) {
+    if (summary.kind === "skip") {
+      return summary.skipReason === "swap"
+        ? "Challenged you to #WordsWithZaps! Swapped tiles — you move first."
+        : "Challenged you to #WordsWithZaps! Passed — you move first.";
+    }
+    return `Challenged you to #WordsWithZaps! Played ${word} for ${pointsLabel}.`;
+  }
+  if (summary.kind === "skip") {
+    return summary.skipReason === "swap"
+      ? "Swapped tiles in #WordsWithZaps — over to you!"
+      : "Passed my turn in #WordsWithZaps — over to you!";
+  }
+  return `Played ${word} for ${pointsLabel} in #WordsWithZaps — your turn!`;
+}
+
+/**
+ * Combine an editable zap memo with the top-level app URL.
+ * The URL goes last so a wallet that shortens zap comments cuts it first.
+ */
+export function formatTurnZapComment(
+  message: string,
+  appUrl: string = PUBLIC_APP_ORIGIN,
+): string {
+  const trimmed = message.trim();
+  const link = appUrl.trim();
+  if (!trimmed) return link;
+  if (!link || trimmed.includes(link)) return trimmed;
+  return `${trimmed}\n\n${link}`;
 }

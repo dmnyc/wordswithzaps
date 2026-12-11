@@ -6,6 +6,7 @@ import { getCurrentUser } from "../nostr/client";
 import {
   fetchGameThread,
   getCachedGameThread,
+  getLastAuthorEventId,
   publishShareMessage,
   getGameThreadAddress,
   type GameThreadContext,
@@ -31,7 +32,11 @@ import {
   type ChallengeCardData,
   type MoveCardData,
 } from "../utils/moveCard";
-import { buildTurnShareText } from "../utils/turnShareText";
+import {
+  buildTurnShareText,
+  buildTurnZapMessage,
+  formatTurnZapComment,
+} from "../utils/turnShareText";
 import Board from "./Board";
 import ZoomableBoard from "./ZoomableBoard";
 import Rack from "./Rack";
@@ -967,6 +972,12 @@ export function GameView({
     [gameLink, opponentLabel, opponentNpub, pendingMoveSummary],
   );
 
+  // Default memo sent with a turn zap (game link is appended automatically).
+  const defaultZapMemo = useMemo(
+    () => (pendingMoveSummary ? buildTurnZapMessage(pendingMoveSummary) : ""),
+    [pendingMoveSummary],
+  );
+
   const myDisplayName = myName || "Me";
 
   useEffect(() => {
@@ -1139,6 +1150,7 @@ export function GameView({
       shareMode: ShareMode;
       includeImage: boolean;
       replyTo?: string;
+      zapComment?: string;
     }) => {
       // Upload the previewed image before anything else, with the editor
       // still open: if it fails the player sees why and nothing is posted,
@@ -1168,6 +1180,15 @@ export function GameView({
       // pendingMoveSummary clears in ZapNudgeModal's onExited so the fade-out stays intact.
       setShowZapModal(false);
 
+      const moveDescription =
+        options.zapComment?.trim() ||
+        formatTurnZapComment(defaultZapMemo || "It's your turn!");
+
+      const opponentThreadEventId = getLastAuthorEventId(
+        gameThread,
+        opponentPubkey,
+      );
+
       // Build zap promise (if applicable)
       const zapPromise =
         !zapsDisabled &&
@@ -1179,7 +1200,8 @@ export function GameView({
               amountSats: options.zapAmount,
               gameId,
               gameAddress,
-              moveDescription: "It's your turn!",
+              eventId: opponentThreadEventId,
+              moveDescription,
             }).then(() => {
               triggerZapAnimation();
               onToast?.(
@@ -1251,6 +1273,7 @@ export function GameView({
     [
       moveImage,
       shareText,
+      defaultZapMemo,
       gameId,
       gameAddress,
       gameLink,
@@ -1360,12 +1383,13 @@ export function GameView({
     async (amount: number) => {
       if (!isWalletConnected || !opponentPubkey) return;
       try {
-        const message = `Words With Zaps: GG! ${gameLink}`;
+        const message = formatTurnZapComment("Words With Zaps: GG!");
         await zapUser({
           recipientPubkey: opponentPubkey,
           amountSats: amount,
           gameId,
           gameAddress,
+          eventId: getLastAuthorEventId(gameThread, opponentPubkey),
           moveDescription: message,
         });
         triggerZapAnimation();
@@ -1379,7 +1403,7 @@ export function GameView({
     [
       gameId,
       gameAddress,
-      gameLink,
+      gameThread,
       onToast,
       opponentPubkey,
       triggerZapAnimation,
@@ -1527,6 +1551,7 @@ export function GameView({
         amountSats: amount,
         gameId,
         gameAddress,
+        eventId: getLastAuthorEventId(gameThread, opponentPubkey),
         moveDescription: message,
       })
         .then(() => {
@@ -1541,6 +1566,7 @@ export function GameView({
     [
       gameId,
       gameAddress,
+      gameThread,
       onToast,
       opponentPubkey,
       pendingAchievement,
@@ -1583,6 +1609,7 @@ export function GameView({
             amountSats: options.zapAmount,
             gameId,
             gameAddress,
+            eventId: getLastAuthorEventId(gameThread, opponentPubkey),
             moveDescription: options.zapComment,
           })
             .then(() => {
@@ -2102,6 +2129,8 @@ export function GameView({
           open={showNudgeModal}
           opponentName={opponentLabel}
           opponentPubkey={opponentPubkey}
+          authorName={myDisplayName}
+          authorPicture={myPicture}
           gameId={gameId}
           gameLink={gameLink}
           updatedAt={lastMoveUpdatedAt}
@@ -2147,9 +2176,11 @@ export function GameView({
           myScore={pendingMoveSummary.myScore}
           opponentScore={pendingMoveSummary.opponentScore}
           opponentLabel={opponentLabel}
+          opponentPubkey={opponentPubkey || undefined}
           walletConnected={isWalletConnected}
           zapsDisabled={zapsDisabled}
           shareText={shareText}
+          defaultZapMemo={defaultZapMemo}
           gameLink={gameLink}
           authorName={myDisplayName}
           authorPicture={myPicture}

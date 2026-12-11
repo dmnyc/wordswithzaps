@@ -298,6 +298,57 @@
     margin: 0;
 }
 
+.zap-memo-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 12px;
+}
+
+.zap-memo-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: -2px;
+}
+
+.zap-memo-label {
+    color: #9a9a9a;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+.zap-memo-input {
+    width: 100%;
+    box-sizing: border-box;
+    resize: vertical;
+    background: rgba(255, 255, 255, 0.08);
+    color: #eaeaea;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 9px 12px;
+    font: inherit;
+    font-size: 13.5px;
+    line-height: 1.4;
+}
+
+.zap-memo-input:focus {
+    outline: none;
+    border-color: rgba(255, 204, 0, 0.5);
+}
+
+.zap-memo-input:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.zap-memo-hint {
+    font-size: 12px;
+    color: #7a7a7a;
+}
+
 .zap-preview {
     background: rgba(255, 255, 255, 0.05);
     border-radius: 12px;

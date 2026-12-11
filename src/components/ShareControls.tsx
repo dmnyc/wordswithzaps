@@ -121,6 +121,7 @@ export function NotePreview({
   mentionNames = {},
   image,
   gameLink,
+  meta = "now · via Words With Zaps",
 }: {
   text: string;
   authorName: string;
@@ -130,6 +131,8 @@ export function NotePreview({
   /** Shown where MEDIA_SLOT is in the text. */
   image?: { src: string; alt: string } | null;
   gameLink?: string;
+  /** Subtitle line under the author name. */
+  meta?: string;
 }) {
   const parts = text.split(NOTE_PART);
   const isBlock = (part: string | undefined) =>
@@ -147,7 +150,7 @@ export function NotePreview({
         />
         <div className="note-preview-who">
           <div className="note-preview-name">{authorName}</div>
-          <div className="note-preview-meta">now · via Words With Zaps</div>
+          <div className="note-preview-meta">{meta}</div>
         </div>
       </div>
       <div className="note-preview-body">

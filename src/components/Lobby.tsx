@@ -6,6 +6,7 @@ import {
   fetchGameThread,
   getCachedGameThread,
   getGameThreadAddress,
+  getLastAuthorEventId,
   publishShareMessage,
   type GameThreadContext,
   type GameThreadState,
@@ -604,6 +605,7 @@ export function Lobby({
             gameAddress: nudgeGameContext
               ? getGameThreadAddress(nudgeGameContext.gameId, nudgeGameContext.playerOne)
               : undefined,
+            eventId: getLastAuthorEventId(nudgeGameThread, opponentPubkey),
             moveDescription: options.zapComment,
           })
             .then(() => {
@@ -971,11 +973,22 @@ export function Lobby({
           nudgeTarget.game.opponentPubkey ||
           nudgeTarget.game.players.find((p) => p !== user?.pubkey) ||
           "";
+        const myProfile = user?.pubkey ? profiles[user.pubkey] : null;
+        const myAuthorName =
+          myProfile?.displayName ||
+          myProfile?.name ||
+          user?.profile?.displayName ||
+          user?.profile?.name ||
+          "You";
+        const myAuthorPicture =
+          myProfile?.picture || user?.profile?.picture || user?.profile?.image || null;
         return (
           <NudgeModal
             open={!!nudgeTarget}
             opponentName={getOpponentName(nudgeOpponentPubkey)}
             opponentPubkey={nudgeOpponentPubkey}
+            authorName={myAuthorName}
+            authorPicture={myAuthorPicture}
             gameId={nudgeTarget.game.gameId}
             gameLink={nudgeGameLink}
             updatedAt={nudgeTarget.game.updatedAt}

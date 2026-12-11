@@ -30,6 +30,7 @@ import {
   decodeReplyTarget,
   getCachedGameThread,
   getGameThreadAddress,
+  getLastAuthorEventId,
   publishShareMessage,
   resolveGameThreadFromEvents,
   type ThreadEventLike,
@@ -133,6 +134,9 @@ describe("Game thread sharing (NIP-10 kind 1 replies)", () => {
         lastAuthor: P1,
         lastCreatedAt: 100,
         postCount: 1,
+        lastEventByAuthor: {
+          [P1]: { eventId: EV1, createdAt: 100 },
+        },
       });
     });
 
@@ -175,6 +179,10 @@ describe("Game thread sharing (NIP-10 kind 1 replies)", () => {
         lastAuthor: P1,
         lastCreatedAt: 300,
         postCount: 3,
+        lastEventByAuthor: {
+          [P1]: { eventId: EV3, createdAt: 300 },
+          [P2]: { eventId: EV2, createdAt: 200 },
+        },
       });
     });
 
@@ -205,6 +213,11 @@ describe("Game thread sharing (NIP-10 kind 1 replies)", () => {
         lastCreatedAt: 200,
         postCount: 2,
         relayHint: "wss://relay.damus.io",
+        lastEventByAuthor: {
+          [P1]: { eventId: EV1, createdAt: 100 },
+          [P2]: { eventId: EV2, createdAt: 200 },
+          [P3]: { eventId: EXT, createdAt: 0 },
+        },
       });
     });
 
@@ -261,6 +274,42 @@ describe("Game thread sharing (NIP-10 kind 1 replies)", () => {
       expect(state?.rootEventId).toBe(rootId);
       expect(state?.lastEventId).toBe(reply2Id);
       expect(state?.postCount).toBe(3);
+    });
+  });
+
+  describe("getLastAuthorEventId", () => {
+    it("returns an author's latest thread post even when another player posted after them", () => {
+      const state = resolveGameThreadFromEvents([
+        { id: EV1, pubkey: P1, created_at: 100, tags: [["t", "wordswithzaps"]] },
+        { id: EV2, pubkey: P2, created_at: 200, tags: [["e", EV1, "", "root", P1]] },
+        {
+          id: EV3,
+          pubkey: P1,
+          created_at: 300,
+          tags: [
+            ["e", EV1, "", "root", P1],
+            ["e", EV2, "", "reply", P2],
+          ],
+        },
+      ]);
+      expect(getLastAuthorEventId(state, P2)).toBe(EV2);
+      expect(getLastAuthorEventId(state, P1)).toBe(EV3);
+      expect(getLastAuthorEventId(state, P3)).toBeUndefined();
+    });
+
+    it("falls back to rootAuthor/lastAuthor for legacy cached thread states without lastEventByAuthor", () => {
+      const legacy = {
+        rootEventId: EV1,
+        rootAuthor: P2,
+        lastEventId: EV2,
+        lastAuthor: P1,
+        lastCreatedAt: 200,
+        postCount: 2,
+      };
+      expect(getLastAuthorEventId(legacy, P1)).toBe(EV2);
+      expect(getLastAuthorEventId(legacy, P2)).toBe(EV1);
+      expect(getLastAuthorEventId(legacy, P3)).toBeUndefined();
+      expect(getLastAuthorEventId(null, P2)).toBeUndefined();
     });
   });
 
