@@ -9,10 +9,20 @@ import {
 } from "../settings/appSettings";
 import type { DecayInfo } from "../utils/gameDecay";
 import { canDeclareAbandoned } from "../utils/gameDecay";
-import type { GameThreadState, ShareMode } from "../nostr/share";
+import {
+  getLastAuthorEventId,
+  type GameThreadState,
+  type ShareMode,
+} from "../nostr/share";
 import { formatNudgeCooldown } from "../stores/nudgeCooldownStore";
+import { formatTurnZapComment } from "../utils/turnShareText";
 import Modal from "./Modal";
-import { SharePreviewBody, ShareToggle, savedTurnShareMode } from "./ShareControls";
+import {
+  NotePreview,
+  SharePreviewBody,
+  ShareToggle,
+  savedTurnShareMode,
+} from "./ShareControls";
 import { EmojiButton, EmojiPanel } from "./EmojiPicker";
 import "./NudgeModal.css";
 
@@ -22,6 +32,8 @@ interface NudgeModalProps {
   open: boolean;
   opponentName: string;
   opponentPubkey: string;
+  authorName?: string;
+  authorPicture?: string | null;
   gameId: string;
   gameLink: string;
   updatedAt: number;
@@ -42,7 +54,7 @@ interface NudgeModalProps {
     shareMode: ShareMode;
     replyTo?: string;
     publicMessage: string;
-    /** Comment sent with the zap: the editable message plus the game link. */
+    /** Comment sent with the zap: the editable message plus the top-level app URL. */
     zapComment: string;
   }) => void | Promise<void>;
   onDeclareAbandoned?: () => void;
@@ -54,6 +66,8 @@ export function NudgeModal({
   open,
   opponentName,
   opponentPubkey,
+  authorName,
+  authorPicture,
   gameLink,
   updatedAt,
   decay,
@@ -122,15 +136,23 @@ export function NudgeModal({
   const publicMessage = `Hey nostr:${opponentNpub}, it's been ${waitLabel}. Don't forget to play your turn on #WordsWithZaps!\n\n${gameLink}`;
   const defaultZapMessage = `Hey, it's been ${waitLabel}. Don't forget to play your turn on #WordsWithZaps!`;
   const zapMessage = zapMessageDraft ?? defaultZapMessage;
-  // The game link goes last so a wallet that shortens zap comments cuts it first.
-  const zapComment = zapMessage.trim()
-    ? `${zapMessage.trim()}\n\n${gameLink}`
-    : gameLink;
+  // The site URL goes last so a wallet that shortens zap comments cuts it first.
+  const zapComment = formatTurnZapComment(zapMessage);
 
   const publicPreview = `Hey ${opponentName}, it's been ${waitLabel}. Don't forget to play your turn on #WordsWithZaps!\n\n${gameLink}`;
 
   const hasZap = walletConnected && resolvedAmount > 0;
   const hasShare = shareMode !== "none";
+  const showZapPreview =
+    !hasShare && walletConnected && selectedAmount !== 0;
+  const zapTargetEventId = useMemo(
+    () => getLastAuthorEventId(gameThread, opponentPubkey),
+    [gameThread, opponentPubkey],
+  );
+  const zapPreviewMeta =
+    resolvedAmount > 0
+      ? `⚡ ${resolvedAmount.toLocaleString()} sat${resolvedAmount === 1 ? "" : "s"} · via Words With Zaps`
+      : "zap · via Words With Zaps";
 
   const confirmLabel = useMemo(() => {
     if (hasZap && hasShare) return "Zap & Send";
@@ -290,7 +312,7 @@ export function NudgeModal({
                   />
                 )}
                 <span className="nudge-zap-message-hint">
-                  The game link is added after your message.
+                  wordswithzaps.top is added after your message.
                 </span>
               </div>
             )}
@@ -340,6 +362,25 @@ export function NudgeModal({
           </div>
           <ShareToggle value={shareMode} onChange={setShareMode} disabled={isSubmitting} />
         </div>
+
+        {showZapPreview && (
+          <div className="nudge-preview">
+            <div className="nudge-preview-title">Zap message preview</div>
+            <div className="nudge-thread-status">
+              {zapTargetEventId
+                ? `Zaps ${opponentName}'s last post in this game's thread`
+                : loadingThread
+                  ? `Checking game thread for ${opponentName}'s last post...`
+                  : `Sends as a profile zap to ${opponentName}`}
+            </div>
+            <NotePreview
+              text={zapComment}
+              authorName={authorName || "You"}
+              authorPicture={authorPicture}
+              meta={zapPreviewMeta}
+            />
+          </div>
+        )}
 
         {shareMode !== "none" && (
           <div className="nudge-preview">

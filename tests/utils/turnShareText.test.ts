@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { buildTurnShareText } from "../../src/utils/turnShareText";
+import {
+  buildTurnShareText,
+  buildTurnZapMessage,
+  formatTurnZapComment,
+} from "../../src/utils/turnShareText";
 
 const LINK = "https://www.wordswithzaps.top/?gameId=1";
 const NPUB = "npub1424242424242424242424242424242424242424242424242424qamrcaj";
@@ -38,5 +42,41 @@ describe("turn post text", () => {
         { gameLink: LINK },
       ),
     ).toContain("I passed, you move first!");
+  });
+});
+
+describe("turn zap memo", () => {
+  it("builds a concise move memo with word and points", () => {
+    expect(
+      buildTurnZapMessage({ word: "OCEAN", points: 18, isFirstMove: false, kind: "move" }),
+    ).toBe("Played OCEAN for 18 points in #WordsWithZaps — your turn!");
+    expect(
+      buildTurnZapMessage({ word: "A", points: 1, isFirstMove: true, kind: "move" }),
+    ).toBe("Challenged you to #WordsWithZaps! Played A for 1 point.");
+  });
+
+  it("covers swaps and passes", () => {
+    expect(
+      buildTurnZapMessage({ word: "", points: 0, isFirstMove: false, kind: "skip", skipReason: "swap" }),
+    ).toBe("Swapped tiles in #WordsWithZaps — over to you!");
+    expect(
+      buildTurnZapMessage({ word: "", points: 0, isFirstMove: false, kind: "skip", skipReason: "pass" }),
+    ).toBe("Passed my turn in #WordsWithZaps — over to you!");
+    expect(
+      buildTurnZapMessage({ word: "", points: 0, isFirstMove: true, kind: "skip", skipReason: "swap" }),
+    ).toBe("Challenged you to #WordsWithZaps! Swapped tiles — you move first.");
+  });
+
+  it("defaults to the top-level app URL and appends cleanly without duplicating it", () => {
+    expect(formatTurnZapComment("Played OCEAN for 18 points!")).toBe(
+      "Played OCEAN for 18 points!\n\nhttps://wordswithzaps.top",
+    );
+    expect(formatTurnZapComment("   ")).toBe("https://wordswithzaps.top");
+    expect(formatTurnZapComment("See https://wordswithzaps.top")).toBe(
+      "See https://wordswithzaps.top",
+    );
+    expect(formatTurnZapComment("Played OCEAN for 18 points!", LINK)).toBe(
+      `Played OCEAN for 18 points!\n\n${LINK}`,
+    );
   });
 });

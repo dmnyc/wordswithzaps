@@ -34,6 +34,11 @@ export interface GameThreadContext {
   playerTwo?: string;
 }
 
+export interface AuthorLastEvent {
+  eventId: string;
+  createdAt: number;
+}
+
 export interface GameThreadState {
   rootEventId: string;
   rootAuthor: string;
@@ -42,6 +47,8 @@ export interface GameThreadState {
   lastCreatedAt: number;
   postCount: number;
   relayHint?: string;
+  /** Latest known post per author (lowercase hex pubkey) in this thread. */
+  lastEventByAuthor?: Record<string, AuthorLastEvent>;
 }
 
 export interface ThreadEventLike {
@@ -206,20 +213,38 @@ export function resolveGameThreadFromEvents(
   });
 
   const latest = sorted[sorted.length - 1];
+  const lastEventByAuthor: Record<string, AuthorLastEvent> = {};
+  for (const ev of sorted) {
+    if (ev.pubkey) {
+      lastEventByAuthor[ev.pubkey.toLowerCase()] = {
+        eventId: ev.id,
+        createdAt: ev.created_at || 0,
+      };
+    }
+  }
 
   // 1. If the earliest post explicitly replied to an external note as root, preserve that root.
   const earliestRootTag = sorted[0].tags.find(
     (t) => t[0] === "e" && t[3] === "root" && t[1],
   );
   if (earliestRootTag && !byId.has(earliestRootTag[1])) {
+    const extAuthor = earliestRootTag[4] || "";
+    if (extAuthor && !lastEventByAuthor[extAuthor.toLowerCase()]) {
+      lastEventByAuthor[extAuthor.toLowerCase()] = {
+        eventId: earliestRootTag[1],
+        createdAt: 0,
+      };
+    }
     return {
       rootEventId: earliestRootTag[1],
-      rootAuthor: earliestRootTag[4] || "",
+      rootAuthor: extAuthor,
       lastEventId: latest.id,
       lastAuthor: latest.pubkey || "",
       lastCreatedAt: latest.created_at || 0,
       postCount: sorted.length,
       relayHint: earliestRootTag[2] || undefined,
+      lastEventByAuthor:
+        Object.keys(lastEventByAuthor).length > 0 ? lastEventByAuthor : undefined,
     };
   }
 
@@ -236,6 +261,8 @@ export function resolveGameThreadFromEvents(
       lastAuthor: latest.pubkey || "",
       lastCreatedAt: latest.created_at || 0,
       postCount: sorted.length,
+      lastEventByAuthor:
+        Object.keys(lastEventByAuthor).length > 0 ? lastEventByAuthor : undefined,
     };
   }
 
@@ -250,7 +277,73 @@ export function resolveGameThreadFromEvents(
     lastCreatedAt: latest.created_at || 0,
     postCount: sorted.length,
     relayHint: earliestRootTag?.[2] || undefined,
+    lastEventByAuthor:
+      Object.keys(lastEventByAuthor).length > 0 ? lastEventByAuthor : undefined,
   };
+}
+
+function mergeLastEventByAuthor(
+  a?: Record<string, AuthorLastEvent>,
+  b?: Record<string, AuthorLastEvent>,
+): Record<string, AuthorLastEvent> | undefined {
+  if (!a && !b) return undefined;
+  const merged: Record<string, AuthorLastEvent> = {};
+  for (const [pk, entry] of Object.entries(a || {})) {
+    if (pk && entry?.eventId) merged[pk.toLowerCase()] = entry;
+  }
+  for (const [pk, entry] of Object.entries(b || {})) {
+    if (!pk || !entry?.eventId) continue;
+    const key = pk.toLowerCase();
+    const existing = merged[key];
+    if (!existing || entry.createdAt >= existing.createdAt) {
+      merged[key] = entry;
+    }
+  }
+  return Object.keys(merged).length > 0 ? merged : undefined;
+}
+
+function authorMapFromThread(
+  state: GameThreadState | null | undefined,
+): Record<string, AuthorLastEvent> | undefined {
+  if (!state) return undefined;
+  let map = mergeLastEventByAuthor(undefined, state.lastEventByAuthor);
+  if (state.rootAuthor && state.rootEventId) {
+    const key = state.rootAuthor.toLowerCase();
+    if (!map?.[key]) {
+      map = mergeLastEventByAuthor(map, {
+        [key]: { eventId: state.rootEventId, createdAt: 0 },
+      });
+    }
+  }
+  if (state.lastAuthor && state.lastEventId) {
+    const key = state.lastAuthor.toLowerCase();
+    map = mergeLastEventByAuthor(map, {
+      [key]: { eventId: state.lastEventId, createdAt: state.lastCreatedAt || 0 },
+    });
+  }
+  return map;
+}
+
+/**
+ * Latest post ID by `pubkey` in a game's public thread, if known.
+ * Used so gameplay zaps attach to the opponent's last thread message
+ * (and fall back to a profile zap when they haven't posted in the thread).
+ */
+export function getLastAuthorEventId(
+  thread: GameThreadState | null | undefined,
+  pubkey: string | null | undefined,
+): string | undefined {
+  if (!thread || !pubkey) return undefined;
+  const key = pubkey.toLowerCase();
+  const tracked = thread.lastEventByAuthor?.[key]?.eventId;
+  if (tracked) return tracked;
+  if (thread.lastAuthor?.toLowerCase() === key && thread.lastEventId) {
+    return thread.lastEventId;
+  }
+  if (thread.rootAuthor?.toLowerCase() === key && thread.rootEventId) {
+    return thread.rootEventId;
+  }
+  return undefined;
 }
 
 /**
@@ -403,11 +496,17 @@ function mergeThreadStates(
   if (!cached) return fromRelays;
   if (!fromRelays) return cached;
 
+  const lastEventByAuthor = mergeLastEventByAuthor(
+    authorMapFromThread(cached),
+    authorMapFromThread(fromRelays),
+  );
+
   // Prefer relay state if it has at least as recent a post, otherwise keep cached latest
   if (fromRelays.lastCreatedAt >= cached.lastCreatedAt) {
     return {
       ...fromRelays,
       postCount: Math.max(fromRelays.postCount, cached.postCount),
+      lastEventByAuthor,
     };
   }
   return {
@@ -415,6 +514,7 @@ function mergeThreadStates(
     rootEventId: fromRelays.rootEventId || cached.rootEventId,
     rootAuthor: fromRelays.rootAuthor || cached.rootAuthor,
     postCount: Math.max(fromRelays.postCount, cached.postCount),
+    lastEventByAuthor,
   };
 }
 
@@ -525,6 +625,10 @@ export async function publishShareMessage(options: {
 
     let updatedThread: GameThreadState | null = activeThread;
     if (event.id) {
+      const nextByAuthor = mergeLastEventByAuthor(
+        authorMapFromThread(activeThread),
+        author ? { [author.toLowerCase()]: { eventId: event.id, createdAt } } : undefined,
+      );
       updatedThread = activeThread
         ? {
             ...activeThread,
@@ -533,6 +637,7 @@ export async function publishShareMessage(options: {
             lastCreatedAt: createdAt,
             postCount: activeThread.postCount + 1,
             relayHint,
+            lastEventByAuthor: nextByAuthor,
           }
         : {
             rootEventId: event.id,
@@ -542,6 +647,7 @@ export async function publishShareMessage(options: {
             lastCreatedAt: createdAt,
             postCount: 1,
             relayHint,
+            lastEventByAuthor: nextByAuthor,
           };
       if (gameContext?.gameId) {
         saveGameThreadCache(gameContext.gameId, updatedThread);
@@ -581,6 +687,9 @@ export async function publishShareMessage(options: {
         lastCreatedAt: createdAt,
         postCount: 1,
         relayHint: Array.from(confirmedRelays)[0]?.url,
+        lastEventByAuthor: author
+          ? { [author.toLowerCase()]: { eventId: event.id, createdAt } }
+          : undefined,
       });
       noteOwnThreadPost(gameContext.gameId);
     }
@@ -611,6 +720,17 @@ export async function publishShareMessage(options: {
       const author = replyEvent.pubkey || getCurrentUser()?.pubkey || "";
       const createdAt = replyEvent.created_at || Math.floor(Date.now() / 1000);
       const existing = getCachedGameThread(gameContext.gameId);
+      let nextByAuthor = authorMapFromThread(existing);
+      if (target.author) {
+        nextByAuthor = mergeLastEventByAuthor(nextByAuthor, {
+          [target.author.toLowerCase()]: { eventId: target.eventId, createdAt: 0 },
+        });
+      }
+      if (author) {
+        nextByAuthor = mergeLastEventByAuthor(nextByAuthor, {
+          [author.toLowerCase()]: { eventId: replyEvent.id, createdAt },
+        });
+      }
       saveGameThreadCache(gameContext.gameId, {
         rootEventId: target.eventId,
         rootAuthor: target.author || "",
@@ -619,6 +739,7 @@ export async function publishShareMessage(options: {
         lastCreatedAt: createdAt,
         postCount: (existing?.postCount || 0) + 1,
         relayHint: target.relayHint || Array.from(confirmedRelays)[0]?.url,
+        lastEventByAuthor: nextByAuthor,
       });
       noteOwnThreadPost(gameContext.gameId);
     }
@@ -713,6 +834,19 @@ export async function fetchGameThreadPosts(
     // Only the players' posts count, so a stranger's reply never becomes the
     // parent (and a tagged recipient) of the next turn post.
     const playerPosts = posts.filter((p) => authors.includes(p.pubkey));
+    const playerLastMap: Record<string, AuthorLastEvent> = {};
+    for (const p of playerPosts) {
+      if (p.pubkey) {
+        playerLastMap[p.pubkey.toLowerCase()] = {
+          eventId: p.id,
+          createdAt: p.created_at,
+        };
+      }
+    }
+    const lastEventByAuthor = mergeLastEventByAuthor(
+      authorMapFromThread(resolved),
+      playerLastMap,
+    );
     const last = playerPosts[playerPosts.length - 1];
     if (last && last.created_at >= resolved.lastCreatedAt) {
       resolved = {
@@ -721,6 +855,12 @@ export async function fetchGameThreadPosts(
         lastAuthor: last.pubkey,
         lastCreatedAt: last.created_at,
         postCount: Math.max(resolved.postCount, posts.length),
+        lastEventByAuthor,
+      };
+    } else if (lastEventByAuthor) {
+      resolved = {
+        ...resolved,
+        lastEventByAuthor,
       };
     }
     saveGameThreadCache(context.gameId, resolved);
@@ -793,15 +933,28 @@ export async function publishThreadReply(options: {
 
   if (event.id && gameId) {
     const root = rootOf(parent);
+    const author = event.pubkey || self || "";
     const createdAt = event.created_at || Math.floor(Date.now() / 1000);
+    let nextByAuthor = authorMapFromThread(cached);
+    if (parent.pubkey && parent.id) {
+      nextByAuthor = mergeLastEventByAuthor(nextByAuthor, {
+        [parent.pubkey.toLowerCase()]: { eventId: parent.id, createdAt: 0 },
+      });
+    }
+    if (author) {
+      nextByAuthor = mergeLastEventByAuthor(nextByAuthor, {
+        [author.toLowerCase()]: { eventId: event.id, createdAt },
+      });
+    }
     saveGameThreadCache(gameId, {
       rootEventId: cached?.rootEventId || root.id,
       rootAuthor: cached?.rootAuthor || root.pubkey || parent.pubkey,
       lastEventId: event.id,
-      lastAuthor: event.pubkey || self || "",
+      lastAuthor: author,
       lastCreatedAt: createdAt,
       postCount: (cached?.postCount || 0) + 1,
       relayHint: cached?.relayHint || (isRelayHint(relays[0]) ? relays[0] : undefined),
+      lastEventByAuthor: nextByAuthor,
     });
     noteOwnThreadPost(gameId);
   }

@@ -9,8 +9,14 @@ import {
 } from "../settings/appSettings";
 import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
 import { presenceClass, usePresence } from "../hooks/usePresence";
-import type { GameThreadState, ShareMode } from "../nostr/share";
+import {
+  getLastAuthorEventId,
+  type GameThreadState,
+  type ShareMode,
+} from "../nostr/share";
 import { MEDIA_SLOT, withMediaLine } from "../nostr/moveCardPost";
+import { formatTurnZapComment } from "../utils/turnShareText";
+import { EmojiButton, EmojiPanel } from "./EmojiPicker";
 import { NotePreview, ShareToggle, savedTurnShareMode } from "./ShareControls";
 import "./ZapNudgeModal.css";
 
@@ -21,10 +27,13 @@ interface ZapNudgeModalProps {
   myScore: number;
   opponentScore: number;
   opponentLabel: string;
+  opponentPubkey?: string;
   walletConnected: boolean;
   zapsDisabled: boolean;
   /** Exact text of the game thread post, as it will be signed. */
   shareText: string;
+  /** Default editable memo sent with the zap (top-level app URL is appended automatically). */
+  defaultZapMemo?: string;
   gameLink: string;
   authorName: string;
   authorPicture?: string | null;
@@ -41,6 +50,8 @@ interface ZapNudgeModalProps {
     shareMode: ShareMode;
     includeImage: boolean;
     replyTo?: string;
+    /** Comment sent with the zap: the memo plus the top-level app URL. */
+    zapComment?: string;
   }) => void | Promise<void>;
   onClose: () => void;
   /** Triggered after the modal's exit animation finishes and it unmounts. */
@@ -56,9 +67,11 @@ export function ZapNudgeModal({
   myScore,
   opponentScore,
   opponentLabel,
+  opponentPubkey,
   walletConnected,
   zapsDisabled,
   shareText,
+  defaultZapMemo,
   gameLink,
   authorName,
   authorPicture,
@@ -90,14 +103,20 @@ export function ZapNudgeModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [includeImage, setIncludeImage] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // null until edited, so the default memo tracks the current move.
+  const [zapMemoDraft, setZapMemoDraft] = useState<string | null>(null);
+  const [emojiOpen, setEmojiOpen] = useState(false);
   const isMountedRef = useRef(true);
   const customInputRef = useRef<HTMLInputElement>(null);
+  const zapMemoRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     if (open) {
       setIsSubmitting(false);
       setIncludeImage(true);
       setError(null);
+      setZapMemoDraft(null);
+      setEmojiOpen(false);
       const saved = getZapNudgeDefaultAmount();
       setSelectedAmount(
         saved > 0 && !PRESET_AMOUNTS.includes(saved) ? "custom" : saved,
@@ -109,6 +128,12 @@ export function ZapNudgeModal({
       setShareMode(savedTurnShareMode());
     }
   }, [open]);
+
+  const fallbackZapMemo = word
+    ? `Played ${word} for ${points} point${points === 1 ? "" : "s"} in #WordsWithZaps — your turn!`
+    : "It's your turn in #WordsWithZaps!";
+  const zapMemo = zapMemoDraft ?? (defaultZapMemo || fallbackZapMemo);
+  const zapComment = useMemo(() => formatTurnZapComment(zapMemo), [zapMemo]);
 
   const customAmountValue = useMemo(() => {
     const parsed = parseInt(customAmount, 10);
@@ -130,6 +155,16 @@ export function ZapNudgeModal({
     selectedAmount === "custom" && customAmountValue <= 0;
   const hasZap = resolvedZapAmount > 0;
   const hasShare = shareMode !== "none";
+  const showZapMemoEditor =
+    !hasShare && !zapsDisabled && walletConnected && selectedAmount !== 0;
+  const zapTargetEventId = useMemo(
+    () => getLastAuthorEventId(gameThread, opponentPubkey),
+    [gameThread, opponentPubkey],
+  );
+  const zapPreviewMeta =
+    resolvedZapAmount > 0
+      ? `⚡ ${resolvedZapAmount.toLocaleString()} sat${resolvedZapAmount === 1 ? "" : "s"} · via Words With Zaps`
+      : "zap · via Words With Zaps";
   const imageReady = moveImageStatus === "ready" && Boolean(moveImage);
   const withImage = hasShare && imageReady && includeImage;
   const waitingForImage = hasShare && moveImageStatus === "drawing";
@@ -338,6 +373,73 @@ export function ZapNudgeModal({
             </div>
             <ShareToggle value={shareMode} onChange={setShareMode} disabled={isSubmitting} />
           </div>
+          {showZapMemoEditor && (
+            <>
+              <div className="zap-memo-field">
+                <div className="zap-memo-head">
+                  <label className="zap-memo-label" htmlFor="turn-zap-memo">
+                    Zap memo
+                  </label>
+                  <EmojiButton
+                    open={emojiOpen}
+                    onToggle={() => setEmojiOpen((o) => !o)}
+                    disabled={isSubmitting}
+                  />
+                </div>
+                <textarea
+                  id="turn-zap-memo"
+                  ref={zapMemoRef}
+                  className="zap-memo-input"
+                  rows={2}
+                  maxLength={200}
+                  value={zapMemo}
+                  onChange={(e) => setZapMemoDraft(e.target.value)}
+                  disabled={isSubmitting}
+                />
+                {emojiOpen && (
+                  <EmojiPanel
+                    onPick={(emoji) => {
+                      const el = zapMemoRef.current;
+                      const start = el?.selectionStart ?? zapMemo.length;
+                      const end = el?.selectionEnd ?? start;
+                      const next = zapMemo.slice(0, start) + emoji + zapMemo.slice(end);
+                      setEmojiOpen(false);
+                      if (next.length > 200) return;
+                      setZapMemoDraft(next);
+                      requestAnimationFrame(() => {
+                        el?.focus();
+                        el?.setSelectionRange(start + emoji.length, start + emoji.length);
+                      });
+                    }}
+                    onClose={() => {
+                      setEmojiOpen(false);
+                      zapMemoRef.current?.focus();
+                    }}
+                  />
+                )}
+                <span className="zap-memo-hint">
+                  wordswithzaps.top is added after your memo.
+                </span>
+              </div>
+              <div className="zap-preview">
+                <div className="zap-preview-title">Zap message preview</div>
+                <div className="zap-thread-status">
+                  {zapTargetEventId
+                    ? `Zaps ${opponentLabel}'s last post in this game's thread`
+                    : loadingThread
+                      ? `Checking game thread for ${opponentLabel}'s last post...`
+                      : `Sends as a profile zap to ${opponentLabel}`}
+                </div>
+                <NotePreview
+                  text={zapComment}
+                  authorName={authorName}
+                  authorPicture={authorPicture}
+                  mentionNames={mentionNames}
+                  meta={zapPreviewMeta}
+                />
+              </div>
+            </>
+          )}
           {shareMode !== "none" && (
             <div className="zap-preview">
               <div className="zap-preview-title">
@@ -409,6 +511,7 @@ export function ZapNudgeModal({
                     zapAmount: zapAmountToSend,
                     shareMode,
                     includeImage: withImage,
+                    zapComment: zapAmountToSend > 0 ? zapComment : undefined,
                   }),
                 )
                   .catch((err) => {
