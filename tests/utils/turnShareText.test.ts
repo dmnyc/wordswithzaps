@@ -68,7 +68,18 @@ describe("turn zap memo", () => {
     ).toBe("Challenged you to #WordsWithZaps! Swapped tiles — you move first.");
   });
 
-  it("defaults to the top-level app URL on a single line without duplicating it", () => {
+  it("appends the game link on a single line without duplicating it", () => {
+    expect(formatTurnZapComment("Played OCEAN\n\nfor 18 points!", LINK)).toBe(
+      `Played OCEAN for 18 points! ${LINK}`,
+    );
+    expect(formatTurnZapComment(`Open ${LINK}`, LINK)).toBe(`Open ${LINK}`);
+    expect(formatTurnZapComment("   ", LINK)).toBe(LINK);
+    expect(formatTurnZapComment(buildThreadReplyZapComment("move"), LINK)).toBe(
+      `Your turn in #WordsWithZaps! ${LINK}`,
+    );
+  });
+
+  it("falls back to the site URL when there is no game link", () => {
     expect(formatTurnZapComment("Played OCEAN for 18 points!")).toBe(
       "Played OCEAN for 18 points! https://wordswithzaps.top",
     );
@@ -78,9 +89,6 @@ describe("turn zap memo", () => {
     expect(formatTurnZapComment("   ")).toBe("https://wordswithzaps.top");
     expect(formatTurnZapComment("See https://wordswithzaps.top")).toBe(
       "See https://wordswithzaps.top",
-    );
-    expect(formatTurnZapComment("Played OCEAN for 18 points!", LINK)).toBe(
-      `Played OCEAN for 18 points! ${LINK}`,
     );
   });
 

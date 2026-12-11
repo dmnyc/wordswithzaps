@@ -144,7 +144,10 @@ export function ZapNudgeModal({
     ? `Played ${word} for ${points} point${points === 1 ? "" : "s"} in #WordsWithZaps — your turn!`
     : "It's your turn in #WordsWithZaps!";
   const zapMemo = zapMemoDraft ?? (defaultZapMemo || fallbackZapMemo);
-  const zapComment = useMemo(() => formatTurnZapComment(zapMemo), [zapMemo]);
+  const zapComment = useMemo(
+    () => formatTurnZapComment(zapMemo, gameLink),
+    [zapMemo, gameLink],
+  );
 
   const customAmountValue = useMemo(() => {
     const parsed = parseInt(customAmount, 10);
@@ -183,10 +186,13 @@ export function ZapNudgeModal({
   );
   const outgoingZapComment = useMemo(() => {
     if (hasShare && zapTargetEventId && zapMemoDraft === null) {
-      return buildThreadReplyZapComment(moveKind ?? (word ? "move" : "skip"));
+      return formatTurnZapComment(
+        buildThreadReplyZapComment(moveKind ?? (word ? "move" : "skip")),
+        gameLink,
+      );
     }
     return zapComment;
-  }, [hasShare, zapTargetEventId, zapMemoDraft, moveKind, word, zapComment]);
+  }, [hasShare, zapTargetEventId, zapMemoDraft, moveKind, word, zapComment, gameLink]);
   const zapPreviewMeta =
     resolvedZapAmount > 0
       ? `⚡ ${resolvedZapAmount.toLocaleString()} sat${resolvedZapAmount === 1 ? "" : "s"} · via Words With Zaps`
@@ -444,7 +450,7 @@ export function ZapNudgeModal({
                   />
                 )}
                 <span className="zap-memo-hint">
-                  wordswithzaps.top is added after your memo.
+                  The game link is added after your memo.
                 </span>
               </div>
               <div className="zap-preview">

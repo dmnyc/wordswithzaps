@@ -145,8 +145,8 @@ export function NudgeModal({
   const publicMessage = `Hey nostr:${opponentNpub}, it's been ${waitLabel}. Don't forget to play your turn on #WordsWithZaps!\n\n${gameLink}`;
   const defaultZapMessage = `Hey, it's been ${waitLabel}. Don't forget to play your turn on #WordsWithZaps!`;
   const zapMessage = zapMessageDraft ?? defaultZapMessage;
-  // The site URL goes last so a wallet that shortens zap comments cuts it first.
-  const zapComment = formatTurnZapComment(zapMessage);
+  // The game link goes last so a wallet that shortens zap comments cuts it first.
+  const zapComment = formatTurnZapComment(zapMessage, gameLink);
 
   const publicPreview = `Hey ${opponentName}, it's been ${waitLabel}. Don't forget to play your turn on #WordsWithZaps!\n\n${gameLink}`;
 
@@ -169,7 +169,7 @@ export function NudgeModal({
   );
   const outgoingZapComment =
     hasShare && zapTargetEventId && zapMessageDraft === null
-      ? buildThreadReplyZapComment("move")
+      ? formatTurnZapComment(buildThreadReplyZapComment("move"), gameLink)
       : zapComment;
   const zapPreviewMeta =
     resolvedAmount > 0
@@ -334,7 +334,7 @@ export function NudgeModal({
                   />
                 )}
                 <span className="nudge-zap-message-hint">
-                  wordswithzaps.top is added after your message.
+                  The game link is added after your message.
                 </span>
               </div>
             )}

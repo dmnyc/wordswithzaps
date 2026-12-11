@@ -1183,7 +1183,7 @@ export function GameView({
 
       const moveDescription =
         options.zapComment?.trim() ||
-        formatTurnZapComment(defaultZapMemo || "It's your turn!");
+        formatTurnZapComment(defaultZapMemo || "It's your turn!", gameLink);
 
       const opponentThreadEventId = getFreshOpponentZapTarget({
         thread: gameThread,
@@ -1389,7 +1389,7 @@ export function GameView({
     async (amount: number) => {
       if (!isWalletConnected || !opponentPubkey) return;
       try {
-        const message = formatTurnZapComment("Words With Zaps: GG!");
+        const message = formatTurnZapComment("Words With Zaps: GG!", gameLink);
         const opponentThreadEventId = getFreshOpponentZapTarget({
           thread: gameThread,
           opponentPubkey,
@@ -1417,6 +1417,7 @@ export function GameView({
     },
     [
       gameId,
+      gameLink,
       gameAddress,
       gameThread,
       myPubkey,
@@ -1574,7 +1575,7 @@ export function GameView({
         gameId,
         gameAddress,
         eventId: opponentThreadEventId,
-        moveDescription: message,
+        moveDescription: formatTurnZapComment(message, gameLink),
       })
         .then(() => {
           if (opponentThreadEventId && myPubkey) {
@@ -1590,6 +1591,7 @@ export function GameView({
     },
     [
       gameId,
+      gameLink,
       gameAddress,
       gameThread,
       myPubkey,

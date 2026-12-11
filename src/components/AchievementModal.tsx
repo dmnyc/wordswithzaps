@@ -197,7 +197,7 @@ export function AchievementModal({
                   disabled={isSending}
                 />
                 <p className="achievement-message-hint">
-                  This will be sent with your zap.
+                  Sent with your zap, followed by the game link.
                 </p>
               </div>
             </>
