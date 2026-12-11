@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { nip19 } from "nostr-tools";
 import {
   setShareToNostrDefault,
@@ -10,12 +10,19 @@ import {
 import type { DecayInfo } from "../utils/gameDecay";
 import { canDeclareAbandoned } from "../utils/gameDecay";
 import {
-  getLastAuthorEventId,
+  getFreshOpponentZapTarget,
   type GameThreadState,
   type ShareMode,
 } from "../nostr/share";
 import { formatNudgeCooldown } from "../stores/nudgeCooldownStore";
-import { formatTurnZapComment } from "../utils/turnShareText";
+import {
+  getNoteActions,
+  subscribeToNoteActions,
+} from "../stores/noteActionsStore";
+import {
+  buildThreadReplyZapComment,
+  formatTurnZapComment,
+} from "../utils/turnShareText";
 import Modal from "./Modal";
 import {
   NotePreview,
@@ -32,6 +39,7 @@ interface NudgeModalProps {
   open: boolean;
   opponentName: string;
   opponentPubkey: string;
+  myPubkey?: string;
   authorName?: string;
   authorPicture?: string | null;
   gameId: string;
@@ -54,7 +62,7 @@ interface NudgeModalProps {
     shareMode: ShareMode;
     replyTo?: string;
     publicMessage: string;
-    /** Comment sent with the zap: the editable message plus the top-level app URL. */
+    /** Comment sent with the zap. */
     zapComment: string;
   }) => void | Promise<void>;
   onDeclareAbandoned?: () => void;
@@ -66,6 +74,7 @@ export function NudgeModal({
   open,
   opponentName,
   opponentPubkey,
+  myPubkey,
   authorName,
   authorPicture,
   gameLink,
@@ -141,14 +150,27 @@ export function NudgeModal({
 
   const publicPreview = `Hey ${opponentName}, it's been ${waitLabel}. Don't forget to play your turn on #WordsWithZaps!\n\n${gameLink}`;
 
+  const noteActions = useSyncExternalStore(subscribeToNoteActions, () =>
+    getNoteActions(myPubkey),
+  );
   const hasZap = walletConnected && resolvedAmount > 0;
   const hasShare = shareMode !== "none";
   const showZapPreview =
     !hasShare && walletConnected && selectedAmount !== 0;
   const zapTargetEventId = useMemo(
-    () => getLastAuthorEventId(gameThread, opponentPubkey),
-    [gameThread, opponentPubkey],
+    () =>
+      getFreshOpponentZapTarget({
+        thread: gameThread,
+        opponentPubkey,
+        myPubkey,
+        alreadyZappedEventIds: noteActions.zaps,
+      }),
+    [gameThread, opponentPubkey, myPubkey, noteActions.zaps],
   );
+  const outgoingZapComment =
+    hasShare && zapTargetEventId && zapMessageDraft === null
+      ? buildThreadReplyZapComment("move")
+      : zapComment;
   const zapPreviewMeta =
     resolvedAmount > 0
       ? `⚡ ${resolvedAmount.toLocaleString()} sat${resolvedAmount === 1 ? "" : "s"} · via Words With Zaps`
@@ -185,7 +207,7 @@ export function NudgeModal({
       zapAmount: customAmountInvalid ? 0 : hasZap ? resolvedAmount : 0,
       shareMode,
       publicMessage,
-      zapComment,
+      zapComment: outgoingZapComment,
     });
     onClose();
   };

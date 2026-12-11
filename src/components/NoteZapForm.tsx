@@ -13,11 +13,12 @@ interface NoteZapFormProps {
   eventId: string;
   gameId?: string;
   gameAddress?: string;
+  onZapped?: (sats: number, message: string) => void;
   onDone: () => void;
 }
 
 /**
- * Zap a game thread post from the bell: an amount (or a preset), an
+ * Zap a game thread post from the bell or thread: an amount (or a preset), an
  * optional message, then Send. The zap request names the post (`e`) and the
  * game (`a`), so it lands as a game zap. Errors keep what you typed.
  */
@@ -28,6 +29,7 @@ export default function NoteZapForm({
   eventId,
   gameId,
   gameAddress,
+  onZapped,
   onDone,
 }: NoteZapFormProps) {
   const { zapUser, state: walletState, bitcoinConnectConnected } = useWallet();
@@ -51,6 +53,7 @@ export default function NoteZapForm({
     if (!valid || sending) return;
     setSending(true);
     setError(null);
+    const trimmedMessage = message.trim();
     try {
       await zapUser({
         recipientPubkey,
@@ -58,9 +61,10 @@ export default function NoteZapForm({
         gameId: gameId ?? "",
         gameAddress,
         eventId,
-        moveDescription: message.trim(),
+        moveDescription: trimmedMessage,
       });
       recordZap(myPubkey, eventId, sats);
+      onZapped?.(sats, trimmedMessage);
       onDone();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Zap failed");

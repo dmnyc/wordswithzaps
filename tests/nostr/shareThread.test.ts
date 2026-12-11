@@ -29,6 +29,7 @@ import {
   clearGameThreadCache,
   decodeReplyTarget,
   getCachedGameThread,
+  getFreshOpponentZapTarget,
   getGameThreadAddress,
   getLastAuthorEventId,
   publishShareMessage,
@@ -310,6 +311,118 @@ describe("Game thread sharing (NIP-10 kind 1 replies)", () => {
       expect(getLastAuthorEventId(legacy, P2)).toBe(EV1);
       expect(getLastAuthorEventId(legacy, P3)).toBeUndefined();
       expect(getLastAuthorEventId(null, P2)).toBeUndefined();
+    });
+  });
+
+  describe("getFreshOpponentZapTarget", () => {
+    it("targets the opponent's note when it is newer than ours and not yet zapped", () => {
+      const thread = resolveGameThreadFromEvents([
+        { id: EV1, pubkey: P1, created_at: 100, tags: [] },
+        {
+          id: EV2,
+          pubkey: P2,
+          created_at: 200,
+          tags: [["e", EV1, "", "root", P1]],
+        },
+      ]);
+
+      expect(
+        getFreshOpponentZapTarget({
+          thread,
+          opponentPubkey: P2,
+          myPubkey: P1,
+          alreadyZappedEventIds: {},
+        }),
+      ).toBe(EV2);
+    });
+
+    it("falls back to a profile zap when we already zapped the opponent's latest note", () => {
+      const thread = resolveGameThreadFromEvents([
+        { id: EV1, pubkey: P2, created_at: 100, tags: [] },
+      ]);
+
+      expect(
+        getFreshOpponentZapTarget({
+          thread,
+          opponentPubkey: P2,
+          myPubkey: P1,
+          alreadyZappedEventIds: { [EV1]: 84 },
+        }),
+      ).toBeUndefined();
+      expect(
+        getFreshOpponentZapTarget({
+          thread,
+          opponentPubkey: P2,
+          myPubkey: P1,
+          alreadyZappedEventIds: new Set([EV1]),
+        }),
+      ).toBeUndefined();
+    });
+
+    it("falls back to a profile zap when we have already posted a newer note than the opponent", () => {
+      const thread = resolveGameThreadFromEvents([
+        { id: EV1, pubkey: P2, created_at: 100, tags: [] },
+        {
+          id: EV2,
+          pubkey: P1,
+          created_at: 200,
+          tags: [["e", EV1, "", "root", P2]],
+        },
+      ]);
+
+      expect(
+        getFreshOpponentZapTarget({
+          thread,
+          opponentPubkey: P2,
+          myPubkey: P1,
+          alreadyZappedEventIds: {},
+        }),
+      ).toBeUndefined();
+    });
+
+    it("handles same-second replies using lastAuthor and keeps opponent's note fresh when a third party replies", () => {
+      const sameSecondReplyByMe = resolveGameThreadFromEvents([
+        { id: EV1, pubkey: P2, created_at: 100, tags: [] },
+        {
+          id: EV2,
+          pubkey: P1,
+          created_at: 100,
+          tags: [["e", EV1, "", "root", P2]],
+        },
+      ]);
+      expect(
+        getFreshOpponentZapTarget({
+          thread: sameSecondReplyByMe,
+          opponentPubkey: P2,
+          myPubkey: P1,
+        }),
+      ).toBeUndefined();
+
+      const withSpectator = resolveGameThreadFromEvents([
+        { id: EV1, pubkey: P1, created_at: 100, tags: [] },
+        {
+          id: EV2,
+          pubkey: P2,
+          created_at: 200,
+          tags: [["e", EV1, "", "root", P1]],
+        },
+        {
+          id: EV3,
+          pubkey: P3,
+          created_at: 250,
+          tags: [
+            ["e", EV1, "", "root", P1],
+            ["e", EV2, "", "reply", P2],
+          ],
+        },
+      ]);
+      expect(
+        getFreshOpponentZapTarget({
+          thread: withSpectator,
+          opponentPubkey: P2,
+          myPubkey: P1,
+        }),
+      ).toBe(EV2);
     });
   });
 

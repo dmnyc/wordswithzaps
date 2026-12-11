@@ -214,7 +214,7 @@ function subscribeZapReceipts(userPubkey: string): Unsub {
  * Parse amount in sats from a bolt11 invoice string.
  * Handles the standard BOLT11 amount encoding.
  */
-function parseBolt11Amount(bolt11: string): number | undefined {
+export function parseBolt11Amount(bolt11: string): number | undefined {
   const lower = bolt11.toLowerCase();
   // Match lnbc<amount><multiplier>
   const match = lower.match(/^lnbc(\d+)([munp]?)1/);

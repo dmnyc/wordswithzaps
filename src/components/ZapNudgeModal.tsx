@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   setShareToNostrDefault,
   setShareMethodDefault,
@@ -10,12 +10,19 @@ import {
 import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
 import { presenceClass, usePresence } from "../hooks/usePresence";
 import {
-  getLastAuthorEventId,
+  getFreshOpponentZapTarget,
   type GameThreadState,
   type ShareMode,
 } from "../nostr/share";
 import { MEDIA_SLOT, withMediaLine } from "../nostr/moveCardPost";
-import { formatTurnZapComment } from "../utils/turnShareText";
+import {
+  buildThreadReplyZapComment,
+  formatTurnZapComment,
+} from "../utils/turnShareText";
+import {
+  getNoteActions,
+  subscribeToNoteActions,
+} from "../stores/noteActionsStore";
 import { EmojiButton, EmojiPanel } from "./EmojiPicker";
 import { NotePreview, ShareToggle, savedTurnShareMode } from "./ShareControls";
 import "./ZapNudgeModal.css";
@@ -24,10 +31,12 @@ interface ZapNudgeModalProps {
   open: boolean;
   word: string;
   points: number;
+  moveKind?: "move" | "skip";
   myScore: number;
   opponentScore: number;
   opponentLabel: string;
   opponentPubkey?: string;
+  myPubkey?: string;
   walletConnected: boolean;
   zapsDisabled: boolean;
   /** Exact text of the game thread post, as it will be signed. */
@@ -50,7 +59,7 @@ interface ZapNudgeModalProps {
     shareMode: ShareMode;
     includeImage: boolean;
     replyTo?: string;
-    /** Comment sent with the zap: the memo plus the top-level app URL. */
+    /** Comment sent with the zap. */
     zapComment?: string;
   }) => void | Promise<void>;
   onClose: () => void;
@@ -64,10 +73,12 @@ export function ZapNudgeModal({
   open,
   word,
   points,
+  moveKind,
   myScore,
   opponentScore,
   opponentLabel,
   opponentPubkey,
+  myPubkey,
   walletConnected,
   zapsDisabled,
   shareText,
@@ -151,6 +162,9 @@ export function ZapNudgeModal({
     return selectedAmount;
   }, [customAmountValue, selectedAmount, walletConnected, zapsDisabled]);
 
+  const noteActions = useSyncExternalStore(subscribeToNoteActions, () =>
+    getNoteActions(myPubkey),
+  );
   const customAmountInvalid =
     selectedAmount === "custom" && customAmountValue <= 0;
   const hasZap = resolvedZapAmount > 0;
@@ -158,9 +172,21 @@ export function ZapNudgeModal({
   const showZapMemoEditor =
     !hasShare && !zapsDisabled && walletConnected && selectedAmount !== 0;
   const zapTargetEventId = useMemo(
-    () => getLastAuthorEventId(gameThread, opponentPubkey),
-    [gameThread, opponentPubkey],
+    () =>
+      getFreshOpponentZapTarget({
+        thread: gameThread,
+        opponentPubkey,
+        myPubkey,
+        alreadyZappedEventIds: noteActions.zaps,
+      }),
+    [gameThread, opponentPubkey, myPubkey, noteActions.zaps],
   );
+  const outgoingZapComment = useMemo(() => {
+    if (hasShare && zapTargetEventId && zapMemoDraft === null) {
+      return buildThreadReplyZapComment(moveKind ?? (word ? "move" : "skip"));
+    }
+    return zapComment;
+  }, [hasShare, zapTargetEventId, zapMemoDraft, moveKind, word, zapComment]);
   const zapPreviewMeta =
     resolvedZapAmount > 0
       ? `⚡ ${resolvedZapAmount.toLocaleString()} sat${resolvedZapAmount === 1 ? "" : "s"} · via Words With Zaps`
@@ -511,7 +537,7 @@ export function ZapNudgeModal({
                     zapAmount: zapAmountToSend,
                     shareMode,
                     includeImage: withImage,
-                    zapComment: zapAmountToSend > 0 ? zapComment : undefined,
+                    zapComment: zapAmountToSend > 0 ? outgoingZapComment : undefined,
                   }),
                 )
                   .catch((err) => {

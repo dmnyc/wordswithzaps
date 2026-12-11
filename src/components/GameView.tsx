@@ -6,7 +6,7 @@ import { getCurrentUser } from "../nostr/client";
 import {
   fetchGameThread,
   getCachedGameThread,
-  getLastAuthorEventId,
+  getFreshOpponentZapTarget,
   publishShareMessage,
   getGameThreadAddress,
   type GameThreadContext,
@@ -16,6 +16,7 @@ import {
   markThreadSeen,
   subscribeThreadSeen,
 } from "../nostr/share";
+import { getNoteActions, recordZap } from "../stores/noteActionsStore";
 import { uploadSnapshot, withMediaLine, type MediaAttachment } from "../nostr/moveCardPost";
 import {
   bonusKind,
@@ -1184,10 +1185,12 @@ export function GameView({
         options.zapComment?.trim() ||
         formatTurnZapComment(defaultZapMemo || "It's your turn!");
 
-      const opponentThreadEventId = getLastAuthorEventId(
-        gameThread,
+      const opponentThreadEventId = getFreshOpponentZapTarget({
+        thread: gameThread,
         opponentPubkey,
-      );
+        myPubkey,
+        alreadyZappedEventIds: getNoteActions(myPubkey).zaps,
+      });
 
       // Build zap promise (if applicable)
       const zapPromise =
@@ -1203,6 +1206,9 @@ export function GameView({
               eventId: opponentThreadEventId,
               moveDescription,
             }).then(() => {
+              if (opponentThreadEventId && myPubkey) {
+                recordZap(myPubkey, opponentThreadEventId, options.zapAmount);
+              }
               triggerZapAnimation();
               onToast?.(
                 `Sent ${options.zapAmount} sat${
@@ -1384,14 +1390,23 @@ export function GameView({
       if (!isWalletConnected || !opponentPubkey) return;
       try {
         const message = formatTurnZapComment("Words With Zaps: GG!");
+        const opponentThreadEventId = getFreshOpponentZapTarget({
+          thread: gameThread,
+          opponentPubkey,
+          myPubkey,
+          alreadyZappedEventIds: getNoteActions(myPubkey).zaps,
+        });
         await zapUser({
           recipientPubkey: opponentPubkey,
           amountSats: amount,
           gameId,
           gameAddress,
-          eventId: getLastAuthorEventId(gameThread, opponentPubkey),
+          eventId: opponentThreadEventId,
           moveDescription: message,
         });
+        if (opponentThreadEventId && myPubkey) {
+          recordZap(myPubkey, opponentThreadEventId, amount);
+        }
         triggerZapAnimation();
         onToast?.(`Sent ${amount} sat${amount === 1 ? "" : "s"}!`, "success");
       } catch (err) {
@@ -1404,6 +1419,7 @@ export function GameView({
       gameId,
       gameAddress,
       gameThread,
+      myPubkey,
       onToast,
       opponentPubkey,
       triggerZapAnimation,
@@ -1546,15 +1562,24 @@ export function GameView({
       if (!isWalletConnected || !opponentPubkey || !pendingAchievement) return;
       // Close modal immediately, send zap in background
       setPendingAchievement(null);
+      const opponentThreadEventId = getFreshOpponentZapTarget({
+        thread: gameThread,
+        opponentPubkey,
+        myPubkey,
+        alreadyZappedEventIds: getNoteActions(myPubkey).zaps,
+      });
       zapUser({
         recipientPubkey: opponentPubkey,
         amountSats: amount,
         gameId,
         gameAddress,
-        eventId: getLastAuthorEventId(gameThread, opponentPubkey),
+        eventId: opponentThreadEventId,
         moveDescription: message,
       })
         .then(() => {
+          if (opponentThreadEventId && myPubkey) {
+            recordZap(myPubkey, opponentThreadEventId, amount);
+          }
           triggerZapAnimation();
           onToast?.(`Sent ${amount} sat${amount === 1 ? "" : "s"}!`, "success");
         })
@@ -1567,6 +1592,7 @@ export function GameView({
       gameId,
       gameAddress,
       gameThread,
+      myPubkey,
       onToast,
       opponentPubkey,
       pendingAchievement,
@@ -1603,17 +1629,27 @@ export function GameView({
 
       let anySucceeded = false;
 
+      const opponentThreadEventId = getFreshOpponentZapTarget({
+        thread: gameThread,
+        opponentPubkey,
+        myPubkey,
+        alreadyZappedEventIds: getNoteActions(myPubkey).zaps,
+      });
+
       const zapPromise = willZap
         ? zapUser({
             recipientPubkey: opponentPubkey,
             amountSats: options.zapAmount,
             gameId,
             gameAddress,
-            eventId: getLastAuthorEventId(gameThread, opponentPubkey),
+            eventId: opponentThreadEventId,
             moveDescription: options.zapComment,
           })
             .then(() => {
               anySucceeded = true;
+              if (opponentThreadEventId && myPubkey) {
+                recordZap(myPubkey, opponentThreadEventId, options.zapAmount);
+              }
               triggerZapAnimation();
               onToast?.(
                 `Sent ${options.zapAmount} sat${options.zapAmount === 1 ? "" : "s"}!`,
@@ -2129,6 +2165,7 @@ export function GameView({
           open={showNudgeModal}
           opponentName={opponentLabel}
           opponentPubkey={opponentPubkey}
+          myPubkey={myPubkey}
           authorName={myDisplayName}
           authorPicture={myPicture}
           gameId={gameId}
@@ -2173,10 +2210,12 @@ export function GameView({
           open={showZapModal}
           word={pendingMoveSummary.word}
           points={pendingMoveSummary.points}
+          moveKind={pendingMoveSummary.kind}
           myScore={pendingMoveSummary.myScore}
           opponentScore={pendingMoveSummary.opponentScore}
           opponentLabel={opponentLabel}
           opponentPubkey={opponentPubkey || undefined}
+          myPubkey={myPubkey}
           walletConnected={isWalletConnected}
           zapsDisabled={zapsDisabled}
           shareText={shareText}

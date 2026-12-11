@@ -324,26 +324,83 @@ function authorMapFromThread(
   return map;
 }
 
+function getAuthorLastEvent(
+  thread: GameThreadState,
+  pubkey: string,
+): AuthorLastEvent | undefined {
+  const key = pubkey.toLowerCase();
+  const tracked = thread.lastEventByAuthor?.[key];
+  if (tracked?.eventId) return tracked;
+  if (thread.lastAuthor?.toLowerCase() === key && thread.lastEventId) {
+    return { eventId: thread.lastEventId, createdAt: thread.lastCreatedAt || 0 };
+  }
+  if (thread.rootAuthor?.toLowerCase() === key && thread.rootEventId) {
+    return { eventId: thread.rootEventId, createdAt: 0 };
+  }
+  return undefined;
+}
+
 /**
  * Latest post ID by `pubkey` in a game's public thread, if known.
- * Used so gameplay zaps attach to the opponent's last thread message
- * (and fall back to a profile zap when they haven't posted in the thread).
  */
 export function getLastAuthorEventId(
   thread: GameThreadState | null | undefined,
   pubkey: string | null | undefined,
 ): string | undefined {
   if (!thread || !pubkey) return undefined;
-  const key = pubkey.toLowerCase();
-  const tracked = thread.lastEventByAuthor?.[key]?.eventId;
-  if (tracked) return tracked;
-  if (thread.lastAuthor?.toLowerCase() === key && thread.lastEventId) {
-    return thread.lastEventId;
+  return getAuthorLastEvent(thread, pubkey)?.eventId;
+}
+
+/**
+ * Return the opponent's latest thread note ID only when it is "fresh":
+ * - the opponent has posted in this thread,
+ * - we haven't already zapped that note, and
+ * - we haven't already posted a newer note in the thread since theirs.
+ *
+ * Otherwise returns `undefined` so gameplay zaps fall back to a profile zap
+ * instead of stacking multiple later turns onto one old opponent note.
+ */
+export function getFreshOpponentZapTarget(options: {
+  thread: GameThreadState | null | undefined;
+  opponentPubkey: string | null | undefined;
+  myPubkey?: string | null;
+  alreadyZappedEventIds?:
+    | Readonly<Record<string, number>>
+    | ReadonlySet<string>
+    | null;
+}): string | undefined {
+  const { thread, opponentPubkey, myPubkey, alreadyZappedEventIds } = options;
+  if (!thread || !opponentPubkey) return undefined;
+
+  const opp = getAuthorLastEvent(thread, opponentPubkey);
+  if (!opp) return undefined;
+
+  if (alreadyZappedEventIds) {
+    const alreadyZapped =
+      alreadyZappedEventIds instanceof Set
+        ? alreadyZappedEventIds.has(opp.eventId)
+        : ((alreadyZappedEventIds as Readonly<Record<string, number>>)[opp.eventId] ?? 0) > 0;
+    if (alreadyZapped) return undefined;
   }
-  if (thread.rootAuthor?.toLowerCase() === key && thread.rootEventId) {
-    return thread.rootEventId;
+
+  if (myPubkey) {
+    const oppKey = opponentPubkey.toLowerCase();
+    const myKey = myPubkey.toLowerCase();
+    if (oppKey !== myKey) {
+      const mine = getAuthorLastEvent(thread, myPubkey);
+      if (mine && mine.eventId !== opp.eventId) {
+        if (mine.createdAt > opp.createdAt) return undefined;
+        if (
+          mine.createdAt === opp.createdAt &&
+          thread.lastAuthor?.toLowerCase() === myKey
+        ) {
+          return undefined;
+        }
+      }
+    }
   }
-  return undefined;
+
+  return opp.eventId;
 }
 
 /**
@@ -759,6 +816,10 @@ export interface GameThreadPost {
   content: string;
   created_at: number;
   tags: string[][];
+  /** Relay URL where this post was seen, if it is a public wss:// hint. */
+  relay?: string;
+  /** Stringified raw Nostr event for NIP-18 kind 6 reposts. */
+  rawEvent?: string;
 }
 
 /**
@@ -817,12 +878,23 @@ export async function fetchGameThreadPosts(
   const byId = new Map<string, GameThreadPost>();
   for (const ev of [...gamePosts, ...threadPosts, ...extra]) {
     if (!ev.id || ev.kind !== 1 || byId.has(ev.id)) continue;
+    const relayUrl = ev.relay?.url;
+    let rawEvent: string | undefined;
+    try {
+      if (typeof ev.rawEvent === "function") {
+        rawEvent = JSON.stringify(ev.rawEvent());
+      }
+    } catch {
+      // Optional for NIP-18 content
+    }
     byId.set(ev.id, {
       id: ev.id,
       pubkey: ev.pubkey,
       content: ev.content,
       created_at: ev.created_at ?? 0,
       tags: ev.tags,
+      relay: isRelayHint(relayUrl) ? relayUrl : undefined,
+      rawEvent,
     });
   }
   const posts = Array.from(byId.values()).sort(

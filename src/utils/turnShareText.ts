@@ -67,16 +67,28 @@ export function buildTurnZapMessage(summary: TurnShareSummary): string {
 }
 
 /**
- * Combine an editable zap memo with the top-level app URL.
+ * Combine an editable zap memo with the top-level app URL on a single line.
  * The URL goes last so a wallet that shortens zap comments cuts it first.
  */
 export function formatTurnZapComment(
   message: string,
   appUrl: string = PUBLIC_APP_ORIGIN,
 ): string {
-  const trimmed = message.trim();
+  const trimmed = message.replace(/\s+/g, " ").trim();
   const link = appUrl.trim();
   if (!trimmed) return link;
   if (!link || trimmed.includes(link)) return trimmed;
-  return `${trimmed}\n\n${link}`;
+  return `${trimmed} ${link}`;
+}
+
+/**
+ * Short default zap comment when a zap attaches to the opponent's note in the
+ * same game thread where we are already posting our full move + link.
+ */
+export function buildThreadReplyZapComment(
+  kind: "move" | "skip" = "move",
+): string {
+  return kind === "skip"
+    ? "Over to you in #WordsWithZaps!"
+    : "Your turn in #WordsWithZaps!";
 }
