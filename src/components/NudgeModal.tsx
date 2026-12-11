@@ -141,14 +141,14 @@ export function NudgeModal({
 
   // Persist share settings
   useEffect(() => {
-    if (!saveShareSetting) return;
+    if (!open || !saveShareSetting) return;
     if (shareMode === "none") {
       setShareToNostrDefault(false);
       return;
     }
     setShareToNostrDefault(true);
     setShareMethodDefault(shareMode as ShareMethod);
-  }, [shareMode, saveShareSetting]);
+  }, [open, shareMode, saveShareSetting]);
 
   const onCooldown = cooldownRemainingMs > 0;
 

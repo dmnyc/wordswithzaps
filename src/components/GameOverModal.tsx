@@ -81,7 +81,10 @@ export function GameOverModal({
 
   // Zap state
   const [selectedAmount, setSelectedAmount] = useState<number | "custom" | 0>(
-    getZapNudgeDefaultAmount(),
+    () => {
+      const saved = getZapNudgeDefaultAmount();
+      return saved > 0 && !PRESET_AMOUNTS.includes(saved) ? "custom" : saved;
+    },
   );
   const [customAmount, setCustomAmount] = useState(() => {
     const saved = getZapNudgeDefaultAmount();
@@ -114,8 +117,13 @@ export function GameOverModal({
 
   const customAmountValue = useMemo(() => {
     const parsed = parseInt(customAmount, 10);
-    return Number.isFinite(parsed) ? parsed : 0;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
   }, [customAmount]);
+
+  const selectPresetAmount = (amount: number) => {
+    setSelectedAmount(amount);
+    setZapNudgeDefaultAmount(amount);
+  };
 
   const resolvedAmount = useMemo(() => {
     if (selectedAmount === "custom") return customAmountValue;
@@ -125,20 +133,18 @@ export function GameOverModal({
   const customAmountInvalid =
     selectedAmount === "custom" && customAmountValue <= 0;
 
-  useEffect(() => {
-    const amount =
-      selectedAmount === "custom" ? customAmountValue : selectedAmount;
-    if (amount >= 0) {
-      setZapNudgeDefaultAmount(amount);
-    }
-  }, [customAmountValue, selectedAmount]);
-
   const imageReady = resultImageStatus === "ready" && Boolean(resultImage);
   const withImage =
     canShare && willShare && imageReady && includeImage && Boolean(onUploadResultImage);
 
   const handleSend = async () => {
     if (isSending) return;
+
+    if (!isAbandoned && walletConnected) {
+      if (selectedAmount !== "custom" || customAmountValue > 0) {
+        setZapNudgeDefaultAmount(customAmountInvalid ? 0 : resolvedAmount);
+      }
+    }
 
     const shouldZap = walletConnected && resolvedAmount > 0;
     const shouldShare = canShare && willShare;
@@ -211,8 +217,39 @@ export function GameOverModal({
   else if (isTie) title = "It's a Tie!";
   else if (isAbandoned) title = "Game Abandoned";
 
+  const footerContent = (
+    <div className="gameover-footer">
+      {error && (
+        <div className="zap-error" role="alert">
+          <span>{error}</span>
+          {withImage && (
+            <button
+              type="button"
+              className="zap-error-action"
+              disabled={isSending}
+              onClick={() => {
+                setIncludeImage(false);
+                setError(null);
+              }}
+            >
+              Post without snapshot
+            </button>
+          )}
+        </div>
+      )}
+      <button
+        className="gameover-action-btn"
+        type="button"
+        onClick={hasAction ? () => void handleSend() : onClose}
+        disabled={isSending || (hasZap && customAmountInvalid)}
+      >
+        {isSending ? (withImage ? "Uploading snapshot…" : "Sending…") : buttonLabel}
+      </button>
+    </div>
+  );
+
   return (
-    <Modal open={open} title={title} onClose={onClose} footer={null}>
+    <Modal open={open} title={title} onClose={onClose} footer={footerContent}>
       <div className="gameover-body">
         <img
           src={iWon ? "/assets/victory.svg" : "/assets/game_over.svg"}
@@ -337,7 +374,7 @@ export function GameOverModal({
           <div className="zap-amounts">
             <button
               className={`zap-amount-btn ${selectedAmount === 0 ? "active" : ""}`}
-              onClick={() => setSelectedAmount(0)}
+              onClick={() => selectPresetAmount(0)}
               type="button"
             >
               No zap
@@ -346,7 +383,7 @@ export function GameOverModal({
               <button
                 key={amount}
                 className={`zap-amount-btn ${selectedAmount === amount ? "active" : ""}`}
-                onClick={() => setSelectedAmount(amount)}
+                onClick={() => selectPresetAmount(amount)}
                 type="button"
               >
                 <img
@@ -368,8 +405,15 @@ export function GameOverModal({
                 aria-label="Custom zap amount in sats"
                 value={customAmount}
                 onChange={(event) =>
-                  setCustomAmount(event.target.value.slice(0, 6))
+                  setCustomAmount(
+                    event.target.value.replace(/[^\d]/g, "").slice(0, 6),
+                  )
                 }
+                onBlur={() => {
+                  if (customAmountValue > 0) {
+                    setZapNudgeDefaultAmount(customAmountValue);
+                  }
+                }}
               />
             ) : (
               <button
@@ -399,34 +443,6 @@ export function GameOverModal({
           </button>
         </div>
       ) : null}
-
-      {error && (
-        <div className="zap-error" role="alert">
-          <span>{error}</span>
-          {withImage && (
-            <button
-              type="button"
-              className="zap-error-action"
-              disabled={isSending}
-              onClick={() => {
-                setIncludeImage(false);
-                setError(null);
-              }}
-            >
-              Post without snapshot
-            </button>
-          )}
-        </div>
-      )}
-
-      <button
-        className="gameover-action-btn"
-        type="button"
-        onClick={hasAction ? () => void handleSend() : onClose}
-        disabled={isSending || (hasZap && customAmountInvalid)}
-      >
-        {isSending ? (withImage ? "Uploading snapshot…" : "Sending…") : buttonLabel}
-      </button>
 
       <div className="gameover-creator">
         <button
