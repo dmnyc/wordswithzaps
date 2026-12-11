@@ -6,12 +6,13 @@ import {
   fetchGameThread,
   getCachedGameThread,
   getGameThreadAddress,
-  getLastAuthorEventId,
+  getFreshOpponentZapTarget,
   publishShareMessage,
   type GameThreadContext,
   type GameThreadState,
   type ShareMode,
 } from "../nostr/share";
+import { getNoteActions, recordZap } from "../stores/noteActionsStore";
 import { fetchProfile, normalizePubkey } from "../nostr/profiles";
 import type { GameSummary } from "../nostr/games";
 import type { NostrProfile } from "../types/nostr";
@@ -597,6 +598,13 @@ export function Lobby({
 
       let anySucceeded = false;
 
+      const opponentThreadEventId = getFreshOpponentZapTarget({
+        thread: nudgeGameThread,
+        opponentPubkey,
+        myPubkey: user?.pubkey,
+        alreadyZappedEventIds: getNoteActions(user?.pubkey).zaps,
+      });
+
       const zapPromise = willZap
         ? zapUser({
             recipientPubkey: opponentPubkey,
@@ -605,11 +613,14 @@ export function Lobby({
             gameAddress: nudgeGameContext
               ? getGameThreadAddress(nudgeGameContext.gameId, nudgeGameContext.playerOne)
               : undefined,
-            eventId: getLastAuthorEventId(nudgeGameThread, opponentPubkey),
+            eventId: opponentThreadEventId,
             moveDescription: options.zapComment,
           })
             .then(() => {
               anySucceeded = true;
+              if (opponentThreadEventId && user?.pubkey) {
+                recordZap(user.pubkey, opponentThreadEventId, options.zapAmount);
+              }
               onZapSent?.();
               onToast?.(
                 `Sent ${options.zapAmount} sat${options.zapAmount === 1 ? "" : "s"}!`,
@@ -987,6 +998,7 @@ export function Lobby({
             open={!!nudgeTarget}
             opponentName={getOpponentName(nudgeOpponentPubkey)}
             opponentPubkey={nudgeOpponentPubkey}
+            myPubkey={user?.pubkey}
             authorName={myAuthorName}
             authorPicture={myAuthorPicture}
             gameId={nudgeTarget.game.gameId}

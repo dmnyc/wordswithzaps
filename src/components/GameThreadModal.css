@@ -181,18 +181,262 @@
     text-decoration: underline;
 }
 
-.thread-reply-btn {
-    margin-left: auto;
-    border: none;
-    background: none;
-    color: var(--text-muted);
-    font: inherit;
-    font-size: 12px;
-    cursor: pointer;
-    padding: 0 2px;
+/* Per-note received zaps and reactions */
+.thread-engagement {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
 }
 
-.thread-reply-btn:hover,
-.thread-reply-btn.active {
-    color: var(--accent);
+.thread-engagement-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.05);
+    color: #dcdcdc;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.25;
+    cursor: pointer;
+    transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.thread-engagement-pill:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.thread-engagement-pill.zap {
+    border-color: rgba(255, 204, 0, 0.28);
+    background: rgba(255, 204, 0, 0.1);
+    color: #ffcc00;
+}
+
+.thread-engagement-pill.zap:hover,
+.thread-engagement-pill.zap.active {
+    background: rgba(255, 204, 0, 0.18);
+    border-color: rgba(255, 204, 0, 0.5);
+}
+
+.thread-engagement-pill.reaction.mine {
+    border-color: rgba(255, 204, 0, 0.48);
+    background: rgba(255, 204, 0, 0.14);
+    color: #ffd84d;
+    cursor: default;
+}
+
+.thread-engagement-emoji {
+    font-size: 13px;
+    line-height: 1;
+}
+
+/* Expandable zap receipt details */
+.thread-zaps-list {
+    list-style: none;
+    margin: 6px 0 0;
+    padding: 6px 8px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.24);
+    border: 1px solid rgba(255, 204, 0, 0.16);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.thread-zap-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 1.35;
+}
+
+.thread-zap-sender {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.thread-zap-sender:hover:not(:disabled) .thread-zap-name {
+    text-decoration: underline;
+}
+
+.thread-zap-sender:disabled {
+    cursor: default;
+}
+
+.thread-zap-avatar {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex: none;
+}
+
+.thread-zap-amount {
+    color: #ffcc00;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.thread-zap-comment {
+    color: #cfcfcf;
+    flex-basis: 100%;
+    padding-left: 23px;
+    overflow-wrap: anywhere;
+}
+
+/* Post action bar: reply, repost/quote, react, zap */
+.thread-post-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 6px;
+    margin-left: -6px;
+}
+
+.thread-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 30px;
+    height: 28px;
+    padding: 0 7px;
+    border: none;
+    border-radius: 999px;
+    background: none;
+    color: #9a9a9a;
+    font: inherit;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.thread-action:hover,
+.thread-action.active {
+    background: rgba(255, 255, 255, 0.07);
+    color: #eee;
+}
+
+.thread-action.lit {
+    color: #ffcc00;
+}
+
+.thread-action.lit:hover {
+    color: #ffd84d;
+}
+
+.thread-action-emoji {
+    font-size: 13px;
+}
+
+.thread-action-count {
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.thread-action-error {
+    margin: 4px 0 0;
+    color: #ff6b6b;
+    font-size: 12px;
+}
+
+/* Repost / quote-post picker */
+.thread-repost-menu {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+    padding: 6px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.thread-repost-choice {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.25);
+    color: #eaeaea;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.thread-repost-choice:hover:not(:disabled) {
+    background: rgba(255, 204, 0, 0.14);
+    border-color: rgba(255, 204, 0, 0.45);
+    color: #ffcc00;
+}
+
+.thread-repost-choice.done,
+.thread-repost-choice:disabled {
+    opacity: 0.65;
+    cursor: default;
+}
+
+/* Reaction picker */
+.thread-reactions-wrap {
+    margin-top: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.thread-reactions-tray {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    padding: 6px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.thread-reaction-btn {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 50%;
+    background: none;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    transition: transform 120ms ease, background 120ms ease;
+}
+
+.thread-reaction-btn:hover,
+.thread-reaction-btn:focus-visible {
+    background: rgba(255, 255, 255, 0.1);
+    transform: scale(1.15);
+}
+
+.thread-reaction-btn.mine {
+    border-color: rgba(255, 204, 0, 0.6);
+    background: rgba(255, 204, 0, 0.12);
+}
+
+.thread-zap-tray {
+    margin-top: 6px;
 }

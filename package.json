@@ -1,6 +1,6 @@
 {
   "name": "wordswithzaps",
-  "version": "1.13.0",
+  "version": "1.13.0+1",
   "description": "P2P crossword game on Nostr with Lightning payments",
   "type": "module",
   "scripts": {
@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "lint": "eslint .",
     "test": "vitest",
-    "test:run": "vitest run"
+    "test:run": "vitest run",
+    "bump:build": "node scripts/bump-build.mjs"
   },
   "repository": {
     "type": "git",
