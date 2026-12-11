@@ -49,6 +49,15 @@ let cachedSettings: UserSettings | null = null;
 let lastFetchTime = 0;
 const CACHE_TTL_MS = 60000; // 1 minute
 
+// Coalesced, serialized relay sync state so rapid setting changes (e.g. typing
+// a custom zap amount or toggling multiple controls) never race or collide on
+// the same NIP-01 addressable-event created_at second.
+const RELAY_SYNC_DEBOUNCE_MS = 500;
+let pendingUpdates: Partial<UserSettings> = {};
+let syncTimer: ReturnType<typeof setTimeout> | null = null;
+let syncInFlight: Promise<void> | null = null;
+let lastPublishedCreatedAt = 0;
+
 /**
  * Fetch user settings from relays
  */
@@ -83,6 +92,11 @@ export async function fetchSettingsFromRelays(): Promise<UserSettings | null> {
     // Parse content as JSON
     const settings = JSON.parse(latestEvent.content) as Partial<UserSettings>;
 
+    // Track the latest timestamp we've seen so future publishes always sort newer.
+    if (latestEvent.created_at && latestEvent.created_at > lastPublishedCreatedAt) {
+      lastPublishedCreatedAt = latestEvent.created_at;
+    }
+
     // Merge with defaults to handle missing fields
     return {
       ...DEFAULT_SETTINGS,
@@ -112,6 +126,13 @@ export async function saveSettingsToRelays(
     const event = createEvent(KIND_APP_DATA, JSON.stringify(settings), [
       ["d", APP_IDENTIFIER],
     ]);
+
+    // Strictly monotonic created_at prevents NIP-01 same-second tiebreaking
+    // from keeping an older value when two saves happen within the same second.
+    const nowSec = Math.floor(Date.now() / 1000);
+    const nextCreatedAt = Math.max(nowSec, lastPublishedCreatedAt + 1);
+    event.created_at = nextCreatedAt;
+    lastPublishedCreatedAt = nextCreatedAt;
 
     event.ndk = ndk;
     await event.sign();
@@ -152,22 +173,79 @@ export async function getSettings(): Promise<UserSettings> {
 }
 
 /**
- * Update a single setting and sync to relays
+ * Flush any debounced setting updates to relays sequentially.
+ */
+export async function flushPendingSettingsSync(): Promise<void> {
+  if (syncTimer !== null) {
+    clearTimeout(syncTimer);
+    syncTimer = null;
+  }
+
+  if (syncInFlight) {
+    await syncInFlight;
+    if (Object.keys(pendingUpdates).length === 0) {
+      return;
+    }
+  }
+
+  if (Object.keys(pendingUpdates).length === 0) {
+    return;
+  }
+
+  const run = async () => {
+    while (Object.keys(pendingUpdates).length > 0) {
+      const batch = pendingUpdates;
+      pendingUpdates = {};
+
+      const base =
+        cachedSettings && Date.now() - lastFetchTime < CACHE_TTL_MS
+          ? cachedSettings
+          : (await fetchSettingsFromRelays()) ?? getLocalSettings();
+
+      const updated: UserSettings = {
+        ...base,
+        ...batch,
+        ...pendingUpdates,
+      };
+      // Consume any updates that arrived while awaiting fetchSettingsFromRelays.
+      pendingUpdates = {};
+      cachedSettings = updated;
+      lastFetchTime = Date.now();
+
+      await saveSettingsToRelays(updated).catch((error) => {
+        console.error("[NostrSettings] Background sync failed:", error);
+      });
+    }
+  };
+
+  syncInFlight = run().finally(() => {
+    syncInFlight = null;
+  });
+  await syncInFlight;
+}
+
+function scheduleRelaySync(): void {
+  if (syncTimer !== null) {
+    clearTimeout(syncTimer);
+  }
+  syncTimer = setTimeout(() => {
+    syncTimer = null;
+    void flushPendingSettingsSync();
+  }, RELAY_SYNC_DEBOUNCE_MS);
+}
+
+/**
+ * Update a single setting and sync to relays (debounced & serialized)
  */
 export async function updateSetting<K extends keyof UserSettings>(
   key: K,
   value: UserSettings[K],
 ): Promise<void> {
-  const current = await getSettings();
-  const updated = { ...current, [key]: value };
-
-  // Update cache immediately
-  cachedSettings = updated;
-
-  // Sync to relays in background
-  saveSettingsToRelays(updated).catch((error) => {
-    console.error("[NostrSettings] Background sync failed:", error);
-  });
+  pendingUpdates = { ...pendingUpdates, [key]: value };
+  if (cachedSettings) {
+    cachedSettings = { ...cachedSettings, [key]: value };
+  }
+  scheduleRelaySync();
 }
 
 /**
@@ -182,7 +260,8 @@ export async function syncSettingsOnLogin(): Promise<void> {
 
   if (relaySettings) {
     // Merge dismissed games: union of local + relay so locally-dismissed
-    // games aren't lost if the relay version is stale.
+    // games aren't lost if the relay version is stale. Also preserve any
+    // pending local updates made while login sync was in flight.
     const localSettings = getLocalSettings();
     const mergedDismissed = [
       ...new Set([
@@ -190,8 +269,9 @@ export async function syncSettingsOnLogin(): Promise<void> {
         ...(relaySettings.dismissedGames || []),
       ]),
     ];
-    const merged = {
+    const merged: UserSettings = {
       ...relaySettings,
+      ...pendingUpdates,
       dismissedGames: mergedDismissed,
     };
 
@@ -209,7 +289,7 @@ export async function syncSettingsOnLogin(): Promise<void> {
     }
   } else {
     // No relay settings - push local settings to relays
-    const localSettings = getLocalSettings();
+    const localSettings = { ...getLocalSettings(), ...pendingUpdates };
     await saveSettingsToRelays(localSettings);
     console.log("[NostrSettings] Pushed local settings to relays");
   }
@@ -316,8 +396,14 @@ function updateLocalStorage(settings: UserSettings): void {
  * Clear cached settings (call on logout)
  */
 export function clearSettingsCache(): void {
+  if (syncTimer !== null) {
+    clearTimeout(syncTimer);
+    syncTimer = null;
+  }
+  pendingUpdates = {};
   cachedSettings = null;
   lastFetchTime = 0;
+  lastPublishedCreatedAt = 0;
 }
 
 export default {
@@ -325,6 +411,7 @@ export default {
   saveSettingsToRelays,
   getSettings,
   updateSetting,
+  flushPendingSettingsSync,
   syncSettingsOnLogin,
   clearSettingsCache,
 };

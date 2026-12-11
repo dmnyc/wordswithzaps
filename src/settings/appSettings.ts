@@ -118,9 +118,12 @@ export function getShareMethodDefault(): ShareMethod {
 
 export function setShareMethodDefault(method: ShareMethod): void {
   try {
+    const current = getShareMethodDefault();
     localStorage.setItem(SHARE_METHOD_DEFAULT_KEY, method);
-    // Sync to relays
-    updateSetting("shareMethodDefault", method);
+    if (current !== method) {
+      // Sync to relays
+      updateSetting("shareMethodDefault", method);
+    }
   } catch {
     // Ignore storage errors
   }
@@ -139,9 +142,12 @@ export function getSaveShareSettingDefault(): boolean {
 
 export function setSaveShareSettingDefault(enabled: boolean): void {
   try {
+    const current = getSaveShareSettingDefault();
     localStorage.setItem(SAVE_SHARE_SETTING_KEY, String(enabled));
-    // Sync to relays
-    updateSetting("saveShareSetting", enabled);
+    if (current !== enabled) {
+      // Sync to relays
+      updateSetting("saveShareSetting", enabled);
+    }
   } catch {
     // Ignore storage errors
   }
@@ -287,10 +293,15 @@ export function getZapNudgeDefaultAmount(): number {
 }
 
 export function setZapNudgeDefaultAmount(amount: number): void {
+  if (!Number.isFinite(amount) || amount < 0) return;
+  const normalized = Math.floor(amount);
   try {
-    localStorage.setItem(ZAP_NUDGE_DEFAULT_AMOUNT_KEY, String(amount));
-    // Sync to relays
-    updateSetting("zapNudgeDefaultAmount", amount);
+    const current = getZapNudgeDefaultAmount();
+    localStorage.setItem(ZAP_NUDGE_DEFAULT_AMOUNT_KEY, String(normalized));
+    if (current !== normalized) {
+      // Sync to relays
+      updateSetting("zapNudgeDefaultAmount", normalized);
+    }
   } catch {
     // Ignore storage errors
   }

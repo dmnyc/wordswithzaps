@@ -219,11 +219,19 @@
     color: var(--text);
 }
 
+/* Pinned footer */
+.gameover-footer {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
 /* Primary action button */
 .gameover-action-btn {
     display: block;
-    margin: 18px auto 0;
-    padding: 10px 32px;
+    width: 100%;
+    margin: 0;
+    padding: 12px 24px;
     border: none;
     border-radius: 10px;
     background: rgba(255, 204, 0, 0.18);

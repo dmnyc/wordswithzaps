@@ -6,35 +6,58 @@
     align-items: center;
     justify-content: center;
     z-index: 1000;
-    padding: 20px;
+    padding: 16px;
     overscroll-behavior: contain;
 }
 
 .zap-modal {
     background: linear-gradient(160deg, #1f1f1f 0%, #141414 100%);
     border-radius: 16px;
-    padding: 28px;
     max-width: min(460px, 100%);
     width: 100%;
-    max-height: 90vh;
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
     position: relative;
     box-sizing: border-box;
     box-shadow: 0 20px 40px rgba(0, 0, 0, 0.45);
 }
 
+.zap-modal-header {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 18px 22px 12px;
+}
+
+.zap-modal-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 22px 12px;
+}
+
+.zap-modal-footer {
+    flex-shrink: 0;
+    padding: 12px 22px 18px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(20, 20, 20, 0.92);
+}
+
 .zap-modal-close {
-    position: absolute;
-    top: 14px;
-    right: 14px;
     background: none;
     border: none;
     color: #7a7a7a;
     font-size: 24px;
     cursor: pointer;
-    padding: 4px 8px;
+    padding: 2px 6px;
     line-height: 1;
+    margin-right: -6px;
 }
 
 .zap-modal-close:hover {
@@ -43,22 +66,29 @@
 
 .zap-modal h2 {
     color: #ffcc00;
-    font-size: 22px;
-    margin: 0 0 16px;
+    font-size: 20px;
+    margin: 0;
 }
 
 .zap-summary {
     background: rgba(255, 255, 255, 0.05);
     border-radius: 12px;
-    padding: 16px;
-    margin-bottom: 18px;
+    padding: 12px 14px;
+    margin-bottom: 12px;
     display: grid;
-    gap: 6px;
+    gap: 8px;
+}
+
+.zap-summary-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
 }
 
 .zap-summary-word {
     color: #fff;
-    font-size: 20px;
+    font-size: 19px;
     font-weight: 700;
     letter-spacing: 0.02em;
 }
@@ -66,13 +96,14 @@
 .zap-summary-points {
     color: #ffcc00;
     font-weight: 600;
+    font-size: 14px;
+    white-space: nowrap;
 }
 
 .zap-summary-scores {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
-    margin-top: 6px;
 }
 
 .zap-summary-scores div {
@@ -81,7 +112,7 @@
     align-items: center;
     background: rgba(255, 255, 255, 0.04);
     border-radius: 8px;
-    padding: 8px 10px;
+    padding: 7px 10px;
 }
 
 .zap-summary-label {
@@ -95,21 +126,21 @@
 }
 
 .zap-section {
-    margin-bottom: 16px;
+    margin-bottom: 12px;
 }
 
 .zap-section h3 {
     color: #9a9a9a;
-    font-size: 12px;
+    font-size: 11px;
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    margin: 0 0 10px;
+    margin: 0 0 8px;
 }
 
 .zap-amounts {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
+    gap: 8px;
     width: 100%;
 }
 
@@ -117,7 +148,7 @@
     background: rgba(255, 255, 255, 0.08);
     border: none;
     color: #eaeaea;
-    padding: 16px 12px;
+    padding: 10px 12px;
     border-radius: 999px;
     font-size: 14px;
     cursor: pointer;
@@ -248,8 +279,8 @@
 
 .zap-share-stack {
     display: grid;
-    gap: 10px;
-    margin-bottom: 18px;
+    gap: 8px;
+    margin-bottom: 12px;
 }
 
 .zap-share-head {
@@ -261,7 +292,7 @@
 
 .zap-share-stack h3 {
     color: #9a9a9a;
-    font-size: 12px;
+    font-size: 11px;
     text-transform: uppercase;
     letter-spacing: 0.08em;
     margin: 0;
@@ -270,8 +301,8 @@
 .zap-preview {
     background: rgba(255, 255, 255, 0.05);
     border-radius: 12px;
-    padding: 12px;
-    margin: 0 0 18px;
+    padding: 10px 12px;
+    margin: 0;
 }
 
 .zap-preview-title {
@@ -279,13 +310,13 @@
     text-transform: uppercase;
     letter-spacing: 0.08em;
     color: #9a9a9a;
-    margin-bottom: 8px;
+    margin-bottom: 4px;
 }
 
 .zap-thread-status {
     font-size: 12px;
     color: #d6b64c;
-    margin: -2px 0 8px;
+    margin: 0 0 8px;
 }
 
 .zap-preview-content {
@@ -386,46 +417,60 @@
 @media (max-width: 520px) {
     .zap-modal-overlay {
         align-items: center;
-        padding: 12px;
+        padding:
+            max(12px, env(safe-area-inset-top))
+            max(12px, env(safe-area-inset-right))
+            max(12px, env(safe-area-inset-bottom))
+            max(12px, env(safe-area-inset-left));
     }
 
     .zap-modal {
         margin-top: 0;
         max-height: calc(100vh - 24px);
-        overflow-y: auto;
-        padding: 20px;
+        max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    }
+
+    .zap-modal-header {
+        padding: 14px 16px 10px;
+    }
+
+    .zap-modal-body {
+        padding: 0 16px 10px;
+    }
+
+    .zap-modal-footer {
+        padding: 10px 16px 14px;
     }
 
     .zap-modal h2 {
         font-size: 18px;
-        margin-bottom: 12px;
     }
 
     .zap-amount-btn {
-        padding: 10px 8px;
+        padding: 9px 8px;
         font-size: 13px;
     }
 
     .zap-amount-custom-input,
     .zap-amount-custom-input.active {
-        padding: 10px 26px 10px 10px;
+        padding: 9px 26px 9px 10px;
         background-position: right 10px center;
         background-size: 12px 12px;
     }
 
     .zap-section {
-        margin-bottom: 12px;
+        margin-bottom: 10px;
     }
 
     .zap-summary {
-        padding: 12px;
-        margin-bottom: 14px;
+        padding: 10px 12px;
+        margin-bottom: 10px;
     }
 
     .zap-actions {
         flex-direction: column;
         align-items: stretch;
-        gap: 12px;
+        gap: 10px;
     }
 
     .zap-save-setting {
@@ -437,8 +482,8 @@
     .zap-btn.primary {
         width: 100%;
         min-width: 0;
-        min-height: 48px;
-        padding: 14px 20px;
+        min-height: 46px;
+        padding: 12px 20px;
         font-size: 15px;
         border-radius: 10px;
     }
@@ -446,6 +491,15 @@
 
 .zap-preview .note-preview {
     margin-top: 4px;
+    padding: 10px;
+}
+
+.zap-preview .note-preview-header {
+    margin-bottom: 8px;
+}
+
+.zap-preview .note-preview-image {
+    margin: 8px 0;
 }
 
 .zap-image-note {
@@ -455,7 +509,7 @@
 }
 
 .zap-error {
-    margin: -6px 0 14px;
+    margin: 0 0 10px;
     padding: 10px 12px;
     border-radius: 10px;
     border: 1px solid rgba(255, 90, 90, 0.5);
