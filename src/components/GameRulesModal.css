@@ -1,171 +1,506 @@
-.game-rules-content {
+/* How to Play: tabbed, paged sections (see rules/rulesSections.tsx). */
+
+/* Tabs: scroll sideways when they don't fit, so more sections fit later. */
+.rules-tabs-scroll {
+    flex-shrink: 0;
+    margin-top: -4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.rules-tabs-scroll::-webkit-scrollbar {
+    display: none;
+}
+
+.rules-tabs {
     display: flex;
-    flex-direction: column;
-    gap: 16px;
-    max-height: 60vh;
-    overflow-y: auto;
-    padding-right: 8px;
+    gap: 2px;
+    min-width: max-content;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.rules-section {
-    margin-bottom: 4px;
-}
-
-.rules-section h3 {
+.rules-tab {
+    flex: 1 0 auto;
+    padding: 10px 12px;
+    border: none;
+    background: transparent;
+    color: #7a7a7a;
     font-size: 14px;
     font-weight: 600;
-    color: var(--accent);
-    margin: 0 0 8px 0;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color 0.15s ease;
 }
 
-.rules-section p {
-    font-size: 13px;
-    color: var(--text);
+.rules-tab:hover {
+    color: #bbb;
+}
+
+.rules-tab.active {
+    color: #ffcc00;
+}
+
+.rules-tabs .t-tabs-line-indicator {
+    color: #ffcc00;
+}
+
+/* One page at a time; a fixed height keeps the dialog from jumping. */
+.rules-panel {
+    height: min(420px, 56vh);
+    height: min(420px, 56dvh);
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 16px 4px 4px;
+    touch-action: pan-y;
+}
+
+.rules-page {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    animation: rules-page-in-next 0.22s ease-out;
+}
+
+.rules-page--prev {
+    animation-name: rules-page-in-prev;
+}
+
+@keyframes rules-page-in-next {
+    from {
+        opacity: 0;
+        transform: translateX(16px);
+    }
+}
+
+@keyframes rules-page-in-prev {
+    from {
+        opacity: 0;
+        transform: translateX(-16px);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rules-page,
+    .rules-page--prev {
+        animation: none;
+    }
+}
+
+.rules-page-title {
     margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--text);
+}
+
+.rules-page-summary {
+    margin: 4px 0 0;
+    font-size: 14px;
+    line-height: 1.45;
+    color: var(--text-muted);
+}
+
+.rules-page-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    font-size: 14px;
     line-height: 1.5;
-}
-
-.rules-section ul {
-    margin: 0;
-    padding-left: 18px;
-    list-style: disc;
-}
-
-.rules-section li {
-    font-size: 13px;
     color: var(--text);
-    margin-bottom: 4px;
-    line-height: 1.4;
 }
 
-.rules-section li:last-child {
-    margin-bottom: 0;
+.rules-page-body p {
+    margin: 0;
+}
+
+.rules-page-body strong {
+    color: var(--text);
+    font-weight: 600;
+}
+
+.rules-text {
+    color: var(--text-muted);
+}
+
+.rules-subhead {
+    margin: 4px 0 0;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+    color: var(--accent);
 }
 
 .rules-note {
-    margin-top: 6px;
-    color: var(--text-secondary, #999);
+    font-size: 13px;
+    color: var(--text-muted);
 }
 
-/* Multiplier badges */
-.multiplier {
-    display: inline-block;
-    font-size: 10px;
+/* Numbered steps */
+.rules-steps {
+    counter-reset: rules-step;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.rules-steps li {
+    counter-increment: rules-step;
+    position: relative;
+    padding-left: 38px;
+    min-height: 26px;
+}
+
+.rules-steps li::before {
+    content: counter(rules-step);
+    position: absolute;
+    left: 0;
+    top: -1px;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 204, 0, 0.14);
+    color: #ffcc00;
+    font-size: 13px;
     font-weight: 700;
-    padding: 2px 5px;
-    border-radius: 3px;
-    margin-right: 4px;
-    letter-spacing: 0.5px;
 }
 
-.multiplier.dl {
-    background: linear-gradient(145deg, #3a4a5c, #2e3e4a);
-    color: #a0c4e8;
+.rules-callout {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: rgba(245, 197, 24, 0.1);
+    border: 1px solid rgba(245, 197, 24, 0.25);
 }
 
-.multiplier.ql {
-    background: linear-gradient(145deg, #1a4a5c, #143a48);
-    color: #7ec8e3;
+.rules-callout-icon {
+    flex-shrink: 0;
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(145deg, #f5c518, #d4a912);
+    font-size: 16px;
 }
 
-.multiplier.dw {
-    background: linear-gradient(145deg, #5c3a3a, #4a2e2e);
-    color: #e8a0a0;
-}
-
-.multiplier.zap {
-    background: linear-gradient(145deg, #4a3a10, #3a2a08);
-    color: #ffd86b;
-}
-
-.bingo {
+/* Tiles, drawn like the board's */
+.rules-tile {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    border-radius: 5px;
+    background: linear-gradient(145deg, #f5f0e0, #e8e0c8);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+    color: #1a1a1a;
+    font-size: 17px;
     font-weight: 700;
-    color: #68d391;
+    line-height: 1;
 }
 
-.bonus-word-label {
+.rules-tile sub {
+    position: absolute;
+    right: 3px;
+    bottom: 2px;
+    font-size: 9px;
+    font-weight: 600;
+    color: #4a4a4a;
+}
+
+.rules-example {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.rules-example-total {
+    margin-left: 8px;
+    font-size: 15px;
     font-weight: 700;
     color: #ffcc00;
 }
 
-/* Scrollbar styling */
-.game-rules-content::-webkit-scrollbar {
-    width: 6px;
+/* Legend rows: badge + explanation */
+.rules-legend {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
 }
 
-.game-rules-content::-webkit-scrollbar-track {
-    background: rgba(255, 255, 255, 0.05);
-    border-radius: 3px;
+.rules-legend li {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
 }
 
-.game-rules-content::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.15);
-    border-radius: 3px;
+/* Center the first line of text on the 30px square. */
+.rules-legend li > .rules-badge + span {
+    padding-top: 5px;
 }
 
-.game-rules-content::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.25);
+/* Square, like the board cells they stand for. */
+.rules-badge {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.3px;
 }
 
-/* Tile distribution */
-.tile-dist-total {
-    font-size: 12px;
-    color: var(--text-muted);
-    margin-bottom: 8px !important;
+.rules-badge--dl {
+    background: linear-gradient(145deg, #3a4a5c, #2e3e4a);
+    color: #a0c4e8;
 }
 
-.tile-distribution {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(70px, 1fr));
+.rules-badge--ql {
+    background: linear-gradient(145deg, #1a4a5c, #143a48);
+    color: #7ec8e3;
+}
+
+.rules-badge--dw {
+    background: linear-gradient(145deg, #5c3a3a, #4a2e2e);
+    color: #e8a0a0;
+}
+
+.rules-badge--zap {
+    background: linear-gradient(145deg, #5a4614, #3a2a08);
+    box-shadow: inset 0 0 0 1px rgba(255, 204, 0, 0.35);
+}
+
+.rules-badge-bolt {
+    width: 17px;
+    height: 17px;
+    filter: drop-shadow(0 0 4px rgba(255, 204, 0, 0.55));
+}
+
+.rules-legend--plain li {
+    align-items: baseline;
+}
+
+.rules-dot {
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    margin: 0 2px;
+    border-radius: 50%;
+    background: #ffcc00;
+    transform: translateY(-1px);
+}
+
+/* Cards */
+.rules-cards {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.rules-card {
+    display: flex;
+    flex-direction: column;
     gap: 6px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.07);
 }
 
-.tile-dist-item {
+.rules-card-head {
     display: flex;
     align-items: center;
-    gap: 4px;
-    font-size: 12px;
-    background: rgba(255, 255, 255, 0.05);
-    padding: 4px 6px;
-    border-radius: 4px;
+    justify-content: space-between;
+    gap: 12px;
 }
 
-.tile-dist-letter {
+.rules-card-title {
+    font-size: 15px;
     font-weight: 700;
-    color: var(--accent);
-    min-width: 14px;
-}
-
-.tile-dist-count {
     color: var(--text);
 }
 
-.tile-dist-points {
-    color: var(--text-muted);
-    font-size: 10px;
-    margin-left: auto;
+.rules-card-value {
+    font-size: 15px;
+    font-weight: 800;
+    color: #ffcc00;
 }
 
-/* Mobile responsive */
+.rules-card--zapathon .rules-card-value {
+    color: #68d391;
+}
+
+.rules-card .rules-tile {
+    width: 26px;
+    height: 26px;
+    font-size: 14px;
+}
+
+.rules-word-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 2px;
+}
+
+.rules-word-chip {
+    padding: 3px 8px;
+    border-radius: 5px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    color: #fff;
+}
+
+.rules-word-chip--bitcoin {
+    background: linear-gradient(145deg, #f7931a, #d57e16);
+}
+
+.rules-word-chip--nostr {
+    background: linear-gradient(145deg, #8a5cf6, #774fd4);
+}
+
+.rules-word-chip--more {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-muted);
+    font-weight: 600;
+    letter-spacing: 0;
+}
+
+/* Tile distribution */
+.rules-tile-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+    gap: 8px;
+}
+
+.rules-tile-cell {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.rules-tile-count {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+/* Pager */
+.rules-pager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.rules-pager-btn {
+    min-width: 84px;
+    padding: 9px 14px;
+    border-radius: 10px;
+    border: none;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease, opacity 0.15s ease;
+}
+
+.rules-pager-btn:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.16);
+}
+
+.rules-pager-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.rules-pager-btn--primary {
+    background: #ffcc00;
+    color: #111;
+}
+
+.rules-pager-btn--primary:hover:not(:disabled) {
+    background: #ffd633;
+}
+
+.rules-pager-dots {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.rules-pager-dot {
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    position: relative;
+}
+
+.rules-pager-dot::after {
+    content: "";
+    position: absolute;
+    inset: 6px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.22);
+    transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.rules-pager-dot.active::after {
+    background: #ffcc00;
+    transform: scale(1.25);
+}
+
 @media (max-width: 520px) {
-    .game-rules-content {
-        max-height: 50vh;
-        gap: 12px;
+    .rules-panel {
+        height: min(440px, 58dvh);
+        padding-top: 14px;
     }
 
-    .rules-section h3 {
+    .rules-tab {
+        padding: 10px 10px;
         font-size: 13px;
     }
 
-    .rules-section p,
-    .rules-section li {
-        font-size: 12px;
+    .rules-pager-btn {
+        min-width: 72px;
+        padding: 9px 10px;
     }
 
-    .multiplier {
-        font-size: 9px;
-        padding: 1px 4px;
+    .rules-pager-dot {
+        width: 16px;
+    }
+
+    .rules-pager-dot::after {
+        inset: 7px 5px;
     }
 }
