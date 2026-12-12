@@ -1,0 +1,245 @@
+/**
+ * Link previews for game links (`/?gameId=…`).
+ *
+ * Social sites and chat apps read Open Graph tags without running the app,
+ * so every game link would otherwise show the default site image. Game
+ * state itself is encrypted between the players, so the preview reuses the
+ * newest card image a player already posted publicly in the game's thread.
+ * Private games, with no public card, keep the default image.
+ *
+ * Everything here is pure so it can be tested without relays or a server.
+ */
+
+export const GAME_KIND = 30078;
+export const GAME_D_TAG_PREFIX = "wordswithzaps_v1_";
+export const SITE_ORIGIN = "https://wordswithzaps.top";
+
+/** Relays games and game threads are published to (app defaults + starter pool). */
+export const PREVIEW_RELAYS = [
+  "wss://relay.damus.io",
+  "wss://relay.primal.net",
+  "wss://nos.lol",
+  "wss://relay.snort.social",
+  "wss://relay.nostr.net",
+  "wss://relay.btcforplebs.com",
+  "wss://nostr.data.haus",
+  "wss://relay.ditto.pub",
+  "wss://nostr.bitcoiner.social",
+  "wss://relay.coinos.io",
+];
+
+/** Indexer relays for players' NIP-65 relay lists. */
+export const PREVIEW_METADATA_RELAYS = [
+  "wss://purplepag.es",
+  "wss://indexer.coracle.social",
+  "wss://user.kindpag.es",
+];
+
+export interface PreviewEvent {
+  id: string;
+  pubkey: string;
+  created_at: number;
+  kind: number;
+  tags: string[][];
+  content: string;
+}
+
+export interface GamePreview {
+  imageUrl: string;
+  imageAlt?: string;
+  width?: number;
+  height?: number;
+  description?: string;
+}
+
+const GAME_ID_RE = /^[0-9a-f-]{8,64}$/i;
+const HEX_64_RE = /^[0-9a-f]{64}$/i;
+const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif)(\?.*)?$/i;
+
+/**
+ * Link-preview fetchers (social sites, chat apps, Nostr clients' link
+ * unfurlers). Real browsers never match, so players are never slowed down.
+ */
+const PREVIEW_BOT_RE =
+  /bot|crawl|spider|slurp|preview|facebookexternalhit|facebookcatalog|meta-externalagent|embedly|iframely|slack|discord|telegram|whatsapp|signal|skype|linkedin|pinterest|vkshare|tumblr|mastodon|pleroma|akkoma|misskey|bluesky|cardyb|nostr|damus|primal|amethyst|snort|coracle|yakihonne|flipboard|outbrain|quora|redditbot|applebot|google-inspectiontool|bingpreview|duckduck|yandex|baidu|ahrefs|semrush|curl|wget|python-requests|python-urllib|aiohttp|httpx|go-http-client|okhttp|node-fetch|undici|axios|java\//i;
+
+export function isPreviewBot(userAgent: string | null | undefined): boolean {
+  return !!userAgent && PREVIEW_BOT_RE.test(userAgent);
+}
+
+/** The game a link opens, or null when there is none or it looks malformed. */
+export function gameIdFromUrl(url: string | URL): string | null {
+  try {
+    const gameId = new URL(url).searchParams.get("gameId");
+    return gameId && GAME_ID_RE.test(gameId) ? gameId : null;
+  } catch {
+    return null;
+  }
+}
+
+export function gameDTag(gameId: string): string {
+  return `${GAME_D_TAG_PREFIX}${gameId}`;
+}
+
+/** Everyone in the game: authors of the game event plus its `p` tags. */
+export function gamePlayers(gameEvents: PreviewEvent[]): string[] {
+  const players = new Set<string>();
+  for (const ev of gameEvents) {
+    if (HEX_64_RE.test(ev.pubkey)) players.add(ev.pubkey.toLowerCase());
+    for (const t of ev.tags) {
+      if (t[0] === "p" && t[1] && HEX_64_RE.test(t[1])) players.add(t[1].toLowerCase());
+    }
+  }
+  return [...players];
+}
+
+/** Addresses (`a` tags) thread posts use to point at the game. */
+export function gameAddresses(gameEvents: PreviewEvent[], gameId: string): string[] {
+  const d = gameDTag(gameId);
+  return [...new Set(gameEvents.map((ev) => `${GAME_KIND}:${ev.pubkey}:${d}`))];
+}
+
+/** Write relays from NIP-65 relay lists, newest list per author, capped. */
+export function writeRelaysFrom(relayLists: PreviewEvent[], max = 8): string[] {
+  const newest = new Map<string, PreviewEvent>();
+  for (const ev of relayLists) {
+    const prev = newest.get(ev.pubkey);
+    if (!prev || ev.created_at > prev.created_at) newest.set(ev.pubkey, ev);
+  }
+  const relays = new Set<string>();
+  for (const ev of newest.values()) {
+    for (const t of ev.tags) {
+      if (t[0] !== "r" || !t[1]) continue;
+      if (t[2] && t[2] !== "write") continue;
+      const url = t[1].trim().replace(/\/+$/, "");
+      if (/^wss:\/\/[^\s/]+/i.test(url) && !/localhost|127\.0\.0\.1|\.onion/i.test(url)) {
+        relays.add(url);
+      }
+    }
+  }
+  return [...relays].slice(0, max);
+}
+
+function imetaFields(tag: string[]): Record<string, string> {
+  const fields: Record<string, string> = {};
+  for (const part of tag.slice(1)) {
+    const space = part.indexOf(" ");
+    if (space > 0) fields[part.slice(0, space)] = part.slice(space + 1).trim();
+  }
+  return fields;
+}
+
+function isHttpsUrl(url: string): boolean {
+  try {
+    return new URL(url).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function imageOf(ev: PreviewEvent): Omit<GamePreview, "description"> | null {
+  for (const t of ev.tags) {
+    if (t[0] !== "imeta") continue;
+    const f = imetaFields(t);
+    if (!f.url || !isHttpsUrl(f.url)) continue;
+    if (f.m && !f.m.startsWith("image/")) continue;
+    if (!f.m && !IMAGE_EXT_RE.test(f.url)) continue;
+    const [w, h] = (f.dim || "").split("x").map((n) => parseInt(n, 10));
+    return {
+      imageUrl: f.url,
+      imageAlt: f.alt || undefined,
+      width: w > 0 ? w : undefined,
+      height: h > 0 ? h : undefined,
+    };
+  }
+  const inline = ev.content.match(/https:\/\/\S+/g)?.find((u) => IMAGE_EXT_RE.test(u));
+  return inline ? { imageUrl: inline } : null;
+}
+
+/** Note text as a one-line preview description: no links, mentions or extra space. */
+export function previewDescription(content: string, max = 200): string {
+  const text = content
+    .replace(/nostr:(npub|nprofile|note|nevent|naddr)1[0-9a-z]+/gi, "")
+    .replace(/https?:\/\/\S+/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/\s+([,.!?])/g, "$1")
+    .replace(/,+([.!?])/g, "$1")
+    .trim();
+  return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
+}
+
+/**
+ * The newest thread post by one of the game's players that carries an image.
+ * Posts by anyone else are ignored, so a stranger's reply can't take over
+ * the game's preview.
+ */
+export function pickGamePreview(notes: PreviewEvent[], players: string[]): GamePreview | null {
+  const allowed = new Set(players.map((p) => p.toLowerCase()));
+  const sorted = [...notes]
+    .filter((ev) => ev.kind === 1 && allowed.has(ev.pubkey.toLowerCase()))
+    .sort((a, b) => b.created_at - a.created_at);
+  for (const ev of sorted) {
+    const image = imageOf(ev);
+    if (!image) continue;
+    const description = previewDescription(ev.content);
+    return { ...image, description: description || undefined };
+  }
+  return null;
+}
+
+function escapeAttr(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function setMeta(html: string, attr: "property" | "name", key: string, value: string): string {
+  const tag = `<meta ${attr}="${key}" content="${escapeAttr(value)}" />`;
+  const re = new RegExp(`<meta\\s+${attr}="${key.replace(/[.:]/g, "\\$&")}"[^>]*>`, "i");
+  if (re.test(html)) return html.replace(re, tag);
+  return html.replace(/<\/head>/i, `    ${tag}\n    </head>`);
+}
+
+/** Swap the default social tags in index.html for the game's card. */
+export function injectGamePreview(html: string, preview: GamePreview, pageUrl: string): string {
+  let out = html;
+  out = setMeta(out, "property", "og:url", pageUrl);
+  out = setMeta(out, "property", "og:image", preview.imageUrl);
+  out = setMeta(out, "name", "twitter:image", preview.imageUrl);
+  if (preview.width && preview.height) {
+    out = setMeta(out, "property", "og:image:width", String(preview.width));
+    out = setMeta(out, "property", "og:image:height", String(preview.height));
+  }
+  if (preview.imageAlt) {
+    out = setMeta(out, "property", "og:image:alt", preview.imageAlt);
+    out = setMeta(out, "name", "twitter:image:alt", preview.imageAlt);
+  }
+  if (preview.description) {
+    out = setMeta(out, "property", "og:description", preview.description);
+    out = setMeta(out, "name", "twitter:description", preview.description);
+  }
+  return out;
+}
+
+/** Bare page for when index.html can't be loaded; previewers only need the tags. */
+export function fallbackHtml(pageUrl: string): string {
+  const url = escapeAttr(pageUrl);
+  return `<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <title>Words With Zaps</title>
+        <meta property="og:type" content="website" />
+        <meta property="og:title" content="Words With Zaps" />
+        <meta property="og:description" content="A word game with Bitcoin Lightning zaps on Nostr" />
+        <meta property="og:image" content="${SITE_ORIGIN}/assets/wwz_social_image.png" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Words With Zaps" />
+        <meta name="twitter:image" content="${SITE_ORIGIN}/assets/wwz_social_image.png" />
+    </head>
+    <body><a href="${url}">Open this game in Words With Zaps</a></body>
+</html>
+`;
+}
