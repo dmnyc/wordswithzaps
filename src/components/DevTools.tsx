@@ -17,6 +17,7 @@ interface DevToolsProps {
   ) => void;
   onTriggerZapAnimation: () => void;
   onTriggerZapathon: () => void;
+  onTriggerZapSquare: () => void;
   onTriggerBonusCelebration: () => void;
   onTriggerAchievement: (achievement: Achievement) => void;
   onRepairRack?: () => Promise<string[]>;
@@ -78,6 +79,7 @@ export function DevTools({
   onTriggerGameOver,
   onTriggerZapAnimation,
   onTriggerZapathon,
+  onTriggerZapSquare,
   onTriggerBonusCelebration,
   onTriggerAchievement,
   onRepairRack,
@@ -117,6 +119,9 @@ export function DevTools({
             </button>
             <button type="button" onClick={onTriggerZapathon}>
               Zapathon
+            </button>
+            <button type="button" onClick={onTriggerZapSquare}>
+              Zap square
             </button>
             <button type="button" onClick={onTriggerBonusCelebration}>
               Bonus word
