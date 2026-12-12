@@ -70,7 +70,7 @@ import {
 import GameThreadModal from "./GameThreadModal";
 import { buildShareLink } from "../utils/shareUrl";
 import type { RackReturnFlight } from "../utils/rackMotion";
-import GameOverModal, { type GameZapExchange } from "./GameOverModal";
+import GameOverModal, { type GameZapExchange, type ResultPostTarget } from "./GameOverModal";
 import AchievementModal from "./AchievementModal";
 import GameRulesModal from "./GameRulesModal";
 import MoveHistoryModal from "./MoveHistoryModal";
@@ -1514,13 +1514,27 @@ export function GameView({
       : opponentLabel;
     const trailingLink = leaderboardEnabled ? GAMESTR_LINK_PLACEHOLDER : appLink;
 
+    // "Best word: HAVE (44 pts)" and, under it,
+    // "20 words played · 23 zaps · 1,563 sats exchanged" (zaps only if any).
+    const bestWordLine = gameEndStats?.highestWord
+      ? `Best word: ${gameEndStats.highestWord.toUpperCase()} (${gameEndStats.highestWordScore} pts)`
+      : "";
+    const words = gameEndStats?.totalWordsPlayed ?? 0;
+    const tallyLine = [
+      words > 0 ? `${words} ${words === 1 ? "word" : "words"} played` : "",
+      zapExchange && zapExchange.count > 0
+        ? `${zapExchange.count.toLocaleString()} ${zapExchange.count === 1 ? "zap" : "zaps"} · ${zapExchange.sats.toLocaleString()} sats exchanged`
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const statsBlock = [iWon ? bestWordLine : "", tallyLine].filter(Boolean).join("\n");
+    const stats = statsBlock ? `\n\n${statsBlock}` : "";
+
     if (iWon) {
-      const statsLine = gameEndStats?.highestWord
-        ? `Best word: ${gameEndStats.highestWord.toUpperCase()} (${gameEndStats.highestWordScore} pts)`
-        : "";
-      return `I just won ${myScore} to ${oppScore} against ${opponentRef} in #WordsWithZaps! 🏆⚡${statsLine ? `\n\n${statsLine}` : ""}\n\n${trailingLink}`;
+      return `I just won ${myScore} to ${oppScore} against ${opponentRef} in #WordsWithZaps! 🏆⚡${stats}\n\n${trailingLink}`;
     }
-    return `🤝⚡ Tied ${myScore}-${oppScore} against ${opponentRef} in #WordsWithZaps!\n\n${trailingLink}`;
+    return `🤝⚡ Tied ${myScore}-${oppScore} against ${opponentRef} in #WordsWithZaps!${stats}\n\n${trailingLink}`;
   }, [
     gameState?.meta.winner,
     gameState?.meta.status,
@@ -1532,9 +1546,14 @@ export function GameView({
     opponentLabel,
     opponentNpub,
     opponentPubkey,
+    zapExchange,
   ]);
 
-  const handleShareResult = useCallback(async (gamestrEventId?: string, media?: MediaAttachment | null) => {
+  const handleShareResult = useCallback(async (
+    gamestrEventId?: string,
+    media?: MediaAttachment | null,
+    target: ResultPostTarget = "thread",
+  ) => {
     if (!sharePreview) return;
     const gamestrUrl = gamestrEventId
       ? `https://gamestr.io/wordswithzaps/score/${gamestrEventId}`
@@ -1547,7 +1566,9 @@ export function GameView({
       const hadExistingThread = Boolean(gameThread);
       const result = await publishShareMessage({
         text: content,
-        shareMode: "public-thread",
+        // A new post is top-level but keeps the game's `a` tag, so it still
+        // shows in the in-app thread and the opponent's notifications.
+        shareMode: target === "new" ? "public" : "public-thread",
         recipientPubkey: opponentPubkey || "",
         gameContext: gameThreadContext,
         gameThread,
@@ -1557,9 +1578,11 @@ export function GameView({
         setGameThread(result.thread);
       }
       onToast?.(
-        hadExistingThread || (result.thread && result.thread.postCount > 1)
-          ? "Result replied in game thread!"
-          : "Shared to Nostr!",
+        target === "new"
+          ? "Result posted to Nostr!"
+          : hadExistingThread || (result.thread && result.thread.postCount > 1)
+            ? "Result replied in game thread!"
+            : "Shared to Nostr!",
         "success",
       );
     } catch (err) {
@@ -2367,9 +2390,9 @@ export function GameView({
           sharePreview={
             devOverride
               ? devOverride.winner === myPubkey
-                ? `I just won ${devOverride.scores.my} to ${devOverride.scores.opponent} against ${opponentLabel} in #WordsWithZaps!\n\nBest word: QUARTZ (68 pts)\n\n${appLink}`
+                ? `I just won ${devOverride.scores.my} to ${devOverride.scores.opponent} against ${opponentLabel} in #WordsWithZaps! 🏆⚡\n\nBest word: QUARTZ (68 pts)\n14 words played · 12 zaps · 4,210 sats exchanged\n\n${appLink}`
                 : devOverride.status === "completed" && !devOverride.winner
-                  ? `Tied ${devOverride.scores.my}-${devOverride.scores.opponent} against ${opponentLabel} in #WordsWithZaps!\n\n${appLink}`
+                  ? `🤝⚡ Tied ${devOverride.scores.my}-${devOverride.scores.opponent} against ${opponentLabel} in #WordsWithZaps!\n\n14 words played · 12 zaps · 4,210 sats exchanged\n\n${appLink}`
                   : undefined
               : sharePreview
           }

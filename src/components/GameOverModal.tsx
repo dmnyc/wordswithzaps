@@ -27,7 +27,11 @@ interface GameOverModalProps {
   opponentPicture?: string | null;
   onClose: () => void;
   onSendZap: (amount: number) => Promise<void>;
-  onShareResult: (gamestrEventId?: string, media?: MediaAttachment | null) => Promise<void>;
+  onShareResult: (
+    gamestrEventId?: string,
+    media?: MediaAttachment | null,
+    target?: ResultPostTarget,
+  ) => Promise<void>;
   /** For the post preview. */
   authorName: string;
   mentionNames?: Record<string, string>;
@@ -47,6 +51,14 @@ interface GameOverModalProps {
 }
 
 const PRESET_AMOUNTS = [50, 100, 500, 1000];
+
+/** Where the result goes: a reply in the game thread, or a new top-level note. */
+export type ResultPostTarget = "thread" | "new";
+
+const POST_TARGETS: { id: ResultPostTarget; label: string }[] = [
+  { id: "thread", label: "Game thread" },
+  { id: "new", label: "New post" },
+];
 
 /** Zaps the two players sent each other during the game. */
 export interface GameZapExchange {
@@ -168,6 +180,7 @@ export function GameOverModal({
     () => canShare && getShareToNostrDefault(),
   );
   const [includeImage, setIncludeImage] = useState(true);
+  const [postTarget, setPostTarget] = useState<ResultPostTarget>("thread");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -182,6 +195,7 @@ export function GameOverModal({
     setIsSending(false);
     setWillShare(canShare && getShareToNostrDefault());
     setIncludeImage(true);
+    setPostTarget("thread");
     setError(null);
   }, [open, canShare]);
 
@@ -254,7 +268,7 @@ export function GameOverModal({
       }
       if (shouldShare) {
         try {
-          await onShareResult(gamestrEventId ?? undefined, media);
+          await onShareResult(gamestrEventId ?? undefined, media, postTarget);
         } catch {
           // toast handled inside onShareResult
         }
@@ -397,14 +411,39 @@ export function GameOverModal({
       {/* Share option (winner and tie only) */}
       {canShare && sharePreview && (
         <div className="gameover-share">
-          <label className="gameover-share-check">
-            <input
-              type="checkbox"
-              checked={!!willShare}
-              onChange={(e) => setWillShare(e.target.checked)}
-            />
-            Share result to Nostr
-          </label>
+          <div className="gameover-share-row">
+            <label className="gameover-share-check">
+              <input
+                type="checkbox"
+                checked={!!willShare}
+                onChange={(e) => setWillShare(e.target.checked)}
+              />
+              Share result to Nostr
+            </label>
+            {willShare && (
+              <div className="gameover-post-target" role="radiogroup" aria-label="Where to post">
+                {POST_TARGETS.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={postTarget === t.id}
+                    className={postTarget === t.id ? "active" : ""}
+                    onClick={() => setPostTarget(t.id)}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          {willShare && (
+            <p className="gameover-post-target-hint">
+              {postTarget === "thread"
+                ? "Replies in this game's thread, with the turns."
+                : "A new note your followers see in their feed. It still links to this game."}
+            </p>
+          )}
           {willShare && (
             <div className="gameover-share-preview-note">
               <NotePreview
