@@ -8,7 +8,7 @@
 
 import type { NDKEvent, NDKFilter } from "@nostr-dev-kit/ndk";
 import { fetchEvents, getDiscoveryRelayUrls, subscribeToEvents } from "./client";
-import { addNotification } from "../stores/notificationStore";
+import { addNotification, setNotificationsSyncing } from "../stores/notificationStore";
 import { clearModeration, loadModeration } from "../stores/moderationStore";
 import { findGameIdForThreadRoot } from "./share";
 import { gameAddressOf, gameIdFromAddress, isRelayHint, rootOf } from "./threadReply";
@@ -21,13 +21,39 @@ const processedIds = new Set<string>();
 // Bumped on every start and stop, so a lookup that finishes after sign-out
 // (or an account switch) adds nothing.
 let session = 0;
+let syncTimer: ReturnType<typeof setTimeout> | null = null;
+// Stop showing placeholders even if a relay never finishes.
+const SYNC_TIMEOUT_MS = 10000;
+
+/** Run fn the first time only; EOSE can fire again as relays reconnect. */
+function once(fn: () => void): () => void {
+  let called = false;
+  return () => {
+    if (called) return;
+    called = true;
+    fn();
+  };
+}
 
 /** Start notification subscriptions for the signed-in user. */
 export function startSubscriptions(userPubkey: string): void {
   stopSubscriptions();
   processedIds.clear();
-  zapUnsub = subscribeZapReceipts(userPubkey);
-  threadUnsub = subscribeGameThreadPosts(userPubkey);
+  // The bell shows loading placeholders until both first fetches finish
+  // (or give up), so an empty list isn't mistaken for "no notifications".
+  const mine = session;
+  let pending = 2;
+  setNotificationsSyncing(true);
+  const fetched = () => {
+    if (mine !== session) return;
+    pending -= 1;
+    if (pending <= 0) setNotificationsSyncing(false);
+  };
+  syncTimer = setTimeout(() => {
+    if (mine === session) setNotificationsSyncing(false);
+  }, SYNC_TIMEOUT_MS);
+  zapUnsub = subscribeZapReceipts(userPubkey, once(fetched));
+  threadUnsub = subscribeGameThreadPosts(userPubkey, once(fetched));
   // Mute and follow lists filter the bell; fine to fail (the cached copy stays).
   loadModeration(userPubkey).catch(() => {});
 }
@@ -35,6 +61,9 @@ export function startSubscriptions(userPubkey: string): void {
 /** Stop notification subscriptions. Called on disconnect. */
 export function stopSubscriptions(): void {
   session++;
+  if (syncTimer) clearTimeout(syncTimer);
+  syncTimer = null;
+  setNotificationsSyncing(false);
   zapUnsub?.unsubscribe();
   zapUnsub = null;
   threadUnsub?.unsubscribe();
@@ -107,7 +136,7 @@ export function replyTagsOf(tags: string[][]): string[][] {
     .map((t) => t.slice(0, 5));
 }
 
-function subscribeGameThreadPosts(userPubkey: string): Unsub {
+function subscribeGameThreadPosts(userPubkey: string, onFetched?: () => void): Unsub {
   const since = Math.floor(Date.now() / 1000) - THREAD_LOOKBACK_DAYS * 24 * 60 * 60;
   const filter: NDKFilter = { kinds: [1], "#p": [userPubkey], since };
 
@@ -141,12 +170,12 @@ function subscribeGameThreadPosts(userPubkey: string): Unsub {
         if (game && mine === session) add(game.gameId, game.gameAddress);
       });
     }
-  });
+  }, onFetched);
 }
 
 // --- Zap Receipt Subscriptions ---
 
-function subscribeZapReceipts(userPubkey: string): Unsub {
+function subscribeZapReceipts(userPubkey: string, onFetched?: () => void): Unsub {
   const since = Math.floor(Date.now() / 1000) - 7 * 24 * 60 * 60; // 7 days
   const filter: NDKFilter = {
     kinds: [9735],
@@ -207,7 +236,7 @@ function subscribeZapReceipts(userPubkey: string): Unsub {
     } catch {
       // Ignore malformed zap receipts
     }
-  });
+  }, onFetched);
 }
 
 /**

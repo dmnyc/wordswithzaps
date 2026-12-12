@@ -550,6 +550,8 @@ export function GameThreadModal({
         </div>
       )}
 
+      {loading && posts.length === 0 && !loadError && <ThreadSkeleton />}
+
       <ol className="thread-list">
         {posts.map((post) => {
           const mine = post.pubkey === myPubkey;
@@ -923,3 +925,34 @@ export function GameThreadModal({
 }
 
 export default GameThreadModal;
+
+/** Placeholder posts while the thread loads for the first time. */
+export function ThreadSkeleton() {
+  return (
+    <ol className="thread-list thread-skeleton" aria-busy="true" aria-label="Loading posts">
+      {[
+        [0.9, 0.55],
+        [0.75],
+        [0.85, 0.4],
+      ].map((lines, i) => (
+        <li key={i} className="thread-post" aria-hidden="true">
+          <span className="t-skeleton t-skeleton--circle thread-skeleton-avatar" />
+          <div className="thread-post-body">
+            <div className="thread-skeleton-meta">
+              <span className="t-skeleton thread-skeleton-name" />
+              <span className="t-skeleton thread-skeleton-when" />
+            </div>
+            {lines.map((width, j) => (
+              <span
+                key={j}
+                className="t-skeleton thread-skeleton-line"
+                style={{ width: `${width * 100}%` }}
+              />
+            ))}
+            {i === 0 && <span className="t-skeleton thread-skeleton-media" />}
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
