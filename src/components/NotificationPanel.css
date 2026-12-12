@@ -114,6 +114,35 @@
     font-size: 13px;
 }
 
+/* Loading placeholders, shaped like notification groups */
+.notification-skeleton-avatar {
+    flex: none;
+    width: 36px;
+    height: 36px;
+}
+
+.notification-skeleton-who {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.notification-skeleton-name {
+    width: 38%;
+    height: 12px;
+}
+
+.notification-skeleton-line {
+    height: 10px;
+}
+
+.notification-skeleton-game {
+    height: 30px;
+    border-radius: 8px;
+}
+
 .notification-panel-list {
     max-height: min(640px, calc(100vh - 120px));
     max-height: min(640px, calc(100dvh - 120px));
