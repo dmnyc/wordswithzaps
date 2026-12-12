@@ -95,6 +95,42 @@
     padding: 10px 12px;
 }
 
+/* Loading placeholders, shaped like posts */
+.thread-skeleton-avatar {
+    flex: none;
+    width: 32px;
+    height: 32px;
+}
+
+.thread-skeleton-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 2px 0 8px;
+}
+
+.thread-skeleton-name {
+    width: 96px;
+    height: 12px;
+}
+
+.thread-skeleton-when {
+    width: 40px;
+    height: 10px;
+}
+
+.thread-skeleton-line {
+    height: 11px;
+    margin-bottom: 7px;
+}
+
+.thread-skeleton-media {
+    width: 100%;
+    aspect-ratio: 1200 / 630;
+    margin-top: 4px;
+    border-radius: 10px;
+}
+
 .thread-post.mine {
     background: rgba(255, 204, 0, 0.07);
     box-shadow: inset 2px 0 0 var(--accent);

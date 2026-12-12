@@ -4,7 +4,11 @@ import { fetchProfile } from "../nostr/profiles";
 import { getCurrentUser } from "../nostr/client";
 import { publishThreadReply } from "../nostr/share";
 import type { NostrProfile } from "../types/nostr";
-import type { Notification } from "../stores/notificationStore";
+import {
+  isNotificationsSyncing,
+  subscribeToNotificationStore,
+  type Notification,
+} from "../stores/notificationStore";
 import {
   filterNotifications,
   getNotificationGameHeaderInfo,
@@ -87,6 +91,7 @@ export default function NotificationPanel({
 }: NotificationPanelProps) {
   const { notifications: unfiltered, spam: spamUnfiltered, markAllRead } = useNotifications();
   const { mute, follows } = useSyncExternalStore(subscribeToModeration, getModeration);
+  const syncing = useSyncExternalStore(subscribeToNotificationStore, isNotificationsSyncing);
   const [profileFor, setProfileFor] = useState<string | null>(null);
   const [showSpam, setShowSpam] = useState(false);
   const [filter, setFilter] = useState<NotificationFilter>(savedNotificationFilter);
@@ -652,7 +657,13 @@ export default function NotificationPanel({
         </>
       )}
 
-      {groups.length === 0 && spamGroups.length === 0 ? (
+      {groups.length === 0 &&
+      spamGroups.length === 0 &&
+      syncing &&
+      notifications.length === 0 &&
+      spam.length === 0 ? (
+        <NotificationSkeleton />
+      ) : groups.length === 0 && spamGroups.length === 0 ? (
         <div className="notification-panel-empty">
           {notifications.length === 0 && spam.length === 0
             ? "Zaps and replies from your games show up here."
@@ -702,6 +713,28 @@ export default function NotificationPanel({
             />
           );
         })()}
+    </div>
+  );
+}
+
+/** Placeholder groups while the first fetch after sign-in is running. */
+export function NotificationSkeleton() {
+  return (
+    <div className="notification-panel-list notification-skeleton" aria-busy="true" aria-label="Loading notifications">
+      {[0.62, 0.48, 0.7].map((width, i) => (
+        <div key={i} className="notification-group" aria-hidden="true">
+          <div className="notification-group-top">
+            <span className="t-skeleton t-skeleton--circle notification-skeleton-avatar" />
+            <div className="notification-skeleton-who">
+              <span className="t-skeleton notification-skeleton-name" />
+              <span className="t-skeleton notification-skeleton-line" style={{ width: `${width * 100}%` }} />
+            </div>
+          </div>
+          <div className="notification-group-games">
+            <span className="t-skeleton notification-skeleton-game" />
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

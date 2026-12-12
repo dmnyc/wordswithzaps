@@ -157,6 +157,19 @@ export function clearNotifications(): void {
   notifyListeners();
 }
 
+// True while the first relay fetch after sign-in is still running.
+let _syncing = false;
+
+export function isNotificationsSyncing(): boolean {
+  return _syncing;
+}
+
+export function setNotificationsSyncing(syncing: boolean): void {
+  if (_syncing === syncing) return;
+  _syncing = syncing;
+  notifyListeners();
+}
+
 export function subscribeToNotificationStore(
   listener: StateListener,
 ): () => void {
