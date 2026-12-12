@@ -1,3 +1,4 @@
+import { hashtagTags } from "./threadReply";
 import NDK, {
   NDKEvent,
   NDKFilter,
@@ -1670,13 +1671,41 @@ function publishUntilFirstAck(
 // approve on a phone.
 export const SIGNER_TIMEOUT_MS = 60_000;
 
+/**
+ * A note's tags with one lowercase `t` tag per hashtag: existing `t` tags
+ * lowercased, the text's hashtags added, duplicates dropped.
+ */
+export function withNoteHashtags(tags: string[][], content: string): string[][] {
+  const seen = new Set<string>();
+  const out: string[][] = [];
+  for (const t of [...tags, ...hashtagTags(content)]) {
+    if (t[0] !== "t" || !t[1]) {
+      out.push(t);
+      continue;
+    }
+    const value = t[1].toLowerCase();
+    if (seen.has(value)) continue;
+    seen.add(value);
+    out.push(["t", value, ...t.slice(2)]);
+  }
+  return out;
+}
+
 /** Sign an event, failing with a clear error if the signer doesn't respond. */
 export async function signWithTimeout(
   event: NDKEvent,
   signer?: NDKSigner,
 ): Promise<void> {
+  // NDK adds a `t` tag for each #hashtag as typed (#WordsWithZaps), next to
+  // our lowercase one. Hashtags are lowercase per NIP-24, so on notes we add
+  // them ourselves, once each, and tell NDK not to.
+  const opts =
+    event.kind === 1
+      ? { filters: { excludeTypes: ["hashtag" as const] } }
+      : undefined;
+  if (event.kind === 1) event.tags = withNoteHashtags(event.tags, event.content);
   await withTimeout(
-    event.sign(signer),
+    event.sign(signer, opts),
     SIGNER_TIMEOUT_MS,
     "Signer didn't respond",
   );

@@ -10,6 +10,7 @@ import {
   moveCardAlt,
   type MoveCardData,
 } from "../utils/moveCard";
+import { encode as encodeBlurhash } from "blurhash";
 import { uploadToBlossom } from "./blossom";
 
 export interface MediaAttachment {
@@ -19,6 +20,8 @@ export interface MediaAttachment {
   mime: string;
   dim: string;
   alt: string;
+  /** NIP-94 blurhash: a blurred placeholder clients show while the image loads. */
+  blurhash?: string;
 }
 
 const UPLOAD_TIMEOUT_MS = 45000;
@@ -48,10 +51,13 @@ export async function uploadSnapshot(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const blob = await uploadToBlossom(png, {
-      description: info.description,
-      signal: controller.signal,
-    });
+    const [blob, blurhash] = await Promise.all([
+      uploadToBlossom(png, {
+        description: info.description,
+        signal: controller.signal,
+      }),
+      imageBlurhash(png),
+    ]);
     return {
       url: blob.url,
       sha256: blob.sha256,
@@ -59,12 +65,39 @@ export async function uploadSnapshot(
       mime: "image/png",
       dim: `${MOVE_CARD_WIDTH}x${MOVE_CARD_HEIGHT}`,
       alt: info.alt,
+      blurhash,
     };
   } catch (err) {
     if (controller.signal.aborted) throw new Error("the upload timed out");
     throw err;
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/** Width of the image the blurhash is computed from (height keeps the ratio). */
+const BLURHASH_SAMPLE_WIDTH = 64;
+
+/**
+ * Blurhash of an image (4×3 components, the common default). Encoding a
+ * small copy is fast and gives the same result for a placeholder. Returns
+ * undefined if the browser can't decode the image; the post goes out without it.
+ */
+export async function imageBlurhash(image: Blob): Promise<string | undefined> {
+  try {
+    const bitmap = await createImageBitmap(image);
+    const w = BLURHASH_SAMPLE_WIDTH;
+    const h = Math.max(1, Math.round((bitmap.height / bitmap.width) * w));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return undefined;
+    ctx.drawImage(bitmap, 0, 0, w, h);
+    bitmap.close();
+    return encodeBlurhash(ctx.getImageData(0, 0, w, h).data, w, h, 4, 3);
+  } catch {
+    return undefined;
   }
 }
 
@@ -80,6 +113,7 @@ export function imetaTag(media: MediaAttachment): string[] {
     `x ${media.sha256}`,
     `size ${media.size}`,
     `dim ${media.dim}`,
+    ...(media.blurhash ? [`blurhash ${media.blurhash}`] : []),
     `alt ${media.alt}`,
   ];
 }

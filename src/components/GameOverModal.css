@@ -437,3 +437,55 @@
         animation: none;
     }
 }
+
+/* Share row: checkbox, then where to post */
+.gameover-share-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+}
+
+.gameover-post-target {
+    display: inline-flex;
+    padding: 2px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.gameover-post-target button {
+    padding: 4px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+        background var(--duration-quick) var(--ease-out),
+        color var(--duration-quick) var(--ease-out);
+}
+
+.gameover-post-target button:hover {
+    color: var(--text);
+}
+
+.gameover-post-target button.active {
+    background: rgba(255, 204, 0, 0.16);
+    color: #ffcc00;
+}
+
+.gameover-post-target button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+.gameover-post-target-hint {
+    margin: 8px 0 0;
+    font-size: 12px;
+    color: var(--text-muted);
+}

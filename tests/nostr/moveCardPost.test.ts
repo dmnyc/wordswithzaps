@@ -39,6 +39,29 @@ describe("move image on move posts", () => {
     ).toEqual(["imeta", "url https://img/x.png", "m image/png", `x ${HASH}`, "size 9", "dim 1200x630", "alt Played ZAP"]);
   });
 
+  it("adds the blurhash before the alt text when there is one", () => {
+    expect(
+      imetaTag({
+        url: "https://img/x.png",
+        sha256: HASH,
+        size: 9,
+        mime: "image/png",
+        dim: "1200x630",
+        alt: "Played ZAP",
+        blurhash: "LFBWVn~pM|Mxt7t7WBIVD*RjoJt7",
+      }),
+    ).toEqual([
+      "imeta",
+      "url https://img/x.png",
+      "m image/png",
+      `x ${HASH}`,
+      "size 9",
+      "dim 1200x630",
+      "blurhash LFBWVn~pM|Mxt7t7WBIVD*RjoJt7",
+      "alt Played ZAP",
+    ]);
+  });
+
   it("returns the uploaded image with alt text", async () => {
     mocks.uploadToBlossom.mockResolvedValue({ url: "https://npub.blossom.band/a.png", sha256: HASH, size: 3 });
 
