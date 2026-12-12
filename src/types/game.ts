@@ -81,4 +81,5 @@ export interface ValidationResult {
   words?: string[]; // all words formed by this move
   score?: number;
   bonusWords?: string[]; // bonus words in this move (bitcoin/nostr easter egg)
+  zapBonus?: number; // points from zap squares this move covered
 }

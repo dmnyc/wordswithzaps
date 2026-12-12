@@ -42,9 +42,78 @@ interface GameOverModalProps {
   leaderboardEnabled: boolean;
   onToggleLeaderboard: (enabled: boolean) => void;
   onPublishLeaderboard?: () => Promise<string | null>;
+  /** Zaps between the players; the panel is hidden until there's at least one. */
+  zapExchange?: GameZapExchange | null;
 }
 
 const PRESET_AMOUNTS = [50, 100, 500, 1000];
+
+/** Zaps the two players sent each other during the game. */
+export interface GameZapExchange {
+  sats: number;
+  count: number;
+  mine: { sats: number; count: number };
+  theirs: { sats: number; count: number };
+}
+
+const zapsLabel = (n: number) => `${n.toLocaleString()} ${n === 1 ? "zap" : "zaps"}`;
+
+function ZapSide({ who, side }: { who: string; side: { sats: number; count: number } }) {
+  return (
+    <span className="gameover-zaps-side-text">
+      <b>{side.count > 0 ? `${side.sats.toLocaleString()} sats` : "No zaps"}</b>
+      <small>
+        <span className="gameover-zaps-who">{who}</span>
+        {side.count > 0 && <span className="gameover-zaps-count">· {zapsLabel(side.count)}</span>}
+      </small>
+    </span>
+  );
+}
+
+/** The "Zaps this game" panel: total, who sent what, and a split bar. */
+export function GameZapsPanel({
+  zaps,
+  opponentLabel,
+  myPicture,
+  opponentPicture,
+}: {
+  zaps: GameZapExchange;
+  opponentLabel: string;
+  myPicture?: string | null;
+  opponentPicture?: string | null;
+}) {
+  const minePct = zaps.sats > 0 ? (zaps.mine.sats / zaps.sats) * 100 : 50;
+  return (
+    <section
+      className="gameover-zaps"
+      role="group"
+      aria-label={`Zaps this game: ${zaps.sats.toLocaleString()} sats in ${zapsLabel(zaps.count)}. You sent ${zaps.mine.sats.toLocaleString()} sats, ${opponentLabel} sent ${zaps.theirs.sats.toLocaleString()} sats.`}
+    >
+      <span className="gameover-zaps-title">
+        <img src="/assets/bolt-yellow.svg" alt="" aria-hidden="true" className="gameover-zaps-bolt" />
+        Zaps this game
+      </span>
+      <div className="gameover-zaps-total">
+        <strong>{zaps.sats.toLocaleString()} sats</strong>
+        <span>in {zapsLabel(zaps.count)}</span>
+      </div>
+      <div className="gameover-zaps-bar" aria-hidden="true">
+        {zaps.mine.sats > 0 && <i className="mine" style={{ width: `${minePct}%` }} />}
+        {zaps.theirs.sats > 0 && <i className="theirs" style={{ width: `${100 - minePct}%` }} />}
+      </div>
+      <div className="gameover-zaps-split">
+        <span className="gameover-zaps-side">
+          <UserAvatar src={myPicture} className="gameover-zaps-avatar mine" />
+          <ZapSide who="You" side={zaps.mine} />
+        </span>
+        <span className="gameover-zaps-side theirs">
+          <ZapSide who={opponentLabel} side={zaps.theirs} />
+          <UserAvatar src={opponentPicture} alt={opponentLabel} className="gameover-zaps-avatar theirs" />
+        </span>
+      </div>
+    </section>
+  );
+}
 
 export function GameOverModal({
   open,
@@ -72,6 +141,7 @@ export function GameOverModal({
   leaderboardEnabled,
   onToggleLeaderboard,
   onPublishLeaderboard,
+  zapExchange,
 }: GameOverModalProps) {
   const iWon = winner === myPubkey;
   const iLost = !!winner && winner !== myPubkey;
@@ -295,6 +365,15 @@ export function GameOverModal({
               </span>
             </div>
           </div>
+        )}
+
+        {zapExchange && zapExchange.count > 0 && (
+          <GameZapsPanel
+            zaps={zapExchange}
+            opponentLabel={opponentLabel}
+            myPicture={myPicture}
+            opponentPicture={opponentPicture}
+          />
         )}
 
         {/* Flavor text */}
