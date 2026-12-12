@@ -70,11 +70,12 @@ import {
 import GameThreadModal from "./GameThreadModal";
 import { buildShareLink } from "../utils/shareUrl";
 import type { RackReturnFlight } from "../utils/rackMotion";
-import GameOverModal from "./GameOverModal";
+import GameOverModal, { type GameZapExchange } from "./GameOverModal";
 import AchievementModal from "./AchievementModal";
 import GameRulesModal from "./GameRulesModal";
 import MoveHistoryModal from "./MoveHistoryModal";
 import BonusWordCelebration from "./BonusWordCelebration";
+import ZapSquareCelebration, { ZAP_SQUARE_CELEBRATION_MS } from "./ZapSquareCelebration";
 import Modal from "./Modal";
 import { ZTileLoader } from "./ZTileLoader";
 import { detectAchievement, type Achievement } from "../utils/achievements";
@@ -89,6 +90,7 @@ import {
 import { useUserGames } from "../hooks/useUserGames";
 import { patchUserGameState } from "../stores/userGamesStore";
 import { computeGameEndStats, type GameEndStats } from "../utils/gameStats";
+import { fetchGameZapTotals, type GameZapTotals } from "../nostr/gameZapTotals";
 import DevTools from "./DevTools";
 import TileBagInspector from "./TileBagInspector";
 import "./GameView.css";
@@ -115,6 +117,13 @@ const WORD_SCORE_POP_DURATION_MS = 900;
 const POST_MOVE_MODAL_DELAY_MS = 1000;
 const BONUS_INTRO_DELAY_MS = 260;
 const CELEBRATION_PAUSE_MS = 220;
+/** Sample zaps for the DevTools end-screen previews. */
+const DEV_ZAP_EXCHANGE: GameZapExchange = {
+  sats: 4210,
+  count: 12,
+  mine: { sats: 2100, count: 7 },
+  theirs: { sats: 2110, count: 5 },
+};
 const BINGO_CELEBRATION_MS = 2200;
 export function GameView({
   gameId,
@@ -224,6 +233,8 @@ export function GameView({
   const [pendingAchievement, setPendingAchievement] =
     useState<Achievement | null>(null);
   const [showBingoCelebration, setShowBingoCelebration] = useState(false);
+  /** Points for the "You landed on a ZAP SQUARE!" burst; null when hidden. */
+  const [zapSquarePoints, setZapSquarePoints] = useState<number | null>(null);
   const [bonusCelebration, setBonusCelebration] = useState<{
     open: boolean;
     words: string[];
@@ -556,6 +567,7 @@ export function GameView({
         bonusCelebrationTimeoutRef.current = null;
       }
       setShowBingoCelebration(false);
+      setZapSquarePoints(null);
       setBonusCelebration((prev) => (prev.open ? { ...prev, open: false } : prev));
       setShowZapModal(false);
       setPendingMoveSummary(null);
@@ -608,6 +620,42 @@ export function GameView({
   const gameEnded =
     gameState?.meta.status === "completed" ||
     gameState?.meta.status === "abandoned";
+
+  // Zaps the players sent each other, for the end screen and the result card.
+  // Fetched once the game ends; refetched when the end screen opens so a zap
+  // sent on the last turn is counted.
+  const [zapTotals, setZapTotals] = useState<GameZapTotals | null>(null);
+  useEffect(() => {
+    setZapTotals(null);
+  }, [gameId]);
+  useEffect(() => {
+    if (!gameEnded || !gameThreadContext?.playerTwo || !myPubkey) return;
+    let canceled = false;
+    fetchGameZapTotals(gameThreadContext, myPubkey)
+      .then((totals) => {
+        if (canceled) return;
+        // Keep the same object when nothing changed so the result card isn't redrawn.
+        setZapTotals((prev) =>
+          prev && JSON.stringify(prev) === JSON.stringify(totals) ? prev : totals,
+        );
+      })
+      .catch(() => {});
+    return () => {
+      canceled = true;
+    };
+  }, [gameEnded, gameThreadContext, myPubkey, showGameOverModal]);
+
+  const zapExchange = useMemo<GameZapExchange | null>(() => {
+    if (devOverride) return DEV_ZAP_EXCHANGE;
+    if (!zapTotals || zapTotals.count === 0 || !myPubkey || !opponentPubkey) return null;
+    const none = { sats: 0, count: 0 };
+    return {
+      sats: zapTotals.sats,
+      count: zapTotals.count,
+      mine: zapTotals.bySender[myPubkey.toLowerCase()] ?? none,
+      theirs: zapTotals.bySender[opponentPubkey.toLowerCase()] ?? none,
+    };
+  }, [devOverride, myPubkey, opponentPubkey, zapTotals]);
   useEffect(() => {
     // Allow syncing to empty rack when game has ended (player went out)
     if (playerRack.length === 0 && !gameEnded) return;
@@ -917,26 +965,44 @@ export function GameView({
 
       const bonusWords = validation.bonusWords ?? [];
       const hasBonus = bonusWords.length > 0;
+      // The opening word always covers the center zap square, so only later
+      // words get the zap square burst (an empty board means the opening word,
+      // even if someone passed first).
+      const openingWord = Object.keys(gameState?.board ?? {}).length === 0;
+      const zapSquareBonus = openingWord ? 0 : (validation.zapBonus ?? 0);
+
+      // After an intro celebration, hand off after a breathing pause to either
+      // the Bonus Word celebration or the Turn Share modal.
+      const continueAfterIntro = () => {
+        if (!pendingPostMoveShareRef.current) return;
+        if (hasBonus) {
+          bonusCelebrationTimeoutRef.current = window.setTimeout(() => {
+            bonusCelebrationTimeoutRef.current = null;
+            if (!pendingPostMoveShareRef.current) return;
+            setBonusCelebration({ open: true, words: bonusWords, points });
+          }, CELEBRATION_PAUSE_MS);
+        } else {
+          schedulePostMoveShare(CELEBRATION_PAUSE_MS);
+        }
+      };
 
       if (wasBingo) {
-        // Play Zapathon first; hand off cleanly after a breathing pause to either
-        // the Bonus Word celebration or the Turn Share modal.
+        // Zapathon outranks the zap square burst; it plays alone.
         setShowBingoCelebration(true);
         triggerZapAnimation();
         bingoTimeoutRef.current = window.setTimeout(() => {
           setShowBingoCelebration(false);
           bingoTimeoutRef.current = null;
-          if (!pendingPostMoveShareRef.current) return;
-          if (hasBonus) {
-            bonusCelebrationTimeoutRef.current = window.setTimeout(() => {
-              bonusCelebrationTimeoutRef.current = null;
-              if (!pendingPostMoveShareRef.current) return;
-              setBonusCelebration({ open: true, words: bonusWords, points });
-            }, CELEBRATION_PAUSE_MS);
-          } else {
-            schedulePostMoveShare(CELEBRATION_PAUSE_MS);
-          }
+          continueAfterIntro();
         }, BINGO_CELEBRATION_MS);
+      } else if (zapSquareBonus > 0) {
+        setZapSquarePoints(zapSquareBonus);
+        triggerZapAnimation();
+        bingoTimeoutRef.current = window.setTimeout(() => {
+          setZapSquarePoints(null);
+          bingoTimeoutRef.current = null;
+          continueAfterIntro();
+        }, ZAP_SQUARE_CELEBRATION_MS);
       } else if (hasBonus) {
         // Brief beat so the played tiles settle on the board, then open the 2.0
         // Bonus Word celebration. Turn Share opens cleanly in onExited after a pause.
@@ -1099,6 +1165,7 @@ export function GameView({
           }
         : undefined,
       wordsPlayed: stats?.totalWordsPlayed,
+      zaps: zapExchange ? { sats: zapExchange.sats, count: zapExchange.count } : undefined,
     };
     let canceled = false;
     let src: string | null = null;
@@ -1130,6 +1197,7 @@ export function GameView({
     opponentLabel,
     myPicture,
     opponentPicture,
+    zapExchange,
   ]);
 
   /** Upload the result card the player saw; throws so the modal can say so. */
@@ -1964,6 +2032,17 @@ export function GameView({
     }, 2500);
   }, []);
 
+  const handleDevTriggerZapSquare = useCallback(() => {
+    pendingPostMoveShareRef.current = false;
+    setZapSquarePoints(21);
+    triggerZapAnimation();
+    if (bingoTimeoutRef.current) window.clearTimeout(bingoTimeoutRef.current);
+    bingoTimeoutRef.current = window.setTimeout(() => {
+      setZapSquarePoints(null);
+      bingoTimeoutRef.current = null;
+    }, ZAP_SQUARE_CELEBRATION_MS);
+  }, [triggerZapAnimation]);
+
   const handleDevTriggerBonusCelebration = useCallback(() => {
     const sample =
       devBonusPreviewToggleRef.current % 2 === 0
@@ -2321,6 +2400,7 @@ export function GameView({
           leaderboardEnabled={leaderboardEnabled && !isGamePublished(gameId)}
           onToggleLeaderboard={handleToggleLeaderboard}
           onPublishLeaderboard={isGamePublished(gameId) ? undefined : handlePublishLeaderboard}
+          zapExchange={zapExchange}
         />
       )}
 
@@ -2360,6 +2440,8 @@ export function GameView({
           </div>
         </div>
       )}
+
+      {zapSquarePoints !== null && <ZapSquareCelebration points={zapSquarePoints} />}
 
       <BonusWordCelebration
         open={bonusCelebration.open}
@@ -2429,6 +2511,7 @@ export function GameView({
         onTriggerGameOver={handleDevTriggerGameOver}
         onTriggerZapAnimation={triggerZapAnimation}
         onTriggerZapathon={handleDevTriggerZapathon}
+        onTriggerZapSquare={handleDevTriggerZapSquare}
         onTriggerBonusCelebration={handleDevTriggerBonusCelebration}
         onTriggerAchievement={setPendingAchievement}
         onRepairRack={repairRack}

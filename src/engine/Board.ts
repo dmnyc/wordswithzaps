@@ -467,12 +467,14 @@ export function validateMove(
     (placements.length === RACK_SIZE ? BINGO_BONUS : 0);
 
   const bonusWords = words.filter((w) => w.isBonus).map((w) => w.word);
+  const zapBonus = words.reduce((sum, w) => sum + w.zapBonus, 0);
 
   return {
     valid: true,
     words: words.map((w) => w.word),
     score,
     bonusWords: bonusWords.length > 0 ? bonusWords : undefined,
+    zapBonus: zapBonus > 0 ? zapBonus : undefined,
   };
 }
 

@@ -820,6 +820,8 @@ export interface ResultCardData {
   boardBonusMoves?: BoardBonusMove[];
   bestWord?: { word: string; points: number; bonus?: boolean };
   wordsPlayed?: number;
+  /** Zaps the two players sent each other; drawn as a pill when count > 0. */
+  zaps?: { sats: number; count: number };
 }
 
 type CardImages = {
@@ -1160,8 +1162,30 @@ export function drawResultCard(
       finish,
     );
   }
+  if (d.zaps && d.zaps.count > 0) {
+    // "⚡ 12 zaps · 4,210 sats exchanged", between the best word and the footer.
+    const text = `${zapCountLabel(d.zaps.count)} · ${d.zaps.sats.toLocaleString()} sats exchanged`;
+    ctx.font = `700 18px ${FONT}`;
+    const icon = 24;
+    const pw = Math.min(ctx.measureText(text).width + 28 + icon, rw);
+    const ph = 38;
+    const py = 530;
+    roundRect(ctx, rx, py, pw, ph, 10);
+    ctx.fillStyle = "rgba(255, 204, 0, 0.14)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 204, 0, 0.4)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    bolt(ctx, rx + 14 + 10, py + ph / 2, 20, YELLOW);
+    ctx.fillStyle = "#ffd86b";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(fit(ctx, text, pw - 28 - icon), rx + 14 + icon, py + ph / 2 + 1);
+  }
   drawFooter(ctx, rx, rx + rw, H - 30);
 }
+
+const zapCountLabel = (n: number) => `${n.toLocaleString()} ${n === 1 ? "zap" : "zaps"}`;
 
 export function challengeCardAlt(d: ChallengeCardData): string {
   const opening =
@@ -1176,9 +1200,13 @@ export function challengeCardAlt(d: ChallengeCardData): string {
 export function resultCardAlt(d: ResultCardData): string {
   const score = `${d.me.score} to ${d.opponent.score}`;
   const best = d.bestWord ? ` Best word: ${d.bestWord.word.toUpperCase()} (${d.bestWord.points} points).` : "";
+  const zaps =
+    d.zaps && d.zaps.count > 0
+      ? ` ${zapCountLabel(d.zaps.count)}, ${d.zaps.sats.toLocaleString()} sats exchanged.`
+      : "";
   return d.outcome === "won"
-    ? `${d.me.name} beat ${d.opponent.name} ${score} in Words With Zaps.${best}`
-    : `${d.me.name} and ${d.opponent.name} tied ${score} in Words With Zaps.${best}`;
+    ? `${d.me.name} beat ${d.opponent.name} ${score} in Words With Zaps.${best}${zaps}`
+    : `${d.me.name} and ${d.opponent.name} tied ${score} in Words With Zaps.${best}${zaps}`;
 }
 
 async function renderCard(
