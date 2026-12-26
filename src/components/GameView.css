@@ -437,36 +437,13 @@
 .victory-confetti {
     position: absolute;
     inset: 0;
-    overflow: hidden;
+    width: 100%;
+    height: 100%;
     pointer-events: none;
 }
 
-.victory-confetti-piece {
-    width: 12px;
-    height: 12px;
-}
-
-.victory-confetti-piece:nth-child(odd) {
-    background: #ffcc00;
-}
-
-.victory-confetti-piece:nth-child(even) {
-    background: #fff;
-}
-
-.victory-confetti-piece:nth-child(3n) {
-    background: #ffd633;
-}
-
-.victory-confetti-piece:nth-child(4n) {
-    background: #ffb300;
-}
-
-.victory-confetti-piece:nth-child(5n) {
-    background: #ffe066;
-}
-
 .victory-celebration-content {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;

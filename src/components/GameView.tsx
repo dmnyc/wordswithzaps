@@ -72,6 +72,7 @@ import {
 import GameThreadModal from "./GameThreadModal";
 import { buildShareLink } from "../utils/shareUrl";
 import type { RackReturnFlight } from "../utils/rackMotion";
+import { VictoryConfetti } from "./VictoryConfetti";
 import GameOverModal, { type GameZapExchange, type ResultPostTarget } from "./GameOverModal";
 import AchievementModal from "./AchievementModal";
 import GameRulesModal from "./GameRulesModal";
@@ -2564,20 +2565,7 @@ export function GameView({
 
       {showVictoryCelebration && (
         <div className="victory-celebration">
-          <div className="victory-confetti">
-            {Array.from({ length: 100 }).map((_, i) => (
-              <div
-                key={i}
-                className="confetti-piece victory-confetti-piece"
-                style={{
-                  left: `${Math.random() * 100}%`,
-                  top: `${-10 - Math.random() * 20}%`,
-                  animationDelay: `${Math.random() * 3}s`,
-                  animationDuration: `${2.5 + Math.random() * 1.5}s`,
-                }}
-              />
-            ))}
-          </div>
+          <VictoryConfetti />
           <div className="victory-celebration-content">
             <div className="victory-celebration-text">VICTORY!</div>
             <div className="victory-celebration-score">
