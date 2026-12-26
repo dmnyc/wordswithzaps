@@ -46,7 +46,7 @@ import ScoreBoard from "./ScoreBoard";
 import GameControls from "./GameControls";
 import BlankTilePicker from "./BlankTilePicker";
 import ExchangeTilesModal from "./ExchangeTilesModal";
-import { BINGO_BONUS, RACK_SIZE, shuffleArray } from "../engine/constants";
+import { RACK_SIZE, shuffleArray } from "../engine/constants";
 import {
   getDisableGameplayZaps,
   subscribeAppSettings,
@@ -72,7 +72,12 @@ import {
 import GameThreadModal from "./GameThreadModal";
 import { buildShareLink } from "../utils/shareUrl";
 import type { RackReturnFlight } from "../utils/rackMotion";
-import { VictoryConfetti } from "./VictoryConfetti";
+import {
+  VICTORY_CELEBRATION_MS,
+  VictoryCelebration,
+  ZAPATHON_CELEBRATION_MS,
+  ZapathonCelebration,
+} from "./Celebrations";
 import GameOverModal, { type GameZapExchange, type ResultPostTarget } from "./GameOverModal";
 import AchievementModal from "./AchievementModal";
 import GameRulesModal from "./GameRulesModal";
@@ -138,7 +143,7 @@ const DEV_ZAP_EXCHANGE: GameZapExchange = {
   mine: { sats: 2100, count: 7 },
   theirs: { sats: 2110, count: 5 },
 };
-const BINGO_CELEBRATION_MS = 2200;
+
 export function GameView({
   gameId,
   opponentPubkey: openedOpponentPubkey,
@@ -623,7 +628,7 @@ export function GameView({
           setShowVictoryCelebration(false);
           setShowGameOverModal(true);
           victoryCelebrationRef.current = null;
-        }, 8000);
+        }, VICTORY_CELEBRATION_MS);
       } else {
         setShowGameOverModal(true);
       }
@@ -1048,7 +1053,7 @@ export function GameView({
           setShowBingoCelebration(false);
           bingoTimeoutRef.current = null;
           continueAfterIntro();
-        }, BINGO_CELEBRATION_MS);
+        }, ZAPATHON_CELEBRATION_MS);
       } else if (zapSquareBonus > 0) {
         setZapSquarePoints(zapSquareBonus);
         triggerZapAnimation();
@@ -2037,7 +2042,7 @@ export function GameView({
     victoryCelebrationRef.current = window.setTimeout(() => {
       setShowVictoryCelebration(false);
       victoryCelebrationRef.current = null;
-    }, 8000);
+    }, VICTORY_CELEBRATION_MS);
   }, []);
 
   const handleDevTriggerGameOver = useCallback(
@@ -2138,7 +2143,7 @@ export function GameView({
     bingoTimeoutRef.current = window.setTimeout(() => {
       setShowBingoCelebration(false);
       bingoTimeoutRef.current = null;
-    }, 2500);
+    }, ZAPATHON_CELEBRATION_MS);
   }, []);
 
   const handleDevTriggerZapSquare = useCallback(() => {
@@ -2527,31 +2532,7 @@ export function GameView({
         />
       )}
 
-      {showBingoCelebration && (
-        <div className="zapathon-celebration">
-          <div className="zapathon-confetti">
-            {Array.from({ length: 30 }).map((_, i) => (
-              <div
-                key={i}
-                className="confetti-piece zapathon-confetti-piece"
-                style={{
-                  left: `${Math.random() * 100}%`,
-                  animationDelay: `${Math.random() * 0.5}s`,
-                  animationDuration: `${2 + Math.random() * 1}s`,
-                }}
-              />
-            ))}
-          </div>
-          <div className="zapathon-celebration-content">
-            <img
-              src="/assets/zapathon.svg"
-              alt="Zapathon"
-              className="zapathon-celebration-graphic"
-            />
-            <div className="zapathon-bonus">+{BINGO_BONUS} bonus points</div>
-          </div>
-        </div>
-      )}
+      {showBingoCelebration && <ZapathonCelebration />}
 
       {zapSquarePoints !== null && <ZapSquareCelebration points={zapSquarePoints} />}
 
@@ -2564,15 +2545,7 @@ export function GameView({
       />
 
       {showVictoryCelebration && (
-        <div className="victory-celebration">
-          <VictoryConfetti />
-          <div className="victory-celebration-content">
-            <div className="victory-celebration-text">VICTORY!</div>
-            <div className="victory-celebration-score">
-              {gameEndScores.my} - {gameEndScores.opponent}
-            </div>
-          </div>
-        </div>
+        <VictoryCelebration my={gameEndScores.my} opponent={gameEndScores.opponent} />
       )}
 
       <GameThreadModal

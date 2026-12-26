@@ -1,3 +1,4 @@
+import { ANIMATION_TOOLS } from "../utils/animationTools";
 import { useEffect, useRef, useState } from "react";
 import type { NDKUser } from "@nostr-dev-kit/ndk";
 import type { WalletProviderType } from "../types/wallet";
@@ -485,7 +486,7 @@ export function NavBar({
                   }}
                 />
               </label>
-              {import.meta.env.DEV && (
+              {ANIMATION_TOOLS && (
                 <label className="menu-item icon-row menu-switch">
                   <TbCode className="menu-icon" aria-hidden="true" />
                   Dev tools
