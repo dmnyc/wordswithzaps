@@ -3,7 +3,7 @@ import type { PracticeDifficulty, PrizeLedger } from "../prizes/ledger";
 import { GameEngine } from "../engine/GameEngine";
 import { computeProgress } from "../prizes/rules";
 
-export const PRACTICE_DIFFICULTIES: PracticeDifficulty[] = ["easy", "medium", "hard"];
+export const PRACTICE_DIFFICULTIES: PracticeDifficulty[] = ["easy", "medium", "hard", "max"];
 
 const COMPUTER_ID_PREFIX = "practice:computer:";
 const STORAGE_KEY_PREFIX = "wwz_practice_game_";
@@ -72,14 +72,17 @@ export function formatDifficulty(difficulty: PracticeDifficulty): string {
       return "Medium";
     case "hard":
       return "Hard";
+    case "max":
+      return "Max";
   }
 }
 
-/** The computer players, one per difficulty. */
+/** The computer players, one per difficulty. Wordtron stays hidden until Hard is beaten. */
 const COMPUTER_NAMES: Record<PracticeDifficulty, string> = {
   easy: "Rita Boock",
   medium: "Paige Turner",
   hard: "Theo Sorice",
+  max: "Wordtron 2100",
 };
 
 export function getComputerName(difficulty: PracticeDifficulty): string {
@@ -90,6 +93,7 @@ const COMPUTER_PICTURES: Record<PracticeDifficulty, string> = {
   easy: "/assets/computer/rita-boock.svg",
   medium: "/assets/computer/paige-turner.svg",
   hard: "/assets/computer/theo-sorice.svg",
+  max: "/assets/computer/wordtron-2100.svg",
 };
 
 export function getComputerPicture(difficulty: PracticeDifficulty): string {
@@ -104,12 +108,14 @@ export function getComputerLabel(difficulty: PracticeDifficulty): string {
 export function getNextDifficulty(difficulty: PracticeDifficulty): PracticeDifficulty | null {
   if (difficulty === "easy") return "medium";
   if (difficulty === "medium") return "hard";
+  if (difficulty === "hard") return "max";
   return null;
 }
 
 /**
  * Determine which Practice difficulties are unlocked and beaten from the prize ledger.
  * Easy is always unlocked; Medium unlocks after beating Easy; Hard unlocks after beating Medium.
+ * Beating Hard adds Wordtron, who isn't listed at all before that.
  */
 export function getDifficultyStatuses(ledger: PrizeLedger): PracticeDifficultyStatus[] {
   const getGoodLevel = computeProgress(ledger)["get-good"].level;
@@ -138,6 +144,16 @@ export function getDifficultyStatuses(ledger: PrizeLedger): PracticeDifficultySt
       beaten: hardBeaten,
       unlockHint: mediumBeaten ? undefined : `Beat ${getComputerName("medium")} to unlock`,
     },
+    ...(hardBeaten
+      ? [
+          {
+            difficulty: "max" as const,
+            label: "Max",
+            unlocked: true,
+            beaten: Boolean(ledger.earned["great-wordsmith"]),
+          },
+        ]
+      : []),
   ];
 }
 
@@ -154,7 +170,7 @@ export function getDefaultPracticeDifficulty(ledger: PrizeLedger): PracticeDiffi
   const statuses = getDifficultyStatuses(ledger);
   const nextUnbeaten = statuses.find((s) => s.unlocked && !s.beaten);
   if (nextUnbeaten) return nextUnbeaten.difficulty;
-  return "hard";
+  return "max";
 }
 
 function storageKey(pubkey: string): string {
@@ -162,7 +178,7 @@ function storageKey(pubkey: string): string {
 }
 
 function isValidDifficulty(value: unknown): value is PracticeDifficulty {
-  return value === "easy" || value === "medium" || value === "hard";
+  return PRACTICE_DIFFICULTIES.includes(value as PracticeDifficulty);
 }
 
 export function loadPracticeSession(pubkey: string): PracticeSessionData | null {
@@ -253,6 +269,27 @@ export function clearPracticeSession(pubkey: string): void {
     /* ignore */
   }
   emitSessionChange();
+}
+
+const COLLAPSED_KEY_PREFIX = "wwz_computer_play_collapsed_";
+
+/** Whether you folded Computer Play away, once every computer player was beaten. */
+export function isComputerPlayCollapsed(pubkey: string): boolean {
+  try {
+    return localStorage.getItem(COLLAPSED_KEY_PREFIX + pubkey.toLowerCase()) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setComputerPlayCollapsed(pubkey: string, collapsed: boolean): void {
+  const key = COLLAPSED_KEY_PREFIX + pubkey.toLowerCase();
+  try {
+    if (collapsed) localStorage.setItem(key, "1");
+    else localStorage.removeItem(key);
+  } catch {
+    // storage blocked: it holds until the lobby closes
+  }
 }
 
 /** A game nobody has played in yet, so another can take its place. */

@@ -10,6 +10,63 @@
     color: #fff;
 }
 
+/* The heading folds the section once every computer player is beaten. */
+.practice-collapse {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 36px;
+    margin: -8px 0;
+    padding: 0 14px 0 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.practice-collapse svg {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    color: #ffcc00;
+    transition: transform 0.15s;
+}
+
+.practice-collapse.open svg {
+    transform: rotate(180deg);
+}
+
+/* Wordtron 2100: red and black, and bigger than the rest. */
+.practice-boss {
+    margin: 12px 8px 4px;
+    padding: 12px 10px;
+    border-radius: 10px;
+    background: #35100e;
+}
+
+.practice-row.practice-boss .practice-avatar {
+    width: 52px;
+    height: 52px;
+}
+
+.practice-boss .practice-row-name {
+    color: #ff9a80;
+}
+
+.practice-boss .practice-row-meta {
+    color: #ffc9bb;
+}
+
+.practice-again {
+    margin: 0;
+    padding: 12px 12px 0;
+    color: #a8a8a8;
+    font-size: 14px;
+}
+
 .practice-card {
     container-type: inline-size;
     border-radius: 10px;
@@ -210,7 +267,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .practice-choose-btn svg:last-child {
+    .practice-choose-btn svg:last-child,
+    .practice-collapse svg {
         transition: none;
     }
 }

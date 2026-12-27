@@ -101,6 +101,7 @@ export function computeProgress(
     "purple-pilled": nostr.size,
     // 1 = beat Easy, 2 = beat Medium, 3 = beat Hard.
     "get-good": practiceWins.has("hard") ? 3 : practiceWins.has("medium") ? 2 : practiceWins.has("easy") ? 1 : 0,
+    "great-wordsmith": practiceWins.has("max") ? 1 : 0,
     "rack-star": rackStarWins,
   };
 
