@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { CelebrationKicker } from "./CelebrationKicker";
 import "./ZapSquareCelebration.css";
 
 /** Total run time of the celebration; the caller unmounts it after this. */
@@ -7,11 +8,11 @@ export const ZAP_SQUARE_CELEBRATION_MS = 1800;
 const SPARKS = 12;
 
 /**
- * A brief "You landed on a ZAP SQUARE!" burst for the player who covered a
- * zap square: the bolt strikes in, a gold ring and sparks flash out, and the
+ * A brief "You landed on a ZAP SQUARE!" burst when someone covers a zap
+ * square (`player` names the opponent when it was their move): the bolt strikes in, a gold ring and sparks flash out, and the
  * bonus points pop underneath. Non-interactive; plays once and fades.
  */
-export function ZapSquareCelebration({ points }: { points: number }) {
+export function ZapSquareCelebration({ points, player }: { points: number; player?: string }) {
   // Spread the sparks evenly with a little jitter so it doesn't look stamped.
   const sparks = useMemo(
     () =>
@@ -47,7 +48,11 @@ export function ZapSquareCelebration({ points }: { points: number }) {
           </span>
         </div>
         <div className="zap-square-text">
-          <span className="zap-square-kicker">You landed on a</span>
+          {player ? (
+            <CelebrationKicker player={player} action="landed on a" />
+          ) : (
+            <span className="zap-square-kicker">You landed on a</span>
+          )}
           <span className="zap-square-title">ZAP SQUARE!</span>
         </div>
         <div className="zap-square-points">+{points} points</div>

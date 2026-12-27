@@ -1,100 +1,71 @@
-export type AchievementType =
-  | "bingo"
-  | "bonus-word"
-  | "zap-bonus"
-  | "double-word"
-  | "high-score";
+import { ZAP_BONUS_POINTS, getMultiplier } from "../engine/constants";
+import type { MoveHistory } from "../types/game";
 
-export interface Achievement {
-  type: AchievementType;
+/** What was special about a move. A move can have several of these at once. */
+export interface MoveHighlights {
   word: string;
   score: number;
-  message: string;
+  /** All 7 tiles played. */
+  zapathon: boolean;
+  /** Points from corner zap squares; 0 if none was covered. */
+  zapSquarePoints: number;
+  /** Bitcoin and Nostr words, uppercase. */
+  bonusWords: string[];
+  doubleWord: boolean;
 }
 
-// ZAP bonus squares on the board (+21 points)
-// Excludes center (7,7) since first move always starts there
-const ZAP_SQUARES = new Set(["0,0", "0,14", "14,0", "14,14"]);
+// The center is a zap square too, but every opening word covers it.
+const CENTER = "7,7";
+const CORNERS = new Set(["0,0", "0,14", "14,0", "14,14"]);
 
-// Double Word squares on the board
-const DW_SQUARES = new Set([
-  "7,1",
-  "2,2",
-  "12,2",
-  "1,7",
-  "13,7",
-  "2,12",
-  "12,12",
-  "7,13",
-]);
+const HIGH_SCORE = 40;
+const DOUBLE_WORD_SCORE = 25;
 
-/**
- * Detect if a move qualifies as an achievement.
- * Priority order: Bingo > Triple Word > High Score (40+) > Double Word (25+)
- */
-export function detectAchievement(
-  word: string,
-  score: number,
-  coords: string[],
-  bonusWords?: string[],
-): Achievement | null {
-  // Skip passes and exchanges
-  if (word.startsWith("(")) {
-    return null;
-  }
+const isDoubleWord = (coord: string) => {
+  const [x, y] = coord.split(",").map(Number);
+  return getMultiplier(x, y) === "DW";
+};
 
-  // Check bingo first (highest priority) - all 7 tiles used
-  if (coords.length === 7) {
-    return {
-      type: "bingo",
-      word,
-      score,
-      message: "ZAPATHON! All 7 tiles played!",
-    };
-  }
+/** What to congratulate a move for, or null for an everyday one. */
+export function moveHighlights(
+  move: Pick<MoveHistory, "word" | "score" | "coords" | "bonusWords" | "zapBonus">,
+): MoveHighlights | null {
+  // Passes and swaps are recorded as "(pass)" and "(exchange)".
+  if (move.word.startsWith("(") || move.coords.length === 0) return null;
 
-  // Check for bonus word (Bitcoin/Nostr themed)
-  if (bonusWords && bonusWords.length > 0) {
-    const bonusDisplay = bonusWords.join(", ");
-    return {
-      type: "bonus-word",
-      word: bonusDisplay,
-      score,
-      message: `2x score for ${bonusDisplay}!`,
-    };
-  }
+  const highlights: MoveHighlights = {
+    word: move.word.split(",")[0].trim().toUpperCase(),
+    score: move.score,
+    zapathon: move.coords.length === 7,
+    zapSquarePoints: move.coords.some((c) => CORNERS.has(c))
+      ? move.zapBonus || ZAP_BONUS_POINTS
+      : 0,
+    bonusWords: [...new Set((move.bonusWords ?? []).map((w) => w.trim().toUpperCase()))],
+    doubleWord: move.coords.some(isDoubleWord),
+  };
+  // An opening word's free center points don't make it a good move.
+  const earned = move.score - (move.coords.includes(CENTER) ? ZAP_BONUS_POINTS : 0);
+  const good =
+    isBigMove(highlights) ||
+    earned >= HIGH_SCORE ||
+    (highlights.doubleWord && earned >= DOUBLE_WORD_SCORE);
+  return good ? highlights : null;
+}
 
-  // Check for ZAP bonus - any placed tile on a ZAP square
-  const hitsZap = coords.some((c) => ZAP_SQUARES.has(c));
-  if (hitsZap) {
-    return {
-      type: "zap-bonus",
-      word,
-      score,
-      message: "ZAP Bonus! +21 points!",
-    };
-  }
+/** Moves with their own animation. Other good moves get a small banner. */
+export const isBigMove = (h: MoveHighlights) =>
+  h.zapathon || h.zapSquarePoints > 0 || h.bonusWords.length > 0;
 
-  // Check for high score (40+ points)
-  if (score >= 40) {
-    return {
-      type: "high-score",
-      word,
-      score,
-      message: `Amazing ${score} points!`,
-    };
-  }
-
-  // Check for double word (25+ points required to be noteworthy)
-  const hitsDW = coords.some((c) => DW_SQUARES.has(c));
-  if (hitsDW && score >= 25) {
-    return {
-      type: "double-word",
-      word,
-      score,
-      message: "Double Word Score!",
-    };
-  }
-
-  return null;
+/** The message a congratulatory zap starts with. */
+export function congratsZapMessage(h: MoveHighlights): string {
+  const text = h.zapathon
+    ? "Nice job on the #Zapathon!"
+    : h.bonusWords.length > 0
+      ? "Nice bonus word! 2x score!"
+      : h.zapSquarePoints > 0
+        ? "Nice job hitting the Zap Square!"
+        : h.score >= HIGH_SCORE
+          ? "Nice word score!"
+          : "Nice job on the Double Word Score!";
+  return `${text} ⚡️ #WordsWithZaps`;
 }

@@ -87,14 +87,14 @@ import {
   ZapathonCelebration,
 } from "./Celebrations";
 import GameOverModal, { type GameZapExchange, type ResultPostTarget } from "./GameOverModal";
-import AchievementModal from "./AchievementModal";
+import OpponentMoveCelebration from "./OpponentMoveCelebration";
 import GameRulesModal from "./GameRulesModal";
 import MoveHistoryModal from "./MoveHistoryModal";
 import BonusWordCelebration from "./BonusWordCelebration";
 import ZapSquareCelebration, { ZAP_SQUARE_CELEBRATION_MS } from "./ZapSquareCelebration";
 import Modal from "./Modal";
 import { ZTileLoader } from "./ZTileLoader";
-import { detectAchievement, type Achievement } from "../utils/achievements";
+import { isBigMove, moveHighlights, type MoveHighlights } from "../utils/achievements";
 import { nip19 } from "nostr-tools";
 import { fetchProfile } from "../nostr/profiles";
 import { canDeclareAbandoned, getDecayTier } from "../utils/gameDecay";
@@ -312,8 +312,8 @@ export function GameView({
   );
   const [showRulesModal, setShowRulesModal] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
-  const [pendingAchievement, setPendingAchievement] =
-    useState<Achievement | null>(null);
+  /** The opponent's last move, when it's worth celebrating. */
+  const [opponentHighlights, setOpponentHighlights] = useState<MoveHighlights | null>(null);
   const [showBingoCelebration, setShowBingoCelebration] = useState(false);
   /** Points for the "You landed on a ZAP SQUARE!" burst; null when hidden. */
   const [zapSquarePoints, setZapSquarePoints] = useState<number | null>(null);
@@ -817,41 +817,37 @@ export function GameView({
     }
   }, [achievementSeenKey]);
 
-  // Detect opponent's achievement when our turn begins
+  // Celebrate the opponent's good move when our turn begins
   useEffect(() => {
-    if (isPractice || !gameState || !isMyTurn) return;
+    if (!gameState) return;
+    if (!isMyTurn) {
+      setOpponentHighlights(null);
+      return;
+    }
 
     const currentTurnIndex = gameState.turn.index;
     if (lastAchievementTurnRef.current === currentTurnIndex) return;
     lastAchievementTurnRef.current = currentTurnIndex;
 
     if (currentTurnIndex === 0) return;
-    // Already zapped or skipped; don't ask again when the game is reopened.
+    // Already seen; don't show it again when the game is reopened.
     if (localStorage.getItem(achievementSeenKey) === String(currentTurnIndex)) return;
 
     const history = gameState.scoring.history;
     const lastMove = history[history.length - 1];
 
     // Check if the last move was by the opponent
-    if (
-      lastMove &&
-      lastMove.player !== myPubkey &&
-      lastMove.coords.length > 0
-    ) {
-      const achievement = detectAchievement(
-        lastMove.word,
-        lastMove.score,
-        lastMove.coords,
-        lastMove.bonusWords,
-      );
-      if (achievement) {
-        setPendingAchievement(achievement);
+    if (lastMove && lastMove.player !== myPubkey) {
+      const highlights = moveHighlights(lastMove);
+      // The computer can't be zapped, so only its big moves get a show.
+      if (highlights && (!isPractice || isBigMove(highlights))) {
+        setOpponentHighlights(highlights);
       }
     }
   }, [isPractice, gameState, isMyTurn, myPubkey, achievementSeenKey]);
 
-  const closeAchievement = useCallback(() => {
-    setPendingAchievement(null);
+  const closeOpponentMove = useCallback(() => {
+    setOpponentHighlights(null);
     markAchievementSeen();
   }, [markAchievementSeen]);
 
@@ -1875,7 +1871,7 @@ export function GameView({
     }
   }, [gameState, myPubkey, gameEndStats, gameId, onToast]);
 
-  const handleAchievementZap = useCallback(
+  const handleCongratsZap = useCallback(
     (amount: number, message: string): Promise<boolean> => {
       if (!isWalletConnected || !opponentPubkey) return Promise.resolve(false);
       // The window shows progress and closes itself; closing it early doesn't
@@ -2786,13 +2782,16 @@ export function GameView({
         />
       )}
 
-      {!isPractice && pendingAchievement && (
-        <AchievementModal
-          achievement={pendingAchievement}
+      {/* Waits its turn behind my own celebration and Share & Zap. */}
+      {opponentHighlights && !gameEnded && !celebrating && !pendingMoveSummary && (
+        <OpponentMoveCelebration
+          highlights={opponentHighlights}
           opponentName={opponentLabel}
+          animationOnly={isPractice}
           walletConnected={isWalletConnected}
-          onZap={handleAchievementZap}
-          onClose={closeAchievement}
+          gameLink={gameLink}
+          onZap={handleCongratsZap}
+          onDone={closeOpponentMove}
           onOpenWalletSettings={onOpenWalletSettings}
         />
       )}
@@ -2857,7 +2856,7 @@ export function GameView({
         onTriggerZapathon={handleDevTriggerZapathon}
         onTriggerZapSquare={handleDevTriggerZapSquare}
         onTriggerBonusCelebration={handleDevTriggerBonusCelebration}
-        onTriggerAchievement={setPendingAchievement}
+        onTriggerOpponentMove={setOpponentHighlights}
         onRepairRack={isPractice ? undefined : repairRack}
         onRepairBonusWords={isPractice ? undefined : handleDevRepairBonusWords}
         onPlaceBonusWord={handleDevPlaceBonusWord}

@@ -1,5 +1,6 @@
 import { BINGO_BONUS } from "../engine/constants";
 import BrandArt from "./BrandArt";
+import { CelebrationKicker } from "./CelebrationKicker";
 import { ConfettiCanvas } from "./ConfettiCanvas";
 import "./Celebrations.css";
 
@@ -7,11 +8,13 @@ import "./Celebrations.css";
 export const ZAPATHON_CELEBRATION_MS = 2500;
 export const VICTORY_CELEBRATION_MS = 8000;
 
-export function ZapathonCelebration() {
+/** `player` names the opponent when it was their move. */
+export function ZapathonCelebration({ player }: { player?: string }) {
   return (
     <div className="zapathon-celebration">
       <ConfettiCanvas show="zapathon" />
       <div className="zapathon-celebration-content">
+        {player && <CelebrationKicker player={player} action="played a" />}
         <BrandArt
           name="zapathon"
           alt="Zapathon"

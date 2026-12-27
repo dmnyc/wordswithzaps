@@ -1,0 +1,198 @@
+.wwz-modal.congrats-card {
+    width: min(92vw, 380px);
+}
+
+.congrats-move {
+    text-align: center;
+}
+
+.congrats-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 14px;
+}
+
+/* A 15-letter word still fits on one line at 320px. */
+.congrats-word {
+    font-size: clamp(20px, 7vw, 28px);
+    font-weight: 700;
+    line-height: 1.3;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+    color: #fff;
+}
+
+.congrats-score {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--accent);
+}
+
+.congrats-bonuses {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.congrats-bonuses:empty {
+    display: none;
+}
+
+.congrats-bonuses li {
+    padding: 4px 11px;
+    border: 1px solid rgba(255, 204, 0, 0.3);
+    border-radius: 999px;
+    background: rgba(255, 204, 0, 0.12);
+    color: #ffcc00;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* The bonus word celebration's family colors. */
+.congrats-bonuses li.kind-bitcoin {
+    background: rgba(247, 147, 26, 0.16);
+    border-color: rgba(247, 147, 26, 0.36);
+    color: #ffb347;
+}
+
+.congrats-bonuses li.kind-nostr {
+    background: rgba(138, 92, 246, 0.2);
+    border-color: rgba(138, 92, 246, 0.4);
+    color: #c39bff;
+}
+
+.congrats-amounts {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    margin-top: 18px;
+}
+
+.congrats-amounts button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 40px;
+    padding: 0 4px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.08);
+    color: #eaeaea;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.congrats-amounts button:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.16);
+}
+
+.congrats-amounts button.active {
+    background: rgba(255, 204, 0, 0.18);
+    border-color: rgba(255, 204, 0, 0.45);
+    color: #ffcc00;
+}
+
+.congrats-amounts img,
+.congrats-main-btn img {
+    width: 14px;
+    height: 14px;
+}
+
+.congrats-message {
+    margin: 12px 0 0;
+    font-size: 13px;
+    line-height: 1.45;
+    text-align: center;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+}
+
+.congrats-more {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 4px auto 0;
+    padding: 8px 14px;
+    border: none;
+    background: none;
+    color: #cfcfcf;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.congrats-more:hover {
+    color: #fff;
+}
+
+.congrats-more svg {
+    width: 16px;
+    height: 16px;
+    transition: transform 0.15s;
+}
+
+.congrats-more[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+}
+
+.congrats-more-fields {
+    display: grid;
+    gap: 8px;
+    margin-top: 4px;
+}
+
+/* 16px text keeps iPhones from zooming in on the field. */
+.congrats-more-fields input,
+.congrats-more-fields textarea {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    font: inherit;
+    font-size: 16px;
+    resize: vertical;
+}
+
+.congrats-more-fields :focus {
+    outline: none;
+    border-color: rgba(255, 204, 0, 0.45);
+}
+
+.congrats-main-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    min-height: 46px;
+    border: none;
+    border-radius: 10px;
+    background: linear-gradient(180deg, #ffcc00, #e6b800);
+    color: #0b0b0b;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.congrats-main-btn.quiet {
+    background: rgba(255, 255, 255, 0.1);
+    color: #eaeaea;
+}
+
+.congrats-main-btn:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
