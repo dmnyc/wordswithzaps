@@ -627,14 +627,11 @@
 }
 
 .new-game-section {
-    margin-bottom: 32px;
+    margin-bottom: 24px;
 }
 
-.new-game-section h2 {
-    font-size: 16px;
-    font-weight: 600;
-    color: #fff;
-    margin: 0 0 16px 0;
+.new-game-section .games-header {
+    margin-bottom: 12px;
 }
 
 .create-btn {
@@ -712,24 +709,6 @@
 }
 
 /* Join Game Toggle */
-.join-toggle {
-    margin-top: 16px;
-    text-align: center;
-}
-
-.join-toggle-btn {
-    background: none;
-    border: none;
-    color: #666;
-    font-size: 13px;
-    cursor: pointer;
-    padding: 8px 12px;
-}
-
-.join-toggle-btn:hover {
-    color: #999;
-}
-
 .join-form {
     margin-top: 12px;
     padding-top: 16px;

@@ -68,7 +68,7 @@ export function formatDifficulty(difficulty: PracticeDifficulty): string {
 const COMPUTER_NAMES: Record<PracticeDifficulty, string> = {
   easy: "Rita Boock",
   medium: "Paige Turner",
-  hard: "Theo Sarris",
+  hard: "Theo Sorice",
 };
 
 export function getComputerName(difficulty: PracticeDifficulty): string {
@@ -78,7 +78,7 @@ export function getComputerName(difficulty: PracticeDifficulty): string {
 const COMPUTER_PICTURES: Record<PracticeDifficulty, string> = {
   easy: "/assets/computer/rita-boock.svg",
   medium: "/assets/computer/paige-turner.svg",
-  hard: "/assets/computer/theo-sarris.svg",
+  hard: "/assets/computer/theo-sorice.svg",
 };
 
 export function getComputerPicture(difficulty: PracticeDifficulty): string {

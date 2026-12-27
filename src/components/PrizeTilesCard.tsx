@@ -61,17 +61,13 @@ export function PrizeTilesCard({ onOpen, ledger: ledgerOverride }: { onOpen: () 
 
       {earnedCount === 0 ? (
         <span className="prize-card-hint">
-          Earn prize tiles by playing: finish games, play all 7 tiles at once, cover corners, and
-          find Bitcoin and Nostr words.
+          Play games to earn these.
         </span>
       ) : (
         closest && (
           <span className="prize-card-next">
             <span className="prize-card-next-text">
-              <b>
-                Closest: {closest.family.name} {levelLabel(closest.family, levels[closest.family.id] + 1)}
-              </b>
-              <span>{closest.step.text}</span>
+              Next: {closest.family.name} {levelLabel(closest.family, levels[closest.family.id] + 1)}
             </span>
             <span className="prize-card-bar">
               <i style={{ "--p": closest.step.ratio } as CSSProperties} />
