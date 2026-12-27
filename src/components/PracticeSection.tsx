@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { TbCheck, TbChevronDown, TbLock } from "react-icons/tb";
 import type { PracticeDifficulty } from "../prizes/ledger";
-import { getPrizeLedger, subscribePrizeLedger } from "../prizes/prizeStore";
+import {
+  getPrizeLedger,
+  isPrizeSyncBlocked,
+  subscribePrizeLedger,
+  syncPrizeLedger,
+} from "../prizes/prizeStore";
 import {
   getComputerName,
   getComputerPicture,
@@ -29,6 +34,9 @@ export function PracticeSection({
   onResumePractice,
 }: PracticeSectionProps) {
   const ledger = useSyncExternalStore(subscribePrizeLedger, getPrizeLedger);
+  // The signer didn't open the player's saved wins, so some may be missing here.
+  const syncBlocked = useSyncExternalStore(subscribePrizeLedger, isPrizeSyncBlocked);
+  const [syncing, setSyncing] = useState(false);
   const statuses = useMemo(() => getDifficultyStatuses(ledger), [ledger]);
   const defaultDifficulty = useMemo(
     () => getDefaultPracticeDifficulty(ledger),
@@ -146,7 +154,23 @@ export function PracticeSection({
 
   return (
     <section className="practice-section" aria-labelledby="computer-play-heading">
-      <h2 id="computer-play-heading">Computer Play</h2>
+      <div className="practice-heading">
+        <h2 id="computer-play-heading">Computer Play</h2>
+        {(syncBlocked || syncing) && (
+          <button
+            type="button"
+            className="practice-sync-btn"
+            disabled={syncing}
+            title="Load your wins from your other devices"
+            onClick={() => {
+              setSyncing(true);
+              void syncPrizeLedger().finally(() => setSyncing(false));
+            }}
+          >
+            {syncing ? "Syncing…" : "Sync wins"}
+          </button>
+        )}
+      </div>
       <div className="practice-card">
         <div className="practice-row">
           {activeSaved ? (

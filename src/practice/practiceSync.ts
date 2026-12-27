@@ -26,7 +26,7 @@ import {
 } from "../nostr/client";
 import { decryptMessage, encryptMessage, hasNip44Support } from "../nostr/encryption";
 import { signerConfirmed } from "../nostr/signerCheck";
-import { PRIZE_TEST_BUILD } from "../prizes/prizeStore";
+import { PRIZE_TEST_BUILD, recordGameState } from "../prizes/prizeStore";
 import { DEFAULT_RELAYS } from "../types/nostr";
 import { MAX_PACKED_LENGTH, packJson, unpackJson } from "../utils/packedJson";
 import {
@@ -70,6 +70,20 @@ interface Sync {
 }
 
 let _sync: Sync | null = null;
+/**
+ * Count a finished game toward prize tiles, wherever it was played. The prize
+ * ledger normally has it already, and counts each game once.
+ */
+function countFinished(session: PracticeSessionData | null): void {
+  if (!session || session.state.meta.status === "active") return;
+  recordGameState(session.state, {
+    source: "practice",
+    difficulty: session.difficulty,
+    // Only games with an end time count.
+    createdAt: Math.floor((session.updatedAt ?? Date.now()) / 1000),
+  });
+}
+
 const isCurrent = (s: Sync) => _sync === s && getCurrentUser()?.pubkey === s.pubkey;
 
 function loadKey(pubkey: string): SyncKey | null {
@@ -134,6 +148,7 @@ async function receive(s: Sync, event: NDKEvent): Promise<void> {
     console.warn("[Practice] Couldn't read the synced game:", err);
   }
   if (!isCurrent(s) || !session || session.state.meta.playerOne !== s.pubkey) return;
+  countFinished(session);
   const createdAt = event.created_at ?? 0;
   if (createdAt >= s.lastCreatedAt) {
     s.lastCreatedAt = createdAt;
@@ -247,7 +262,7 @@ function becomeReady(s: Sync): void {
 export async function startPracticeSync(pubkey: string): Promise<void> {
   if (_sync?.pubkey === pubkey) return;
   stopPracticeSync();
-  if (!hasNip44Support()) return;
+  countFinished(loadPracticeSession(pubkey));
   const s: Sync = {
     pubkey,
     key: loadKey(pubkey),
@@ -271,7 +286,7 @@ export async function startPracticeSync(pubkey: string): Promise<void> {
     s.stops.push(() => document.removeEventListener("visibilitychange", onHide));
   }
   try {
-    if (!(await signerConfirmed(pubkey)) || !isCurrent(s)) return;
+    if (!(await signerConfirmed(pubkey)) || !isCurrent(s) || !hasNip44Support()) return;
     const known = await findKey(s);
     if (!isCurrent(s)) return;
     if (s.key) listen(s);

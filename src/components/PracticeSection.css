@@ -10,6 +10,38 @@
     color: #fff;
 }
 
+.practice-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0 0 12px;
+}
+
+.practice-section .practice-heading h2 {
+    margin: 0;
+    white-space: nowrap;
+}
+
+.practice-sync-btn {
+    margin: -6px 0;
+    padding: 7px 12px;
+    border: 1px solid rgba(255, 204, 0, 0.7);
+    border-radius: 8px;
+    background: none;
+    color: #ffcc00;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.practice-sync-btn:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
 /* The heading folds the section once every computer player is beaten. */
 .practice-collapse {
     display: flex;
