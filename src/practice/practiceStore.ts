@@ -16,6 +16,10 @@ export interface PracticeSessionData {
   computerRack: string[];
   /** True while the player is inside the Practice game view, so a refresh resumes it. */
   inGame: boolean;
+  /** When the game last changed (ms), to tell which browser's copy is newer. */
+  updatedAt?: number;
+  /** The game this browser had before this one, which must not come back. */
+  previousGameId?: string;
 }
 
 export interface PracticeDifficultyStatus {
@@ -35,6 +39,13 @@ function emitSessionChange(): void {
     } catch {
       /* ignore */
     }
+  });
+}
+
+// The same browser's other tabs save to the same place.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key?.startsWith(STORAGE_KEY_PREFIX)) emitSessionChange();
   });
 }
 
@@ -158,28 +169,63 @@ export function loadPracticeSession(pubkey: string): PracticeSessionData | null 
   if (!pubkey) return null;
   try {
     const raw = localStorage.getItem(storageKey(pubkey));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<PracticeSessionData>;
-    if (
-      parsed?.v !== 1 ||
-      !isValidDifficulty(parsed.difficulty) ||
-      !parsed.state?.meta?.gameId ||
-      !Array.isArray(parsed.humanRack) ||
-      !Array.isArray(parsed.computerRack)
-    ) {
-      return null;
-    }
-    return {
-      v: 1,
-      difficulty: parsed.difficulty,
-      state: parsed.state,
-      humanRack: parsed.humanRack,
-      computerRack: parsed.computerRack,
-      inGame: Boolean(parsed.inGame),
-    };
+    return raw ? parsePracticeSession(JSON.parse(raw)) : null;
   } catch {
     return null;
   }
+}
+
+/** A saved or synced session, or null when it isn't one this version can play. */
+export function parsePracticeSession(value: unknown): PracticeSessionData | null {
+  const parsed = value as Partial<PracticeSessionData> | null;
+  if (
+    parsed?.v !== 1 ||
+    !isValidDifficulty(parsed.difficulty) ||
+    !parsed.state?.meta?.gameId ||
+    typeof parsed.state.turn?.index !== "number" ||
+    !Array.isArray(parsed.humanRack) ||
+    !Array.isArray(parsed.computerRack)
+  ) {
+    return null;
+  }
+  return {
+    v: 1,
+    difficulty: parsed.difficulty,
+    state: parsed.state,
+    humanRack: parsed.humanRack,
+    computerRack: parsed.computerRack,
+    inGame: Boolean(parsed.inGame),
+    ...(typeof parsed.updatedAt === "number" ? { updatedAt: parsed.updatedAt } : {}),
+    ...(typeof parsed.previousGameId === "string" ? { previousGameId: parsed.previousGameId } : {}),
+  };
+}
+
+const changedAt = (s: PracticeSessionData) => s.updatedAt ?? s.state.turn.timestamp ?? 0;
+
+/**
+ * Whether `a` should replace `b`. In the same game, a finished copy beats an
+ * unfinished one, then the one with more turns wins. Otherwise it's the game
+ * played last, but a game nobody has played in never beats one underway.
+ */
+export function isNewerSession(
+  a: PracticeSessionData,
+  b: PracticeSessionData | null,
+): boolean {
+  const aActive = a.state.meta.status === "active";
+  if (!b) return aActive;
+  const bActive = b.state.meta.status === "active";
+  if (a.state.meta.gameId === b.state.meta.gameId) {
+    if (aActive !== bActive) return bActive;
+    const turns = a.state.turn.index - b.state.turn.index;
+    return turns !== 0 ? turns > 0 : changedAt(a) > changedAt(b);
+  }
+  if (b.previousGameId === a.state.meta.gameId) return false;
+  if (a.previousGameId === b.state.meta.gameId) return true;
+  const aUnderway = aActive && a.state.turn.index > 0;
+  const bUnderway = bActive && b.state.turn.index > 0;
+  if (aUnderway && bActive && !bUnderway) return true;
+  if (bUnderway && aActive && !aUnderway) return false;
+  return changedAt(a) > changedAt(b);
 }
 
 export function savePracticeSession(pubkey: string, session: PracticeSessionData): void {
@@ -222,6 +268,7 @@ export function createPracticeSession(
   const [humanRack, bagAfterHuman] = GameEngine.drawInitialRack(initial.tileBag);
   const [computerRack, remainingBag] = GameEngine.drawInitialRack(bagAfterHuman);
 
+  const previousGameId = loadPracticeSession(pubkey)?.state.meta.gameId;
   const session: PracticeSessionData = {
     v: 1,
     difficulty,
@@ -232,6 +279,8 @@ export function createPracticeSession(
     humanRack,
     computerRack,
     inGame: true,
+    updatedAt: Date.now(),
+    ...(previousGameId ? { previousGameId } : {}),
   };
 
   savePracticeSession(pubkey, session);

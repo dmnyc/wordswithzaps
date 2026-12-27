@@ -13,8 +13,10 @@ import {
   createPracticeSession,
   getComputerName,
   getComputerPlayerId,
+  isNewerSession,
   loadPracticeSession,
   savePracticeSession,
+  subscribePracticeSession,
   type PracticeSessionData,
 } from "../practice/practiceStore";
 
@@ -69,6 +71,10 @@ export interface UsePracticeGameOptions {
   onComputerAction?: (message: string) => void;
   /** Hold the computer's tiles back, e.g. while a celebration covers the board. */
   paused?: boolean;
+  /** The game moved on in another browser: tiles waiting on the board are stale. */
+  onPlayedElsewhere?: () => void;
+  /** Another browser finished this game and started a new one. */
+  onReplaced?: () => void;
 }
 
 export interface UsePracticeGameReturn {
@@ -95,6 +101,8 @@ export function usePracticeGame({
   difficulty: requestedDifficulty = "easy",
   onComputerAction,
   paused = false,
+  onPlayedElsewhere,
+  onReplaced,
 }: UsePracticeGameOptions): UsePracticeGameReturn {
   const [session, setSession] = useState<PracticeSessionData | null>(null);
   const [isComputerThinking, setIsComputerThinking] = useState(false);
@@ -105,6 +113,10 @@ export function usePracticeGame({
   sessionRef.current = session;
   const onComputerActionRef = useRef(onComputerAction);
   onComputerActionRef.current = onComputerAction;
+  const onPlayedElsewhereRef = useRef(onPlayedElsewhere);
+  onPlayedElsewhereRef.current = onPlayedElsewhere;
+  const onReplacedRef = useRef(onReplaced);
+  onReplacedRef.current = onReplaced;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
   const turnSeqRef = useRef(0);
@@ -122,7 +134,8 @@ export function usePracticeGame({
   }, []);
 
   const persistAndSet = useCallback(
-    (next: PracticeSessionData) => {
+    (changed: PracticeSessionData) => {
+      const next = { ...changed, updatedAt: Date.now() };
       sessionRef.current = next;
       setSession(next);
       if (myPubkey) {
@@ -294,6 +307,34 @@ export function usePracticeGame({
       void runComputerTurn(active);
     }
   }, [enabled, myPubkey, gameId, requestedDifficulty, runComputerTurn]);
+
+  // Follow turns played in another browser or tab.
+  useEffect(() => {
+    if (!enabled || !myPubkey) return;
+    return subscribePracticeSession(() => {
+      const current = sessionRef.current;
+      const saved = loadPracticeSession(myPubkey);
+      if (!current || !saved || !isNewerSession(saved, current)) return;
+      // Drop whatever the computer was about to do here.
+      turnSeqRef.current++;
+      setIsComputerThinking(false);
+      setComputerPlacements([]);
+      if (saved.state.meta.gameId !== current.state.meta.gameId) {
+        onReplacedRef.current?.();
+        return;
+      }
+      sessionRef.current = saved;
+      setSession(saved);
+      setError(null);
+      onPlayedElsewhereRef.current?.();
+      if (
+        saved.state.meta.status === "active" &&
+        saved.state.turn.activePlayer !== myPubkey
+      ) {
+        void runComputerTurn(saved);
+      }
+    });
+  }, [enabled, myPubkey, runComputerTurn]);
 
   const gameState = session?.state ?? null;
   const playerRack = session?.humanRack ?? [];
