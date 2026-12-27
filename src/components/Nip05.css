@@ -1,0 +1,44 @@
+.nip05 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.nip05-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.nip05-icon,
+.nip05-badge {
+    flex: none;
+    width: 1.2em;
+    height: 1.2em;
+    animation: nip05-in 200ms ease-out both;
+}
+
+.nip05-icon {
+    border-radius: 3px;
+    object-fit: contain;
+}
+
+/* Hugs the address it vouches for. */
+.nip05-badge {
+    margin-left: -2px;
+}
+
+@keyframes nip05-in {
+    from {
+        opacity: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .nip05-icon,
+    .nip05-badge {
+        animation: none;
+    }
+}

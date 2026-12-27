@@ -3,8 +3,8 @@ import { PRIZE_FAMILIES, levelLabel, prizeById } from "../prizes/catalog";
 import { nextStep } from "../prizes/nextStep";
 import { computeProgress, earnedLevels } from "../prizes/rules";
 import { getPrizeLedger, markPrizesSeen, subscribePrizeLedger } from "../prizes/prizeStore";
-import type { PrizeFamilyId } from "../prizes/catalog";
 import type { PrizeLedger } from "../prizes/ledger";
+import type { EarnedPrize } from "../utils/prizeCard";
 import Modal from "./Modal";
 import PrizeShareModal from "./PrizeShareModal";
 import PrizeTile from "./PrizeTile";
@@ -27,7 +27,7 @@ export function PrizeTilesModal({ open, onClose, ledger: ledgerOverride }: Prize
   const levels = useMemo(() => earnedLevels(ledger.earned), [ledger.earned]);
   const earnedCount = PRIZE_FAMILIES.reduce((sum, f) => sum + levels[f.id], 0);
   // The tile being shared: a family at its highest earned level.
-  const [sharing, setSharing] = useState<{ family: PrizeFamilyId; level: number } | null>(null);
+  const [sharing, setSharing] = useState<EarnedPrize[] | null>(null);
 
   // Families with prize tiles new since you last looked are marked "New"
   // while it's open; opening it counts as seeing them.
@@ -75,7 +75,7 @@ export function PrizeTilesModal({ open, onClose, ledger: ledgerOverride }: Prize
                       <button
                         type="button"
                         className="prize-family-share"
-                        onClick={() => setSharing({ family: family.id, level: earned })}
+                        onClick={() => setSharing([{ family: family.id, level: earned }])}
                         aria-label={`Share ${levelLabel(family, earned)} of ${family.name}`}
                       >
                         Share
@@ -137,8 +137,7 @@ export function PrizeTilesModal({ open, onClose, ledger: ledgerOverride }: Prize
       {sharing && (
         <PrizeShareModal
           open={open && sharing !== null}
-          family={sharing.family}
-          level={sharing.level}
+          tiles={sharing}
           onClose={() => setSharing(null)}
         />
       )}

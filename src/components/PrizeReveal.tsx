@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
-import { PRIZE_FAMILIES, levelLabel, prizeById, type PrizeFamilyId } from "../prizes/catalog";
+import { PRIZE_FAMILIES, prizeById, type PrizeFamilyId } from "../prizes/catalog";
 import { getPrizeLedger, markPrizesSeen, subscribePrizeLedger } from "../prizes/prizeStore";
+import { prizeShortName, type EarnedPrize } from "../utils/prizeCard";
 import PrizeShareModal from "./PrizeShareModal";
 import PrizeTile from "./PrizeTile";
 import "./PrizeReveal.css";
@@ -34,15 +35,20 @@ export function usePrizeReveal(open: boolean): string[] {
   return shown;
 }
 
-/** The highest new level per family, in catalog order. */
-export function revealTiles(ids: string[]) {
+/**
+ * The highest new level per family, in catalog order. `first` leads when it's
+ * among them, so the tile this game was about isn't lost under "and 5 more".
+ */
+export function revealTiles(ids: string[], first?: PrizeFamilyId) {
   const best = new Map<string, number>();
   for (const id of ids) {
     const found = prizeById(id);
     if (!found) continue;
     best.set(found.family.id, Math.max(best.get(found.family.id) ?? 0, found.level));
   }
-  return PRIZE_FAMILIES.filter((f) => best.has(f.id)).map((family) => {
+  const families = PRIZE_FAMILIES.filter((f) => best.has(f.id));
+  families.sort((a, b) => Number(b.id === first) - Number(a.id === first));
+  return families.map((family) => {
     const level = best.get(family.id)!;
     return { family, level, info: family.levels[level - 1] };
   });
@@ -52,15 +58,17 @@ export function revealTiles(ids: string[]) {
 export function PrizeReveal({
   ids,
   onOpenAll,
-  allowShare = true,
+  first,
 }: {
   ids: string[];
   onOpenAll?: () => void;
-  allowShare?: boolean;
+  /** Shown first when it's new, e.g. Get Good after beating the computer. */
+  first?: PrizeFamilyId;
 }) {
-  const tiles = useMemo(() => revealTiles(ids), [ids]);
-  const [sharing, setSharing] = useState<{ family: PrizeFamilyId; level: number } | null>(null);
+  const tiles = useMemo(() => revealTiles(ids, first), [ids, first]);
+  const [sharing, setSharing] = useState<EarnedPrize[] | null>(null);
   if (tiles.length === 0) return null;
+  const several = tiles.length > 1;
   const visible = tiles.slice(0, MAX_SHOWN);
   const more = tiles.length - visible.length;
   return (
@@ -74,22 +82,20 @@ export function PrizeReveal({
             style={{ "--i": i } as CSSProperties}
           >
             <PrizeTile family={family.id} level={level} size={56} className="prize-reveal-tile" />
-            <span className="prize-reveal-name">{family.name}</span>
-            <span className="prize-reveal-level">{levelLabel(family, level)}</span>
-            <span className="prize-reveal-goal">{info.goal}</span>
-            {allowShare && (
-              <button
-                type="button"
-                className="prize-reveal-share"
-                onClick={() => setSharing({ family: family.id, level })}
-                aria-label={`Share ${family.name} ${levelLabel(family, level)}`}
-              >
-                Share
-              </button>
-            )}
+            <span className="prize-reveal-name">{prizeShortName(family, level)}</span>
+            <span className="prize-reveal-level">Level {level}</span>
+            {/* Side by side the goals only wrap; the prize tiles page has them. */}
+            {!several && <span className="prize-reveal-goal">{info.goal}</span>}
           </li>
         ))}
       </ul>
+      <button
+        type="button"
+        className="prize-reveal-share"
+        onClick={() => setSharing(tiles.map(({ family, level }) => ({ family: family.id, level })))}
+      >
+        {several ? `Share all ${tiles.length}` : "Share"}
+      </button>
       {onOpenAll ? (
         <button type="button" className="prize-reveal-more link" onClick={onOpenAll}>
           {more > 0 ? `and ${more} more · See all prize tiles` : "See all prize tiles"}
@@ -97,11 +103,10 @@ export function PrizeReveal({
       ) : (
         more > 0 && <span className="prize-reveal-more">and {more} more</span>
       )}
-      {allowShare && sharing && (
+      {sharing && (
         <PrizeShareModal
           open
-          family={sharing.family}
-          level={sharing.level}
+          tiles={sharing}
           onClose={() => setSharing(null)}
         />
       )}

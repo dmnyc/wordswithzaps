@@ -4,7 +4,7 @@ vi.mock("../../src/nostr/client", () => ({ createEvent: vi.fn(), publishEvent: v
 
 import { prizePostTags } from "../../src/nostr/prizeShare";
 import { PRIZE_FAMILY_BY_ID } from "../../src/prizes/catalog";
-import { prizeFullName, prizeShareText } from "../../src/utils/prizeCard";
+import { prizeFullName, prizeShareText, prizesCardAlt, prizesShareText, tileGrid } from "../../src/utils/prizeCard";
 
 describe("prize tile posts", () => {
   it("starts with the tile's full name, its goal and the link", () => {
@@ -17,6 +17,37 @@ describe("prize tile posts", () => {
 
   it("names Get Good levels by their own name and the family level", () => {
     expect(prizeFullName(PRIZE_FAMILY_BY_ID["get-good"], 2)).toBe("Word Nerd (Get Good Level 2)");
+  });
+
+  it("puts several tiles in one post, and names them for screen readers", () => {
+    const tiles = [
+      { family: "get-good" as const, level: 1 },
+      { family: "challenger" as const, level: 2 },
+    ];
+    expect(prizesShareText(tiles, "https://x.example")).toBe(
+      "I earned 2 prize tiles in #WordsWithZaps.\n\nhttps://x.example",
+    );
+    expect(prizesCardAlt(tiles, "Ann")).toBe(
+      "Ann earned 2 prize tiles in Words With Zaps: Shuffler (Get Good Level 1), Challenger Level 2.",
+    );
+    expect(prizesShareText([tiles[1]], "x")).toBe(prizeShareText(tiles[1], "x"));
+  });
+
+  it("fits any number of tiles in the picture's square without overlapping", () => {
+    for (let n = 2; n <= 9; n++) {
+      const { size, spots } = tileGrid(n);
+      expect(spots).toHaveLength(n);
+      for (const [x, y] of spots) {
+        expect(x).toBeGreaterThanOrEqual(45);
+        expect(x + size).toBeLessThanOrEqual(585);
+        expect(y).toBeGreaterThanOrEqual(45);
+        expect(y + size).toBeLessThanOrEqual(585);
+      }
+      const apart = spots.every(([x, y], i) =>
+        spots.every(([a, b], j) => i === j || Math.abs(x - a) >= size || Math.abs(y - b) >= size),
+      );
+      expect(apart).toBe(true);
+    }
   });
 
   it("tags the app hashtag once, other hashtags, the image and the client", () => {
