@@ -138,7 +138,7 @@ top highlight `rgba(255,255,255,.35)`:
 Letters and values are white with a soft drop shadow `rgba(0,0,0,.3)`. The
 light's frame is the whole word, never one tile (principle 2).
 
-**Gold** (2.0; the yellow tiles in the logos and word art). One light across the
+**Gold** (2.0; the yellow tiles in the logos, word art and the loading tile). One light across the
 whole word, 0% `#b88a00`, 14% `#ffd84a`, 27% `#fff6c2`, 40% `#ffd21f`, 62%
 `#d29e00`, 80% `#ffe27a`, 100% `#8a6400`, with a sheen at 27% and a thin top
 highlight. The files are `*_gold.svg` in `public/assets/`, shown by `BrandArt`.

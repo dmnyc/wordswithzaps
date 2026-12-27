@@ -83,6 +83,7 @@ export interface UsePracticeGameReturn {
   error: string | null;
   makeMove: (placements: TilePlacement[]) => Promise<ValidationResult>;
   pass: () => Promise<void>;
+  askForHint: () => Promise<void>;
   exchange: (tiles: string[]) => Promise<void>;
   resign: () => Promise<void>;
   validateMove: (placements: TilePlacement[]) => ValidationResult;
@@ -374,7 +375,7 @@ export function usePracticeGame({
     [myPubkey, isComputerThinking, persistAndSet, runComputerTurn],
   );
 
-  const pass = useCallback(async () => {
+  const skipTurn = useCallback(async (kind: "pass" | "hint") => {
     const current = sessionRef.current;
     if (!current || !myPubkey) {
       throw new Error("Game not ready");
@@ -385,7 +386,8 @@ export function usePracticeGame({
 
     setError(null);
 
-    const afterPass = GameEngine.applyPass(current.state, myPubkey, "");
+    const apply = kind === "hint" ? "applyHint" : "applyPass";
+    const afterPass = GameEngine[apply](current.state, myPubkey, "");
     const finalState = GameEngine.isGameOver(
       afterPass,
       current.humanRack,
@@ -405,6 +407,9 @@ export function usePracticeGame({
       void runComputerTurn(updated);
     }
   }, [myPubkey, isComputerThinking, persistAndSet, runComputerTurn]);
+
+  const pass = useCallback(() => skipTurn("pass"), [skipTurn]);
+  const askForHint = useCallback(() => skipTurn("hint"), [skipTurn]);
 
   const exchange = useCallback(
     async (tiles: string[]) => {
@@ -477,6 +482,7 @@ export function usePracticeGame({
     error,
     makeMove,
     pass,
+    askForHint,
     exchange,
     resign,
     validateMove,

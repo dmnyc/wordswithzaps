@@ -37,6 +37,8 @@ export interface UseGameReturn {
   loadGame: (gameId: string, opponentPubkey: string) => Promise<void>;
   makeMove: (placements: TilePlacement[]) => Promise<ValidationResult>;
   pass: () => Promise<void>;
+  /** Spend the turn on a hint: a square lights up when it comes back. */
+  askForHint: () => Promise<void>;
   exchange: (tiles: string[]) => Promise<void>;
   resign: () => Promise<void>;
   declareAbandoned: () => Promise<void>;
@@ -525,8 +527,8 @@ export function useGame(): UseGameReturn {
     ],
   );
 
-  // Pass turn
-  const pass = useCallback(async () => {
+  // Pass the turn, or spend it on a hint
+  const skipTurn = useCallback(async (kind: "pass" | "hint") => {
     if (!gameState || !syncRef.current || !myPubkey) {
       throw new Error("Game not ready");
     }
@@ -539,11 +541,8 @@ export function useGame(): UseGameReturn {
     setError(null);
 
     try {
-      const newState = GameEngine.applyPass(
-        gameState,
-        myPubkey,
-        lastEventId || "",
-      );
+      const apply = kind === "hint" ? "applyHint" : "applyPass";
+      const newState = GameEngine[apply](gameState, myPubkey, lastEventId || "");
       const opponentRack = deriveOpponentRack(newState, playerRack);
       const p1Rack =
         myPubkey === newState.meta.playerOne ? playerRack : opponentRack;
@@ -576,7 +575,7 @@ export function useGame(): UseGameReturn {
         finalState.meta.status,
       );
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to pass";
+      const message = err instanceof Error ? err.message : "Turn not sent. Try again.";
       setError(message);
       throw err;
     } finally {
@@ -590,6 +589,9 @@ export function useGame(): UseGameReturn {
     playerRack,
     deriveOpponentRack,
   ]);
+
+  const pass = useCallback(() => skipTurn("pass"), [skipTurn]);
+  const askForHint = useCallback(() => skipTurn("hint"), [skipTurn]);
 
   // Exchange tiles
   const exchange = useCallback(
@@ -845,6 +847,7 @@ export function useGame(): UseGameReturn {
     loadGame,
     makeMove,
     pass,
+    askForHint,
     exchange,
     resign,
     declareAbandoned,

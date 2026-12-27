@@ -1,7 +1,9 @@
 import { useState, useCallback, useMemo, useEffect, useRef, memo, useSyncExternalStore } from "react";
-import type { BoardTile, TilePlacement } from "../types/game";
+import type { BoardTile, MoveHistory, TilePlacement } from "../types/game";
 import type { PracticeDifficulty } from "../prizes/ledger";
 import { useGame } from "../hooks/useGame";
+import { useHintSquare } from "../hooks/useHintSquare";
+import { computeHintSquare } from "../engine/practiceEngine";
 import { usePracticeGame } from "../hooks/usePracticeGame";
 import { useWallet } from "../hooks/useWallet";
 import { getComputerName, getComputerPicture } from "../practice/practiceStore";
@@ -126,6 +128,8 @@ interface GameViewProps {
   /** Set for local Practice games against the computer. */
   practiceDifficulty?: PracticeDifficulty;
   onStartPractice?: (difficulty: PracticeDifficulty) => void;
+  /** Offer "Suggest a square" in the menu. */
+  hintsEnabled?: boolean;
   /** Start another game with this opponent, or open one they already started. */
   onRematch?: (finishedGameId: string, opponentPubkey: string) => Promise<void>;
   /** Open the thread at this post, e.g. from a notification. */
@@ -157,11 +161,18 @@ const DEV_ZAP_EXCHANGE: GameZapExchange = {
   theirs: { sats: 2110, count: 5 },
 };
 
+/** The bonus words already on the board, for the move image. */
+const boardBonusMoves = (history: MoveHistory[]): BoardBonusMove[] =>
+  history
+    .filter((m) => m.bonusWordCoords && m.bonusWordCoords.length > 0)
+    .map(({ bonusWords, bonusWordCoords }) => ({ bonusWords, bonusWordCoords }));
+
 export function GameView({
   gameId,
   opponentPubkey: openedOpponentPubkey,
   practiceDifficulty,
   onStartPractice,
+  hintsEnabled = false,
   onRematch,
   threadRequest,
   onOpenPrizeTiles,
@@ -202,6 +213,7 @@ export function GameView({
   const loadGame = nostrGame.loadGame;
   const makeMove = isPractice ? practiceGame.makeMove : nostrGame.makeMove;
   const pass = isPractice ? practiceGame.pass : nostrGame.pass;
+  const askForHint = isPractice ? practiceGame.askForHint : nostrGame.askForHint;
   const exchange = isPractice ? practiceGame.exchange : nostrGame.exchange;
   const validateMove = isPractice ? practiceGame.validateMove : nostrGame.validateMove;
   const resign = isPractice ? practiceGame.resign : nostrGame.resign;
@@ -243,7 +255,7 @@ export function GameView({
     opponentScore: number;
     isFirstMove: boolean;
     kind: "move" | "skip";
-    skipReason?: "pass" | "swap";
+    skipReason?: "pass" | "swap" | "hint";
     /** For the move image: the board after the move and where the tiles went. */
     board?: Record<string, string | BoardTile>;
     placed?: { x: number; y: number }[];
@@ -283,7 +295,7 @@ export function GameView({
   const [resultImageStatus, setResultImageStatus] = useState<ImageStatus>("none");
   const uploadedResultImageRef = useRef<{ png: Blob; media: MediaAttachment } | null>(null);
   const [confirmAction, setConfirmAction] = useState<
-    "forfeit" | "delete" | "pass" | "abandon" | null
+    "forfeit" | "delete" | "pass" | "hint" | "abandon" | null
   >(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [showGameOverModal, setShowGameOverModal] = useState(false);
@@ -870,6 +882,12 @@ export function GameView({
     return new Set<string>();
   }, [computerPlacements, gameState, isMyTurn, myPubkey]);
 
+  const handleNothingFits = useCallback(
+    () => onToast?.("No word fits now. Try swapping tiles.", "info"),
+    [onToast],
+  );
+  const hint = useHintSquare(gameState, playerRack, myPubkey, isMyTurn, handleNothingFits);
+
   // The board, plus any tiles the computer is putting down right now.
   const shownBoard = useMemo(() => {
     const base = gameState?.board ?? {};
@@ -1071,12 +1089,6 @@ export function GameView({
     for (const p of pendingPlacements) {
       boardAfter[`${p.x},${p.y}`] = p.isBlank ? { letter: p.letter, isBlank: true } : p.letter;
     }
-    const boardBonusMoves: BoardBonusMove[] = (gameState?.scoring.history ?? [])
-      .filter((m) => m.bonusWordCoords && m.bonusWordCoords.length > 0)
-      .map((m) => ({
-        bonusWords: m.bonusWords,
-        bonusWordCoords: m.bonusWordCoords,
-      }));
     const moveSummary = {
       word: mainWord,
       points,
@@ -1090,7 +1102,7 @@ export function GameView({
       // The opening word's center square isn't a zap square bonus.
       zapBonus: Object.keys(gameState?.board ?? {}).length === 0 ? 0 : (validation.zapBonus ?? 0),
       bonusWords: validation.bonusWords ?? [],
-      boardBonusMoves,
+      boardBonusMoves: boardBonusMoves(gameState?.scoring.history ?? []),
     };
 
     const wasBingo = pendingPlacements.length === 7;
@@ -1211,14 +1223,14 @@ export function GameView({
   useEffect(() => {
     const summary = pendingMoveSummary;
     // First turn: the challenge card, also for an opening pass or swap.
-    // Later turns: the move snapshot, for moves only.
+    // Later turns: the move snapshot, for moves and hints.
     const challenge = Boolean(summary?.isFirstMove);
     if (
       isPractice ||
       !summary ||
       showVictoryCelebration ||
       showGameOverModal ||
-      (!challenge && (summary.kind !== "move" || !summary.board)) ||
+      (!challenge && !summary.board) ||
       !getMoveCardsEnabled() ||
       !getTurnScreenEnabled()
     ) {
@@ -1271,10 +1283,11 @@ export function GameView({
         zapBonus: summary.zapBonus,
         bonusWords: summary.bonusWords,
         boardBonusMoves: summary.boardBonusMoves,
+        hint: summary.skipReason === "hint",
       };
       render = renderMoveCard(data, { avatars: true });
       alt = moveCardAlt(data);
-      description = `Words With Zaps: ${data.word}`;
+      description = `Words With Zaps: ${data.hint ? "hint" : data.word}`;
     }
     render
       .then((png) => {
@@ -2071,6 +2084,15 @@ export function GameView({
         showCancel: true,
       };
     }
+    if (confirmAction === "hint") {
+      return {
+        title: "Suggest a square?",
+        message: "This uses your turn. When it comes back, a square where a word fits will glow.",
+        confirmLabel: "Use my turn",
+        tone: "primary",
+        showCancel: true,
+      };
+    }
     if (confirmAction === "delete") {
       return {
         title: "Delete game?",
@@ -2127,6 +2149,33 @@ export function GameView({
           openTurnScreen();
         }
       }
+      if (confirmAction === "hint") {
+        // Free when there's nothing to show.
+        if (!(await computeHintSquare(gameState?.board ?? {}, playerRack))) {
+          onToast?.("No word fits now. Try swapping tiles.", "info");
+          setConfirmAction(null);
+          return;
+        }
+        await askForHint();
+        onToast?.("Your square will glow next turn.", "info");
+        setPendingPlacements([]);
+        if (!isPractice && gameState) {
+          const { p1Score, p2Score, history } = gameState.scoring;
+          const isPlayerOne = gameState.meta.playerOne === myPubkey;
+          setPendingMoveSummary({
+            word: "Asked for a hint",
+            points: 0,
+            myScore: isPlayerOne ? p1Score : p2Score,
+            opponentScore: isPlayerOne ? p2Score : p1Score,
+            isFirstMove: false,
+            kind: "skip",
+            skipReason: "hint",
+            board: gameState.board,
+            boardBonusMoves: boardBonusMoves(history),
+          });
+          openTurnScreen();
+        }
+      }
       if (confirmAction === "abandon") {
         await declareAbandoned();
         onToast?.("Game declared abandoned.", "info");
@@ -2152,6 +2201,8 @@ export function GameView({
     onToast,
     resign,
     pass,
+    askForHint,
+    playerRack,
     gameState,
     openTurnScreen,
   ]);
@@ -2353,6 +2404,16 @@ export function GameView({
           onShowHistory={() => setShowHistoryModal(true)}
           moveCount={gameState.scoring.history.length}
           onShowRules={() => setShowRulesModal(true)}
+          onSuggestSquare={
+            hintsEnabled &&
+            isMyTurn &&
+            !isLoading &&
+            !hint.due &&
+            gameState.meta.status === "active" &&
+            Object.keys(gameState.board).length > 0
+              ? () => setConfirmAction("hint")
+              : undefined
+          }
           onShowRelays={isPractice ? undefined : onOpenRelayList}
           onShowThread={
             !isPractice && gameThreadContext
@@ -2451,6 +2512,7 @@ export function GameView({
           disabled={!isMyTurn || gameState.meta.status !== "active"}
           isFirstMove={(gameState.turn.index ?? 0) === 0}
           highlightCoords={highlightCoords}
+          hintCoord={hint.square}
           opponentPlacing={computerPlacements.length > 0}
           bonusWordCoords={bonusWordCoords}
         />

@@ -56,6 +56,12 @@ describe("move card", () => {
     );
   });
 
+  it("says a hint cost a turn in the alt text", () => {
+    expect(moveCardAlt({ ...base, points: 0, placed: [], hint: true })).toMatch(
+      /^Daniel used a turn to ask for a hint in Words With Zaps\. Score: Daniel /,
+    );
+  });
+
   it("names achievements in the alt text", () => {
     expect(moveCardAlt({ ...base, bingo: true })).toContain(
       "played KITE for 12 points with a Zapathon bonus of 42 in Words With Zaps.",
