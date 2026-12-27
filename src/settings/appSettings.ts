@@ -253,7 +253,8 @@ export function setDefaultNostrClient(id: string): void {
   }
 }
 
-// Dev builds only: whether the DEV button and tile bag inspector show. Kept on this
+// Dev builds and previews only: whether the DEV button shows (and, in dev builds,
+// the tile bag inspector). Kept on this
 // device and never synced to relays.
 const DEV_TOOLS_VISIBLE_KEY = "wwz_dev_tools_visible";
 

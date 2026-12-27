@@ -1,6 +1,6 @@
 /**
- * Dev-only playground for the motion cues. Open with ?demo=motion on the dev
- * server. Uses the real components with fake data; nothing touches relays.
+ * Playground for the motion cues. Open with ?demo=motion on the dev server or
+ * a Vercel preview. Uses the real components with fake data; nothing touches relays.
  */
 import { useCallback, useRef, useState } from "react";
 import NavBar from "../components/NavBar";
@@ -13,6 +13,12 @@ import { usePresence } from "../hooks/usePresence";
 import NotificationBadge from "../components/motion/NotificationBadge";
 import Shimmer from "../components/motion/Shimmer";
 import ZapAnimation from "../components/ZapAnimation";
+import {
+  VICTORY_CELEBRATION_MS,
+  VictoryCelebration,
+  ZAPATHON_CELEBRATION_MS,
+  ZapathonCelebration,
+} from "../components/Celebrations";
 import { BellFilledIcon } from "../components/icons/NotificationIcons";
 
 const ME = "a".repeat(64);
@@ -28,6 +34,8 @@ export default function MotionDemo() {
   const [balance, setBalance] = useState(21000);
   const [unread, setUnread] = useState(0);
   const [zapAnimation, setZapAnimation] = useState(false);
+  const [celebration, setCelebration] = useState<"victory" | "zapathon" | null>(null);
+  const celebrationTimer = useRef<number | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [shareHasThread, setShareHasThread] = useState(false);
 
@@ -46,6 +54,17 @@ export default function MotionDemo() {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 3500);
   }, []);
+
+  const celebrate = (kind: "victory" | "zapathon") => {
+    if (celebrationTimer.current) window.clearTimeout(celebrationTimer.current);
+    setCelebration(kind);
+    // A real Zapathon plays the lightning at the same time.
+    if (kind === "zapathon") setZapAnimation(true);
+    celebrationTimer.current = window.setTimeout(
+      () => setCelebration(null),
+      kind === "victory" ? VICTORY_CELEBRATION_MS : ZAPATHON_CELEBRATION_MS,
+    );
+  };
 
   const playMove = () => {
     if (!myTurn || playing) return;
@@ -147,6 +166,18 @@ export default function MotionDemo() {
             <button onClick={() => setUnread((n) => n + 1)}>New zap (+1)</button>
             <button onClick={() => setUnread(0)} disabled={unread === 0}>
               Mark all read
+            </button>
+          </div>
+        </section>
+
+        <section className="motion-demo-card">
+          <h3>Celebrations</h3>
+          <div className="motion-demo-row">
+            <button type="button" disabled={celebration !== null} onClick={() => celebrate("victory")}>
+              Victory
+            </button>
+            <button type="button" disabled={celebration !== null} onClick={() => celebrate("zapathon")}>
+              Zapathon
             </button>
           </div>
         </section>
@@ -262,6 +293,9 @@ export default function MotionDemo() {
           closing={toastPresence.state === "closing"}
         />
       )}
+
+      {celebration === "victory" && <VictoryCelebration my={412} opponent={367} />}
+      {celebration === "zapathon" && <ZapathonCelebration />}
 
       {zapAnimation && (
         // Inline callback on purpose: parent re-renders must not add bolts.
