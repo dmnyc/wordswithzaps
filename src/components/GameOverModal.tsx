@@ -545,6 +545,7 @@ export function GameOverModal({
                 authorPicture={myPicture}
                 mentionNames={mentionNames}
                 image={withImage ? resultImage : null}
+                uploading={isSending}
                 gameLink={previewLink}
               />
               {resultImageStatus === "drawing" && (

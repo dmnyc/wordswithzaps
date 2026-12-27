@@ -163,12 +163,24 @@
 }
 
 .note-preview-image {
-    display: block;
-    width: 100%;
-    height: auto;
+    position: relative;
     margin: 10px 0;
     border-radius: 10px;
     border: 1px solid rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+}
+
+/* Stripes along the bottom while it uploads; the snapshot stays readable. */
+.note-preview-image.t-uploading::after {
+    top: auto;
+    height: 33.4%;
+    border-radius: 0;
+}
+
+.note-preview-image img {
+    display: block;
+    width: 100%;
+    height: auto;
 }
 
 .note-preview-block {

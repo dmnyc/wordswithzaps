@@ -182,7 +182,7 @@ export default function ComposerImages({
     <>
       <ul className="ci-strip" aria-label="Images in this post">
         {images.map((image, i) => (
-          <li key={image.id} className={`ci-thumb${image.uploading ? " uploading" : ""}`}>
+          <li key={image.id} className={`ci-thumb${image.uploading ? " t-uploading" : ""}`}>
             <img src={image.preview} alt={image.alt || `Image ${i + 1}`} />
             <button
               type="button"
