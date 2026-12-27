@@ -78,7 +78,8 @@ const ANONYMOUS_PUBLISH_RETRY_MS = 30_000;
 import { usePresence } from "./hooks/usePresence";
 import AppToast from "./components/motion/AppToast";
 import ComposeFab from "./components/ComposeFab";
-import { useIsAnnouncer } from "./hooks/useIsAnnouncer";
+import { loadListedKeys, useListedKey, wasListed } from "./hooks/useListedKey";
+import { ANNOUNCER_PUBKEY, EARLY_ACCESS } from "./settings/earlyAccess";
 
 type Screen = "login" | "lobby" | "game";
 
@@ -180,8 +181,11 @@ function App() {
   const handleBackUpKey = useCallback(() => setShowKeyBackup(true), []);
   const handleKeepAccount = useCallback(() => setAnonymousDialog("keep"), []);
   const [showNoteComposer, setShowNoteComposer] = useState(false);
-  // For announcements from the app: only keys in the site's nostr.json see it.
-  const canAnnounce = useIsAnnouncer(isAnonymous ? null : user?.pubkey);
+  // For announcements from the app.
+  const canAnnounce = !isAnonymous && user?.pubkey === ANNOUNCER_PUBKEY;
+  const isTester = useListedKey(isAnonymous ? null : user?.pubkey);
+  // Prize tiles and Practice: testers only for now. Never anonymous players.
+  const hasPrizesAndPractice = !isAnonymous && (!EARLY_ACCESS || isTester);
 
   // Usually published before sign-in; this covers starting offline.
   useEffect(() => {
@@ -404,9 +408,13 @@ function App() {
 
   useEffect(() => {
     if (isConnected && screen === "login" && !prefillGameId) {
-      if (user?.pubkey) {
-        const saved = loadPracticeSession(user.pubkey);
-        if (saved && saved.inGame && saved.state.meta.status === "active") {
+      // The connection is up a moment before the hook has the user.
+      const pubkey = user?.pubkey ?? getCurrentUser()?.pubkey;
+      const saved = pubkey ? loadPracticeSession(pubkey) : null;
+      if (pubkey && saved?.inGame && saved.state.meta.status === "active") {
+        // Back to the Practice game they were in, once the user is here.
+        if (!user && (!EARLY_ACCESS || wasListed(pubkey))) return;
+        if (hasPrizesAndPractice) {
           setGameSession({
             gameId: saved.state.meta.gameId,
             opponentPubkey: saved.state.meta.playerTwo,
@@ -419,7 +427,15 @@ function App() {
       }
       setScreen("lobby");
     }
-  }, [isConnected, screen, prefillGameId, user?.pubkey]);
+  }, [isConnected, screen, prefillGameId, user?.pubkey, hasPrizesAndPractice]);
+
+  // Taken off the list in the middle of a Practice game: back to the lobby.
+  const inPractice = gameSession?.mode === "practice";
+  useEffect(() => {
+    if (!inPractice || hasPrizesAndPractice) return;
+    setGameSession(null);
+    setScreen((current) => (current === "game" ? "lobby" : current));
+  }, [inPractice, hasPrizesAndPractice]);
 
   // Reads wait for the signer to confirm the account. When it answers only
   // after they gave up, the effects that start them run again.
@@ -638,12 +654,18 @@ function App() {
     };
   }, [isConnected, user?.pubkey, lateSignerAnswers]);
 
+  // Asked for early: prize tiles count games as they load, so the ledger should
+  // be running before the first ones arrive.
+  useEffect(() => {
+    loadListedKeys().catch(() => {});
+  }, []);
+
   // Anonymous players have no prize tiles. Keeping the account starts them.
   useEffect(() => {
-    if (!isConnected || !user?.pubkey || isAnonymous) return;
+    if (!isConnected || !user?.pubkey || !hasPrizesAndPractice) return;
     void startPrizeLedger(user.pubkey);
     return stopPrizeLedger;
-  }, [isConnected, user?.pubkey, isAnonymous, lateSignerAnswers]);
+  }, [isConnected, user?.pubkey, hasPrizesAndPractice, lateSignerAnswers]);
 
   const handleConnected = () => {
     setScreen("lobby");
@@ -810,7 +832,7 @@ function App() {
             onOpenWalletSettings={isAnonymous ? undefined : handleOpenWalletSettings}
             onOpenProfileSettings={isAnonymous ? undefined : handleOpenProfileSettings}
             onOpenAbout={handleOpenAbout}
-            onOpenPrizeTiles={isAnonymous ? undefined : handleOpenPrizeTiles}
+            onOpenPrizeTiles={hasPrizesAndPractice ? handleOpenPrizeTiles : undefined}
             onOpenRules={handleOpenRules}
             connectionMethod={authMethod}
             relayCount={relayCount}
@@ -820,8 +842,8 @@ function App() {
           />
           <Lobby
             onGameStart={handleGameStart}
-            onStartPractice={isAnonymous ? undefined : handleStartPractice}
-            onResumePractice={isAnonymous ? undefined : handleResumePractice}
+            onStartPractice={hasPrizesAndPractice ? handleStartPractice : undefined}
+            onResumePractice={hasPrizesAndPractice ? handleResumePractice : undefined}
             onToast={showToast}
             onZapSent={handleZapSent}
             onOpenWallet={isAnonymous ? undefined : handleOpenWalletSettings}
@@ -829,7 +851,7 @@ function App() {
             walletChecking={walletChecking}
             prefillGameId={prefillGameId}
             prefillError={prefillError}
-            onOpenPrizeTiles={isAnonymous ? undefined : handleOpenPrizeTiles}
+            onOpenPrizeTiles={hasPrizesAndPractice ? handleOpenPrizeTiles : undefined}
           />
         </>
       )}
@@ -861,7 +883,7 @@ function App() {
             onOpenWalletSettings={isAnonymous ? undefined : handleOpenWalletSettings}
             onOpenProfileSettings={isAnonymous ? undefined : handleOpenProfileSettings}
             onOpenAbout={handleOpenAbout}
-            onOpenPrizeTiles={isAnonymous ? undefined : handleOpenPrizeTiles}
+            onOpenPrizeTiles={hasPrizesAndPractice ? handleOpenPrizeTiles : undefined}
             onOpenRules={handleOpenRules}
             connectionMethod={authMethod}
             relayCount={relayCount}
@@ -878,9 +900,9 @@ function App() {
                 ? gameSession.practiceDifficulty
                 : undefined
             }
-            onStartPractice={isAnonymous ? undefined : handleStartPractice}
+            onStartPractice={hasPrizesAndPractice ? handleStartPractice : undefined}
             threadRequest={gameSession.threadRequest}
-            onOpenPrizeTiles={isAnonymous ? undefined : handleOpenPrizeTiles}
+            onOpenPrizeTiles={hasPrizesAndPractice ? handleOpenPrizeTiles : undefined}
             onToast={showToast}
             onOpenCreatorZap={isAnonymous ? undefined : handleOpenCreatorZap}
             onOpenWalletSettings={isAnonymous ? undefined : handleOpenWalletSettings}
@@ -973,7 +995,7 @@ function App() {
         )}
       </Suspense>
 
-      <PrizeTilesModal open={showPrizeTiles} onClose={handleClosePrizeTiles} />
+      <PrizeTilesModal open={showPrizeTiles && hasPrizesAndPractice} onClose={handleClosePrizeTiles} />
       <GameRulesModal open={showRules} onClose={handleCloseRules} />
 
       <AboutModal

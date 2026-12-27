@@ -1,7 +1,7 @@
 import { TbPencil } from "react-icons/tb";
 import "./ComposeFab.css";
 
-/** Opens the note composer, for keys listed in the site's nostr.json. */
+/** Opens the note composer, for the announcer's key only. */
 export default function ComposeFab({ onClick }: { onClick: () => void }) {
   return (
     <button

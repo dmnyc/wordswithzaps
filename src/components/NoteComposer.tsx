@@ -1,9 +1,9 @@
 /**
  * Write a standalone kind 1 note, such as an announcement from the app, laid
- * out like Sidecar's basic composer. Only keys in the site's nostr.json get
- * the button for it (hooks/useIsAnnouncer.ts). The editor, mentions, emoji and images are the reply
- * composer's; this adds who is posting, a preview, the post options and a
- * receipt. Nothing is saved: closing it discards the note.
+ * out like Sidecar's basic composer. Only the announcer's key gets the button
+ * for it (settings/earlyAccess.ts). The editor, mentions, emoji and images are
+ * the reply composer's; this adds who is posting, a preview, the post options
+ * and a receipt. Nothing is saved: closing it discards the note.
  */
 import { useEffect, useState } from "react";
 import { nip19 } from "nostr-tools";

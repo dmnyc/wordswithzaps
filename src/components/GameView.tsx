@@ -64,6 +64,7 @@ import {
 import { updateGamestrAfterGame, isGamePublished } from "../nostr/gamestr";
 import { PRIZE_TEST_BUILD, getPrizeLedger, markPrizesSent } from "../prizes/prizeStore";
 import { gamestrPrizeIds } from "../prizes/rules";
+import { EARLY_ACCESS } from "../settings/earlyAccess";
 import ZapNudgeModal from "./ZapNudgeModal";
 import { NudgeModal } from "./NudgeModal";
 import {
@@ -1803,7 +1804,10 @@ export function GameView({
     try {
       // Prize tiles earned since the last score go out with this one. Test
       // builds keep a separate ledger and never send prize IDs to Gamestr.
-      const prizeIds = PRIZE_TEST_BUILD ? [] : gamestrPrizeIds(getPrizeLedger());
+      // Early access holds them back too: scores are public, and the IDs go
+      // out with the first score after the release.
+      const prizeIds =
+        PRIZE_TEST_BUILD || EARLY_ACCESS ? [] : gamestrPrizeIds(getPrizeLedger());
       const eventId = await updateGamestrAfterGame(
         gameId,
         outcome,
