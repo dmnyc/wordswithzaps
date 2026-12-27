@@ -94,17 +94,9 @@
 }
 
 .prize-card-next-text {
-    /* The level, then what it takes, on their own lines so neither wraps oddly. */
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
     font-size: 14px;
-    line-height: 1.4;
-    color: #b0b0b0;
-}
-
-.prize-card-next-text b {
     font-weight: 600;
+    line-height: 1.4;
     color: #fff;
 }
 
