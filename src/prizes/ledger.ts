@@ -153,7 +153,7 @@ export function tallyGame(
     const turn = firstTurn + i;
     if (turn < 0) return;
     if (entry.word.startsWith("(")) {
-      // "(PASS)" or "(EXCHANGE n)"
+      // "(PASS)", "(EXCHANGE n)" or "(HINT)"
       passOrSwap.add(turn);
       return;
     }

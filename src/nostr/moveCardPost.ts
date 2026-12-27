@@ -15,8 +15,9 @@ import { DEFAULT_BLOSSOM_SERVER, uploadToBlossom } from "./blossom";
 
 export interface MediaAttachment {
   url: string;
-  sha256: string;
-  size: number;
+  /** Unknown for a picture attached by its link. */
+  sha256?: string;
+  size?: number;
   mime: string;
   dim: string;
   alt: string;
@@ -112,8 +113,8 @@ export function imetaTag(media: MediaAttachment): string[] {
     "imeta",
     `url ${media.url}`,
     `m ${media.mime}`,
-    `x ${media.sha256}`,
-    `size ${media.size}`,
+    ...(media.sha256 ? [`x ${media.sha256}`] : []),
+    ...(media.size ? [`size ${media.size}`] : []),
     `dim ${media.dim}`,
     ...(media.blurhash ? [`blurhash ${media.blurhash}`] : []),
     ...(media.alt ? [`alt ${media.alt}`] : []),

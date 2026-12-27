@@ -10,7 +10,7 @@ export interface TurnShareSummary {
   points: number;
   isFirstMove: boolean;
   kind: "move" | "skip";
-  skipReason?: "pass" | "swap";
+  skipReason?: "pass" | "swap" | "hint";
   /** All 7 tiles played (Zapathon). */
   bingo?: boolean;
   /** Points from zap squares this move covered. */
@@ -66,8 +66,11 @@ export function buildTurnShareText(
     return `I'm challenging ${target} to play #WordsWithZaps.\n\n${action}\n\nJoin or start a new game here:\n\n${gameLink}`;
   }
   if (summary.kind === "skip") {
-    const action = summary.skipReason === "swap" ? "swapped tiles" : "passed my turn";
     const turnLine = mention ? `Over to you, ${mention}!` : "Over to you!";
+    if (summary.skipReason === "hint") {
+      return `I'm stuck, so I used my turn to ask for a hint in #WordsWithZaps.\n\n${turnLine}\n\n${gameLink}`;
+    }
+    const action = summary.skipReason === "swap" ? "swapped tiles" : "passed my turn";
     return `I just ${action} in #WordsWithZaps.\n\n${turnLine}\n\n${gameLink}`;
   }
   const turnLine = mention ? `It's your turn, ${mention}!` : "It's your turn!";
@@ -92,6 +95,7 @@ export function buildTurnZapMessage(summary: TurnShareSummary): string {
     return `Challenged you to #WordsWithZaps! Played ${word} for ${pointsLabel}.`;
   }
   if (summary.kind === "skip") {
+    if (summary.skipReason === "hint") return "Asked for a hint in #WordsWithZaps — over to you!";
     return summary.skipReason === "swap"
       ? "Swapped tiles in #WordsWithZaps — over to you!"
       : "Passed my turn in #WordsWithZaps — over to you!";

@@ -1,3 +1,4 @@
+import { BrandArt } from "./BrandArt";
 import "./ZTileLoader.css";
 
 type LoaderSize = "xs" | "sm" | "md";
@@ -24,13 +25,7 @@ export function ZTileLoader({ size = "md", className = "" }: ZTileLoaderProps) {
     >
       <span className="ztile-loader-inner">
         <span className="ztile-loader-face ztile-loader-front">
-          <img
-            src="/assets/z-tile.svg"
-            alt=""
-            width={px}
-            height={px}
-            aria-hidden="true"
-          />
+          <BrandArt name="z-tile" width={px} height={px} aria-hidden="true" />
         </span>
         <span className="ztile-loader-face ztile-loader-back" />
       </span>

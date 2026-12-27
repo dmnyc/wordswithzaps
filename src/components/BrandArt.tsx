@@ -8,7 +8,8 @@ type BrandArtName =
   | "zapathon"
   | "bonus_word"
   | "victory"
-  | "game_over";
+  | "game_over"
+  | "z-tile";
 
 type BrandArtProps = Omit<ImgHTMLAttributes<HTMLImageElement>, "src"> & {
   name: BrandArtName;

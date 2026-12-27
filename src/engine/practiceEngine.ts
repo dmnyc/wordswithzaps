@@ -1,7 +1,8 @@
 import type { BoardTile } from "../types/game";
 import type { PracticeDifficulty } from "../prizes/ledger";
 import { getDictionary } from "./Dictionary";
-import { chooseComputerDecision, type ComputerDecision } from "./MoveFinder";
+import { chooseComputerDecision, findAllMoves, type ComputerDecision } from "./MoveFinder";
+import { pickHintSquare, type HintSquare } from "./hint";
 import { WordTrie } from "./WordTrie";
 import type {
   PracticeWorkerRequest,
@@ -9,7 +10,7 @@ import type {
 } from "./practiceWorker";
 
 interface PendingRequest {
-  resolve: (decision: ComputerDecision) => void;
+  resolve: (answer: PracticeWorkerResponse) => void;
   reject: (err: Error) => void;
 }
 
@@ -75,11 +76,11 @@ function ensureWorkerReady(): Promise<void> {
         resolve();
         return;
       }
-      if (msg.type === "decision") {
+      if (msg.type === "decision" || msg.type === "hint") {
         const req = pending.get(msg.requestId);
         if (req) {
           pending.delete(msg.requestId);
-          req.resolve(msg.decision);
+          req.resolve(msg);
         }
         return;
       }
@@ -126,6 +127,20 @@ export function warmUpPracticeEngine(): void {
   });
 }
 
+/** Ask the worker, starting it if needed. */
+async function askWorker(
+  request: (requestId: number) => PracticeWorkerRequest,
+): Promise<PracticeWorkerResponse> {
+  await ensureWorkerReady();
+  if (!worker) throw new Error("Worker unavailable");
+  const requestId = nextRequestId++;
+  const activeWorker = worker;
+  return new Promise((resolve, reject) => {
+    pending.set(requestId, { resolve, reject });
+    activeWorker.postMessage(request(requestId));
+  });
+}
+
 /**
  * Compute the computer's next turn off the main thread (via Web Worker when
  * available, with a direct fallback for non-Worker environments).
@@ -142,29 +157,41 @@ export async function computeComputerDecision(
   }
 
   try {
-    await ensureWorkerReady();
-    if (!worker) {
-      throw new Error("Worker unavailable");
-    }
-    const requestId = nextRequestId++;
-    const activeWorker = worker;
-    return await new Promise<ComputerDecision>((resolve, reject) => {
-      pending.set(requestId, { resolve, reject });
-      const req: PracticeWorkerRequest = {
-        type: "decide",
-        requestId,
-        board,
-        rack,
-        tileBagLength,
-        difficulty,
-      };
-      activeWorker.postMessage(req);
-    });
+    const answer = await askWorker((requestId) => ({
+      type: "decide",
+      requestId,
+      board,
+      rack,
+      tileBagLength,
+      difficulty,
+    }));
+    if (answer.type !== "decision") throw new Error("Unexpected answer");
+    return answer.decision;
   } catch {
     // If Worker instantiation fails in restricted browsers, run locally.
     const trie = getFallbackTrie();
     return chooseComputerDecision(board, rack, tileBagLength, difficulty, trie);
   }
+}
+
+/** A square where a word fits, or null when none does. */
+export async function computeHintSquare(
+  board: Record<string, string | BoardTile>,
+  rack: string[],
+): Promise<HintSquare> {
+  // An empty word list would look like "nothing fits".
+  while (!getDictionary().isLoaded()) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  if (typeof Worker !== "undefined") {
+    try {
+      const answer = await askWorker((requestId) => ({ type: "hint", requestId, board, rack }));
+      if (answer.type === "hint") return answer.square;
+    } catch {
+      // No worker here: run locally.
+    }
+  }
+  return pickHintSquare(findAllMoves(board, rack, getFallbackTrie()), board);
 }
 
 export function disposePracticeEngine(): void {

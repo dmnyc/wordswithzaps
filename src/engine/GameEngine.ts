@@ -1,3 +1,4 @@
+import { HINT_WORD } from "./hint";
 import { v4 as uuidv4 } from "uuid";
 import type {
   GameState,
@@ -248,6 +249,27 @@ export class GameEngine {
     playerPubkey: string,
     previousEventId: string,
   ): GameState {
+    return this.skipTurn(state, playerPubkey, previousEventId, "(PASS)");
+  }
+
+  /**
+   * Spend the turn on a hint. Not a pass: it never counts toward the two
+   * passes in a row that end a game.
+   */
+  static applyHint(
+    state: GameState,
+    playerPubkey: string,
+    previousEventId: string,
+  ): GameState {
+    return this.skipTurn(state, playerPubkey, previousEventId, HINT_WORD);
+  }
+
+  private static skipTurn(
+    state: GameState,
+    playerPubkey: string,
+    previousEventId: string,
+    word: string,
+  ): GameState {
     const opponent = this.getOpponent(state, playerPubkey);
     const now = Date.now();
     const priorHistory = this.withPreviousTurnTimestamp(state);
@@ -266,7 +288,7 @@ export class GameEngine {
           ...priorHistory,
           {
             player: playerPubkey,
-            word: "(PASS)",
+            word,
             score: 0,
             coords: [],
             timestamp: now,

@@ -165,6 +165,49 @@
     -webkit-user-select: all;
 }
 
+.tc-offers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.tc-offer {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid rgba(255, 204, 0, 0.6);
+    border-radius: 999px;
+    background: rgba(255, 204, 0, 0.1);
+    color: #ffcc00;
+}
+
+.tc-offer button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.tc-offer button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.tc-offer .tc-offer-attach {
+    padding: 0 4px 0 12px;
+}
+
+.tc-offer .tc-offer-keep {
+    padding: 0 12px 0 6px;
+}
+
 .tc-row {
     display: flex;
     align-items: center;
