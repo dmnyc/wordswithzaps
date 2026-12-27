@@ -118,11 +118,8 @@
 
 .opponent-search-nip05 {
     font-size: 12px;
-    color: #68d391;
+    color: #9a9a9a;
     margin-bottom: 2px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 
 .opponent-search-pubkey {

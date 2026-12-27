@@ -112,9 +112,6 @@
 .player-profile-nip05 {
     font-size: 13px;
     color: #9a9a9a;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .player-profile-npub {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { NostrProfile } from "../types/nostr";
 import { normalizePubkey, searchProfiles } from "../nostr/profiles";
 import { ZTileLoader } from "./ZTileLoader";
+import Nip05 from "./Nip05";
 import UserAvatar from "./UserAvatar";
 import "./OpponentSearch.css";
 
@@ -209,9 +210,11 @@ export function OpponentSearch({
                     {getDisplayName(profile)}
                   </div>
                   {profile.nip05 && (
-                    <div className="opponent-search-nip05">
-                      nip05: {profile.nip05}
-                    </div>
+                    <Nip05
+                      address={profile.nip05}
+                      pubkey={profile.pubkey}
+                      className="opponent-search-nip05"
+                    />
                   )}
                   <div className="opponent-search-pubkey">
                     {getTruncatedPubkey(profile.pubkey)}

@@ -5,6 +5,7 @@ import type { NostrProfile } from "../types/nostr";
 import Modal from "./Modal";
 import MuteReason from "./MuteReason";
 import ProfileZapModal from "./ProfileZapModal";
+import Nip05 from "./Nip05";
 import UserAvatar from "./UserAvatar";
 import { nostrClientById, profileLinkIn } from "../utils/nostrClients";
 import { getDefaultNostrClient } from "../settings/appSettings";
@@ -214,7 +215,7 @@ export function PlayerProfileModal({
         <div className="player-profile-identity">
           <div className="player-profile-name">{displayName}</div>
           {profile?.nip05 && (
-            <div className="player-profile-nip05">{profile.nip05}</div>
+            <Nip05 address={profile.nip05} pubkey={pubkey} className="player-profile-nip05" />
           )}
           <button
             className="player-profile-npub"
