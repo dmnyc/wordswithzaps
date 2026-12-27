@@ -43,6 +43,7 @@ export default function ComposerDemo() {
         // ?delay=3 shows the send countdown; 0 keeps the editor tests instant.
         sendDelaySeconds={Number(new URLSearchParams(window.location.search).get("delay")) || 0}
         mentionCandidates={PEOPLE}
+        gifWords={["QI", "GLOW", "RELAY"]}
         onPost={async (text) => {
           window.__wwzPosted?.push(text);
           return { relays: ["wss://demo.relay"] };

@@ -104,6 +104,7 @@ import {
   normalizeTimestampSeconds,
   type GameScorePreview,
 } from "../utils/userGames";
+import { latestWords } from "../utils/moveHistory";
 import { useUserGames } from "../hooks/useUserGames";
 import { patchUserGameState } from "../stores/userGamesStore";
 import { computeGameEndStats, type GameEndStats } from "../utils/gameStats";
@@ -2825,6 +2826,7 @@ export function GameView({
           gameThread={gameThread}
           myPubkey={myPubkey}
           opponentPubkey={opponentPubkey || undefined}
+          latestWords={latestWords(gameState.scoring.history)}
           onThreadUpdated={setGameThread}
           onToast={onToast}
         />

@@ -52,6 +52,7 @@ import { createMentionEditor, type MentionEditor } from "../composer/mentionEdit
 import UserAvatar from "./UserAvatar";
 import { TbPhoto, TbPlus, TbX } from "react-icons/tb";
 import { EmojiButton, EmojiPanel } from "./EmojiPicker";
+import { GifButton, GifPanel } from "./GifPicker";
 import ComposerImages from "./ComposerImages";
 import { attachableImageLinks, loadImageLink, withoutImageLink } from "../composer/imageLinks";
 import { IMAGE_TYPES, prepareImage } from "../composer/imagePrep";
@@ -144,6 +145,8 @@ export interface ThreadComposerProps {
   showCount?: boolean;
   /** Adds Write and Preview tabs; the preview also shows during the countdown. */
   renderPreview?: (text: string, images: StagedImage[]) => React.ReactNode;
+  /** Offers GIFs, starting with ones for these words (the game's latest). */
+  gifWords?: string[];
   /** Extra buttons after the emoji button, and what they open under the row. */
   tools?: React.ReactNode;
   toolPanel?: React.ReactNode;
@@ -206,6 +209,7 @@ export default function ThreadComposer({
   noun = "reply",
   showCount = false,
   renderPreview,
+  gifWords,
   tools,
   toolPanel,
   onCancel,
@@ -217,6 +221,7 @@ export default function ThreadComposer({
   const editorElRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<MentionEditor | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [gifsOpen, setGifsOpen] = useState(false);
   const timerRef = useRef<number | null>(null);
   const sendingRef = useRef(false);
   const textRef = useRef(text);
@@ -798,9 +803,22 @@ export default function ThreadComposer({
         </button>
         <EmojiButton
           open={emojiOpen}
-          onToggle={() => setEmojiOpen((o) => !o)}
+          onToggle={() => {
+            setEmojiOpen((o) => !o);
+            setGifsOpen(false);
+          }}
           disabled={disabled || busy || showPreview}
         />
+        {gifWords && (
+          <GifButton
+            open={gifsOpen}
+            onToggle={() => {
+              setGifsOpen((o) => !o);
+              setEmojiOpen(false);
+            }}
+            disabled={disabled || busy || images.length + adding >= MAX_IMAGES}
+          />
+        )}
         {tools}
       </div>
       {toolPanel}
@@ -841,6 +859,17 @@ export default function ThreadComposer({
           </>
         )}
       </div>
+      {gifsOpen && gifWords && !busy && (
+        <GifPanel
+          words={gifWords}
+          onPick={(gif) => {
+            stageLinkedImage(draftKey, gif);
+            setPhase({ kind: "idle" });
+            setGifsOpen(false);
+          }}
+          onClose={() => setGifsOpen(false)}
+        />
+      )}
       {emojiOpen && (
         <EmojiPanel
           onPick={(emoji) => {

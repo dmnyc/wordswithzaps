@@ -1121,3 +1121,12 @@ export function formatMoveTimeRange(
 
 
 
+
+/** The main words of the last few moves, newest first. */
+export function latestWords(history: MoveHistory[], count = 3): string[] {
+  return history
+    .filter((entry) => entry.coords.length > 0)
+    .slice(-count)
+    .reverse()
+    .map((entry) => entry.word.split(",")[0].trim());
+}
