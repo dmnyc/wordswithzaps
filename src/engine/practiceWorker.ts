@@ -1,7 +1,8 @@
 import type { BoardTile } from "../types/game";
 import type { PracticeDifficulty } from "../prizes/ledger";
-import { chooseComputerDecision, findAllMoves, type ComputerDecision } from "./MoveFinder";
+import { findAllMoves, type ComputerDecision } from "./MoveFinder";
 import { pickHintSquare, type HintSquare } from "./hint";
+import { chooseTurn } from "./strongPlayer";
 import { WordTrie } from "./WordTrie";
 
 export type PracticeWorkerRequest =
@@ -93,7 +94,7 @@ self.onmessage = (event: MessageEvent<PracticeWorkerRequest>) => {
         return;
       }
       const start = performance.now();
-      const decision = chooseComputerDecision(
+      const decision = chooseTurn(
         msg.board,
         msg.rack,
         msg.tileBagLength,

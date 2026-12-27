@@ -6,7 +6,7 @@ import {
 } from "../settings/appSettings";
 import type { GameStatus } from "../types/game";
 import type { PracticeDifficulty } from "../prizes/ledger";
-import { getComputerLabel } from "../practice/practiceStore";
+import { getComputerLabel, getComputerName, getNextDifficulty } from "../practice/practiceStore";
 import type { GameEndStats } from "../utils/gameStats";
 import { MEDIA_SLOT, withMediaLine, type MediaAttachment } from "../nostr/moveCardPost";
 import BrandArt from "./BrandArt";
@@ -317,11 +317,9 @@ export function GameOverModal({
 
   const nextPracticeDifficulty: PracticeDifficulty | null =
     isPractice && iWon && !isAbandoned
-      ? practiceDifficulty === "easy"
-        ? "medium"
-        : practiceDifficulty === "medium"
-          ? "hard"
-          : null
+      ? practiceDifficulty
+        ? getNextDifficulty(practiceDifficulty)
+        : null
       : null;
 
   // Title
@@ -341,6 +339,9 @@ export function GameOverModal({
       }
       if (practiceDifficulty === "medium" && newPrizeIds.includes("word-nerd")) {
         return `You beat ${opponentLabel} and unlocked ${getComputerLabel("hard")}!`;
+      }
+      if (practiceDifficulty === "hard" && newPrizeIds.includes("genius")) {
+        return `You beat ${opponentLabel}… and woke up ${getComputerName("max")}.`;
       }
       return `You beat ${opponentLabel}!`;
     }
@@ -465,7 +466,7 @@ export function GameOverModal({
         <PrizeReveal
           ids={newPrizeIds}
           onOpenAll={onOpenPrizeTiles}
-          first={isPractice ? "get-good" : undefined}
+          first={isPractice ? (practiceDifficulty === "max" ? "great-wordsmith" : "get-good") : undefined}
         />
 
         {!isPractice && zapExchange && zapExchange.count > 0 && (

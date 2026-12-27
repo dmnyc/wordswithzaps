@@ -61,6 +61,9 @@ export interface DifficultyBandConfig {
   minScoreRatioOfBest?: number;
 }
 
+/** Everyone but Wordtron, who thinks ahead instead (strongPlayer.ts). */
+export type BandDifficulty = Exclude<PracticeDifficulty, "max">;
+
 /**
  * Practice difficulty tuning — kept in one place for easy adjustment.
  *
@@ -69,7 +72,7 @@ export interface DifficultyBandConfig {
  * - Medium: 60%–85% of valid moves.
  * - Hard: top 5% (at most top 3 moves) within 90% of the best available score.
  */
-export const DIFFICULTY_CONFIG: Record<PracticeDifficulty, DifficultyBandConfig> = {
+export const DIFFICULTY_CONFIG: Record<BandDifficulty, DifficultyBandConfig> = {
   easy: {
     minPercentile: 0,
     maxPercentile: 0.35,
@@ -578,7 +581,7 @@ export function findAllMoves(
  */
 export function getDifficultyBand(
   sortedMoves: FoundMove[],
-  difficulty: PracticeDifficulty,
+  difficulty: BandDifficulty,
 ): FoundMove[] {
   const n = sortedMoves.length;
   if (n === 0) return [];
@@ -614,7 +617,7 @@ export function getDifficultyBand(
  */
 export function pickMoveForDifficulty(
   sortedMoves: FoundMove[],
-  difficulty: PracticeDifficulty,
+  difficulty: BandDifficulty,
   rng: () => number = Math.random,
 ): FoundMove | null {
   const band = getDifficultyBand(sortedMoves, difficulty);
@@ -661,7 +664,7 @@ export function chooseComputerDecision(
   board: BoardMap,
   rack: string[],
   tileBagLength: number,
-  difficulty: PracticeDifficulty,
+  difficulty: BandDifficulty,
   trie: WordTrie,
   rng: () => number = Math.random,
   options?: FindMovesOptions,

@@ -4,7 +4,13 @@
  * right. The tile is redrawn here to match PrizeTile.css, since a canvas
  * can't draw the CSS one.
  */
-import { PRIZE_FAMILY_BY_ID, type PrizeFamily, type PrizeFamilyId } from "../prizes/catalog";
+import {
+  PRIZE_FAMILY_BY_ID,
+  isSingleTile,
+  tileMaterial,
+  type PrizeFamily, 
+  type PrizeFamilyId,
+} from "../prizes/catalog";
 import { PRIZE_SYMBOLS, type PrizeSymbolKey } from "../prizes/symbols";
 import { assertCanvasReadback } from "./canvasReadback";
 import {
@@ -48,16 +54,19 @@ export function prizeShortName(family: PrizeFamily, level: number): string {
   return name.startsWith(family.name) ? family.name : name;
 }
 
+/** "the Challenger Level 2", but "The Great Wordsmith" brings its own. */
+const withArticle = (name: string) => (name.startsWith("The ") ? name : `the ${name}`);
+
 /** Alt text for the image, for screen readers and the imeta tag. */
 export function prizeCardAlt(d: PrizeCardData): string {
   const { family, level, info } = familyAndLevel(d);
-  return `${d.playerName} earned the ${prizeFullName(family, level)} prize tile in Words With Zaps. ${info.goal}`;
+  return `${d.playerName} earned ${withArticle(prizeFullName(family, level))} prize tile in Words With Zaps. ${info.shareGoal ?? info.goal}`;
 }
 
 /** The post's starting text. The player can edit it before posting. */
 export function prizeShareText(d: EarnedPrize, link: string): string {
   const { family, level, info } = familyAndLevel(d);
-  return `I earned the ${prizeFullName(family, level)} prize tile in #WordsWithZaps.\n\n${info.goal}\n\n${link}`;
+  return `I earned ${withArticle(prizeFullName(family, level))} prize tile in #WordsWithZaps.\n\n${info.shareGoal ?? info.goal}\n\n${link}`;
 }
 
 /** The same for several tiles in one post. The picture names them. */
@@ -165,9 +174,10 @@ const SYMBOL_COLOR: Record<number, string> = { 1: "#24282e", 2: "#ffffff", 3: "#
 export function prizeSymbolSvg(family: PrizeFamily, level: number, width: number, height: number): string {
   const key: PrizeSymbolKey = family.levels[level - 1].symbol ?? family.symbol;
   const symbol = PRIZE_SYMBOLS[key];
-  const legendary = level === 4;
+  const material = tileMaterial(family, level);
+  const legendary = material === 4;
   const [vx, vy, vw, vh] = symbol.viewBox.split(/\s+/).map(Number);
-  const paint = legendary ? "url(#irid)" : SYMBOL_COLOR[level];
+  const paint = legendary ? "url(#irid)" : SYMBOL_COLOR[material];
   const defs = legendary
     ? `<defs><linearGradient id="irid" gradientUnits="userSpaceOnUse" x1="${vx}" y1="${vy}" x2="${vx + vw}" y2="${vy + vh}">` +
       '<stop offset="0" stop-color="#fff"/><stop offset=".3" stop-color="#cfe9ff"/><stop offset=".55" stop-color="#e7d2ff"/>' +
@@ -209,21 +219,23 @@ export function drawPrizeTile(
 ) {
   // Sizes scale with the tile (52px is the design size); shadows, rings and
   // highlight lines stay in plain px, as box-shadow does in PrizeTile.css.
+  const look = tileMaterial(family, level);
+  const pips = isSingleTile(family) ? 0 : level;
   const u = size / 52;
   const r = 7 * u;
   const { c, a, b } = family.color;
 
   // Outer shadow (legendary: the gold ring and its glow instead).
   ctx.save();
-  if (level === 4) {
+  if (look === 4) {
     ctx.shadowColor = "rgba(255, 204, 0, 0.4)";
     ctx.shadowBlur = 12;
     roundRect(ctx, x - 1.5, y - 1.5, size + 3, size + 3, r + 1.5);
     ctx.fillStyle = "rgba(255, 204, 0, 0.9)";
     ctx.fill();
   } else {
-    ctx.shadowColor = level === 1 ? "rgba(0, 0, 0, 0.55)" : level === 2 ? "rgba(0, 0, 0, 0.65)" : "rgba(0, 0, 0, 0.6)";
-    ctx.shadowBlur = level === 1 ? 5 : 6;
+    ctx.shadowColor = look === 1 ? "rgba(0, 0, 0, 0.55)" : look === 2 ? "rgba(0, 0, 0, 0.65)" : "rgba(0, 0, 0, 0.6)";
+    ctx.shadowBlur = look === 1 ? 5 : 6;
     ctx.shadowOffsetY = 2;
     roundRect(ctx, x, y, size, size, r);
     ctx.fillStyle = "#000";
@@ -237,7 +249,7 @@ export function drawPrizeTile(
 
   // Material.
   const lin = (deg: number, stops: [number, string][]) => cssLinear(ctx, x, y, size, size, deg, stops);
-  if (level === 1) {
+  if (look === 1) {
     ctx.fillStyle = lin(145, [
       [0, "#f2f4f7"],
       [0.3, "#c4cad2"],
@@ -253,7 +265,7 @@ export function drawPrizeTile(
       [0.88, rgba(b, 0)],
     ]);
     ctx.fillRect(x, y, size, size);
-  } else if (level === 2) {
+  } else if (look === 2) {
     ctx.fillStyle = lin(145, [
       [0, mix(c, 0.55, "white")],
       [0.28, c],
@@ -262,7 +274,7 @@ export function drawPrizeTile(
       [1, mix(c, 0.25, "black")],
     ]);
     ctx.fillRect(x, y, size, size);
-  } else if (level === 3) {
+  } else if (look === 3) {
     ctx.fillStyle = lin(145, [
       [0, "#ffffff"],
       [0.18, "#cfe9ff"],
@@ -290,9 +302,9 @@ export function drawPrizeTile(
   const sh = 9 * u;
   const sy = y + size - sh;
   ctx.fillStyle =
-    level === 2
+    look === 2
       ? cssLinear(ctx, x, sy, size, sh, 180, [[0, "#eef1f5"], [1, "#8b929c"]])
-      : level === 4
+      : look === 4
         ? cssLinear(ctx, x, sy, size, sh, 90, [
             [0, "#cfe9ff"],
             [0.25, "#e7d2ff"],
@@ -306,9 +318,9 @@ export function drawPrizeTile(
   ctx.fillRect(x, sy, size, 1);
   const pip = 3.5 * u;
   const gap = 3 * u;
-  const pipsW = level * pip + (level - 1) * gap;
-  ctx.fillStyle = level === 2 ? mix(c, 0.6, "black") : level === 4 ? "#2a2140" : "rgba(255, 255, 255, 0.92)";
-  for (let i = 0; i < level; i++) {
+  const pipsW = pips * pip + (pips - 1) * gap;
+  ctx.fillStyle = look === 2 ? mix(c, 0.6, "black") : look === 4 ? "#2a2140" : "rgba(255, 255, 255, 0.92)";
+  for (let i = 0; i < pips; i++) {
     ctx.beginPath();
     ctx.arc(x + (size - pipsW) / 2 + i * (pip + gap) + pip / 2, sy + sh / 2, pip / 2, 0, Math.PI * 2);
     ctx.fill();
@@ -318,7 +330,7 @@ export function drawPrizeTile(
   if (symbol && symbol.naturalWidth > 0) {
     const [bw, bh] = symbolBox(family, level).map((v) => v * u);
     ctx.save();
-    if (level === 2) {
+    if (look === 2) {
       ctx.shadowColor = "rgba(0, 0, 0, 0.5)";
       ctx.shadowBlur = 1;
       ctx.shadowOffsetY = 1;
@@ -338,8 +350,8 @@ export function drawPrizeTile(
   ctx.restore();
 
   // Inset top highlight.
-  if (level < 4) {
-    const alpha = level === 1 ? 0.75 : level === 2 ? 0.5 : 0.9;
+  if (look < 4) {
+    const alpha = look === 1 ? 0.75 : look === 2 ? 0.5 : 0.9;
     insetTopLine(ctx, x, y, size, size, r, 1, `rgba(255, 255, 255, ${alpha})`);
   }
 }
@@ -435,11 +447,11 @@ export function drawPrizeCard(ctx: CanvasRenderingContext2D, d: PrizeCardData, i
 
   ctx.fillStyle = YELLOW;
   ctx.font = `700 44px ${FONT}`;
-  ctx.fillText(`Level ${level}`, rx, 297);
+  ctx.fillText(isSingleTile(family) ? "Secret prize tile" : `Level ${level}`, rx, 297);
 
   ctx.fillStyle = "#d0d0d0";
   ctx.font = `500 26px ${FONT}`;
-  wrapLines(ctx, info.goal, rw, 5).forEach((line, i) => ctx.fillText(line, rx, 360 + i * 34));
+  wrapLines(ctx, info.shareGoal ?? info.goal, rw, 5).forEach((line, i) => ctx.fillText(line, rx, 360 + i * 34));
 
   drawFooter(ctx, rx, rx + rw, H - 30);
 }

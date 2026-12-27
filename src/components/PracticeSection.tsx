@@ -7,8 +7,10 @@ import {
   getComputerPicture,
   getDefaultPracticeDifficulty,
   getDifficultyStatuses,
+  isComputerPlayCollapsed,
   isUntouchedSession,
   loadPracticeSession,
+  setComputerPlayCollapsed,
   subscribePracticeSession,
   type PracticeSessionData,
 } from "../practice/practiceStore";
@@ -39,12 +41,14 @@ export function PracticeSection({
     statuses.find((s) => s.difficulty === picked && s.unlocked)?.difficulty ??
     defaultDifficulty;
   const [chooserOpen, setChooserOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => isComputerPlayCollapsed(pubkey));
   const [savedSession, setSavedSession] = useState<PracticeSessionData | null>(
     () => loadPracticeSession(pubkey),
   );
 
   useEffect(() => {
     setSavedSession(loadPracticeSession(pubkey));
+    setCollapsed(isComputerPlayCollapsed(pubkey));
     return subscribePracticeSession(() => {
       setSavedSession(loadPracticeSession(pubkey));
     });
@@ -87,6 +91,58 @@ export function PracticeSection({
       </span>
     </>
   );
+
+  // All three beaten: Wordtron shows up. Play any of them, or fold the section away.
+  const wordtron = statuses.find((s) => s.difficulty === "max");
+  if (!activeSaved && wordtron) {
+    return (
+      <section className="practice-section" aria-labelledby="computer-play-heading">
+        <h2 id="computer-play-heading">
+          <button
+            type="button"
+            className={`practice-collapse${collapsed ? "" : " open"}`}
+            aria-expanded={!collapsed}
+            onClick={() => {
+              setCollapsed(!collapsed);
+              setComputerPlayCollapsed(pubkey, !collapsed);
+            }}
+          >
+            Computer Play
+            <TbChevronDown aria-hidden="true" />
+          </button>
+        </h2>
+        {!collapsed && (
+          <div className="practice-card">
+            <p className="practice-again">
+              {wordtron.beaten ? "You beat them all. Play again?" : "You beat all three. Or so you thought."}
+            </p>
+            {[wordtron, ...statuses.filter((s) => s !== wordtron)].map(({ difficulty, label }) => (
+              <div
+                key={difficulty}
+                className={`practice-row${difficulty === "max" ? " practice-boss" : ""}`}
+              >
+                <div className="practice-opponent">
+                  <UserAvatar src={getComputerPicture(difficulty)} className="practice-avatar" />
+                  <span className="practice-row-info">
+                    <span className="practice-row-name">{getComputerName(difficulty)}</span>
+                    <span className="practice-row-meta">{label}</span>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="practice-play-btn"
+                  aria-label={`Play ${getComputerName(difficulty)}`}
+                  onClick={() => onStartPractice(difficulty)}
+                >
+                  Play
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    );
+  }
 
   return (
     <section className="practice-section" aria-labelledby="computer-play-heading">

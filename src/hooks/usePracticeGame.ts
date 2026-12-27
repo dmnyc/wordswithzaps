@@ -29,6 +29,7 @@ const THINK_MS: Record<PracticeDifficulty, [number, number]> = {
   easy: [1400, 2600],
   medium: [1700, 3200],
   hard: [2000, 3800],
+  max: [2600, 3800],
 };
 const TILE_MS: [number, number] = [320, 620];
 const BEFORE_PLAY_MS: [number, number] = [500, 800];
