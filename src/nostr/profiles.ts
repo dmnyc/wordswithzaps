@@ -626,8 +626,8 @@ export async function updateProfileLightningAddress(
     existingMetadata = {
       display_name: defaultName,
       about: "Words With Zaps player",
-      picture: "https://www.wordswithzaps.top/assets/default-avatar.png",
-      banner: "https://www.wordswithzaps.top/assets/default-banner.png",
+      picture: "https://i.nostr.build/NfbS2gOmKYOfo52V.png",
+      banner: "https://i.nostr.build/NAxPhmBYGM68t3ca.png",
       website: "https://wordswithzaps.top",
     };
   }

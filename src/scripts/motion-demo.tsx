@@ -19,7 +19,7 @@ import {
   ZAPATHON_CELEBRATION_MS,
   ZapathonCelebration,
 } from "../components/Celebrations";
-import { BellFilledIcon } from "../components/icons/NotificationIcons";
+import { BellFilledIcon, BellIcon } from "../components/icons/NotificationIcons";
 
 const ME = "a".repeat(64);
 const OPPONENT = "b".repeat(64);
@@ -159,7 +159,11 @@ export default function MotionDemo() {
           <div className="motion-demo-row">
             <div className="notification-bell-wrap">
               <button className="notification-bell-btn" type="button" title="Notifications">
-                <BellFilledIcon className="notification-bell-icon" />
+                {unread > 0 ? (
+                  <BellFilledIcon className="notification-bell-icon active" />
+                ) : (
+                  <BellIcon className="notification-bell-icon" />
+                )}
                 <NotificationBadge count={unread} className="notification-badge-anchor" />
               </button>
             </div>
