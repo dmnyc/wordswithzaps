@@ -16,13 +16,15 @@ import NDK, {
 import { isAllowedRelayUrl } from "../utils/secureUrl";
 import { isAnonymousPubkey } from "../stores/anonymousStore";
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
-import { nip19, SimplePool } from "nostr-tools";
+import { nip19 } from "nostr-tools";
 import {
-  BunkerSigner,
   createNostrConnectURI,
   parseBunkerInput,
+  toBunkerURL,
   type BunkerPointer,
 } from "nostr-tools/nip46";
+import { startVisibleTimer, withVisibleTimeout } from "../utils/visibleTimeout";
+import { RemoteSession, SIGNER_PERMISSIONS, SIGNER_SILENT } from "./remoteSigner";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
 import {
   DEFAULT_RELAYS,
@@ -511,23 +513,15 @@ function signerAppInfo(): { name: string; url: string; image: string } {
 }
 
 /**
- * Connect with NIP-46 bunker URI using nostr-tools' BunkerSigner.
- *
- * Replaces the previous NDKNip46Signer path, which had no internal timeout
- * and no granularity around where in the handshake it was hanging. We now:
- *  - parse + validate the URI up front (fail fast on missing relays)
- *  - send connect() with a 30s budget (signer push notifications wake apps)
- *  - send get_public_key() with a separate 10s budget
- *  - bridge nostr-tools' signer into NDK via the existing BunkerSignerWrapper
- *  - report stage transitions so the UI can show actionable progress
+ * Pair with a remote signer from its bunker link. See remoteSigner.ts for how
+ * it copes with switching to the signer app and back.
  */
 export async function connectWithBunker(
   bunkerUri: string,
   localSignerKey?: string,
   options: ConnectWithBunkerOptions = {},
-): Promise<{ user: NDKUser; localKey: string }> {
+): Promise<{ user: NDKUser; localKey: string; bunkerUri: string }> {
   const { onStage } = options;
-  const ndk = getNDK();
 
   onStage?.("parsing");
   const bp = await parseBunkerInput(bunkerUri);
@@ -545,95 +539,132 @@ export async function connectWithBunker(
     : generateSecretKey();
 
   onStage?.("connecting");
-  const pool = newBunkerPool();
-  const signer = BunkerSigner.fromBunker(secretKey, bp, {
-    pool,
-    onauth: (authUrl: string) => {
-      onStage?.("auth-url", { authUrl });
-    },
-  });
+  const session = useRemoteSession(RemoteSession.forBunker(bp, secretKey));
 
   try {
     onStage?.("awaiting-approval");
-    // Bunker links come from the signer, so this is the only place to tell it
-    // which app is asking. Signers that don't read it ignore it.
-    await withTimeout(
-      signer.connect(signerAppInfo()),
-      30000,
-      "Signer approval",
-    );
-    const userPubkey = await withTimeout(
-      signer.getPublicKey(),
-      10000,
-      "Signer pubkey",
+    const userPubkey = await session.pair(signerAppInfo(), (authUrl) =>
+      onStage?.("auth-url", { authUrl }),
     );
 
     onStage?.("finalizing");
-    if (activeBunker?.pool === pool) activeBunker.signer = signer;
-    ndk.signer = new BunkerSignerWrapper(signer, userPubkey, ndk);
-    ndk.relayAuthDefaultPolicy = NDKRelayAuthPolicies.signIn({ ndk });
-
-    const user = ndk.getUser({ pubkey: userPubkey });
-    currentUser = user;
-
-    // Load user's NIP-65 relays immediately in parallel with profile fetch
-    loadUserRelays(user.pubkey).catch((err) =>
-      console.warn("Failed to load user relays:", err),
-    );
-
-    try {
-      await withTimeout(user.fetchProfile(), 10000, "Profile fetch");
-    } catch (err) {
-      console.warn("Failed to fetch profile:", err);
-    }
-
-    return { user, localKey: bytesToHex(secretKey) };
+    const user = await signInWithRemoteSession(session, userPubkey);
+    return {
+      user,
+      localKey: bytesToHex(secretKey),
+      // A name@domain address is looked up online. Keep what it stood for, so
+      // coming back doesn't depend on that server.
+      bunkerUri: bunkerUri.trim().startsWith("bunker://") ? bunkerUri : toBunkerURL(bp),
+    };
   } catch (err) {
-    // Close the signer and its relay sockets on a failed handshake.
-    try {
-      await signer.close();
-    } catch {
-      // ignore
-    }
-    if (activeBunker?.pool === pool) closeActiveBunker();
-    else pool.destroy();
+    closeRemoteSession(session);
     throw err;
   }
 }
 
-// The remote signer in use (or being connected). nostr-tools gives each
-// BunkerSigner its own relay pool, and closing the signer doesn't close those
-// sockets, so we own the pool and destroy it ourselves.
-let activeBunker: { signer: BunkerSigner | null; pool: SimplePool } | null =
-  null;
+/**
+ * Come back to an account paired earlier, without waiting for the signer: it
+ * may be asleep on a phone. It is asked who it is in the background, and
+ * otherwise only contacted when something needs signing.
+ */
+export function restoreBunkerSession(
+  bunkerUri: string,
+  localSignerKey: string,
+  pubkey: string,
+): NDKUser {
+  const session = useRemoteSession(
+    RemoteSession.forBunker(bunkerUri, hexToBytes(localSignerKey)),
+  );
+  const user = attachRemoteSession(session, pubkey);
+  user
+    .fetchProfile()
+    .catch((err) => console.warn("Failed to fetch profile:", err));
 
-function closeActiveBunker(): void {
-  const bunker = activeBunker;
-  activeBunker = null;
-  if (!bunker) return;
-  bunker.signer?.close().catch(() => {});
-  try {
-    bunker.pool.destroy();
-  } catch {
-    // ignore
-  }
+  // Until the signer answers, nothing is decrypted by itself (signerCheck.ts):
+  // a sleeping signer shouldn't wake up to a pile of requests.
+  const check = beginSignerCheck(pubkey);
+  let asking = false;
+  let done = false;
+  const ask = () => {
+    if (asking || done) return;
+    asking = true;
+    session
+      .getPublicKey()
+      .then(
+        (answered) => {
+          done = true;
+          stopListening();
+          check.answer(answered);
+        },
+        (err) => {
+          console.warn("[NIP-46] Signer hasn't answered yet:", err);
+          check.fail();
+        },
+      )
+      .finally(() => {
+        asking = false;
+      });
+  };
+  const stopListening = session.pool.onReturn(ask);
+  setTimeout(() => check.fail(), NIP07_SIGNER_TIMEOUT);
+  ask();
+
+  return user;
 }
 
-function newBunkerPool(): SimplePool {
-  closeActiveBunker();
-  const pool = new SimplePool();
-  activeBunker = { signer: null, pool };
-  return pool;
+/** Make the session's signer the app's signer. */
+function attachRemoteSession(session: RemoteSession, pubkey: string): NDKUser {
+  const ndk = getNDK();
+  ndk.signer = new RemoteSessionSigner(session, pubkey, ndk);
+  ndk.relayAuthDefaultPolicy = NDKRelayAuthPolicies.signIn({ ndk });
+
+  const user = ndk.getUser({ pubkey });
+  currentUser = user;
+
+  // Load user's NIP-65 relays immediately in parallel with profile fetch
+  loadUserRelays(user.pubkey).catch((err) =>
+    console.warn("Failed to load user relays:", err),
+  );
+  return user;
+}
+
+async function signInWithRemoteSession(
+  session: RemoteSession,
+  pubkey: string,
+): Promise<NDKUser> {
+  if (activeSession !== session) throw new Error("Sign-in was canceled");
+  endSignerCheck();
+  const user = attachRemoteSession(session, pubkey);
+  try {
+    await withTimeout(user.fetchProfile(), 10000, "Profile fetch");
+  } catch (err) {
+    console.warn("Failed to fetch profile:", err);
+  }
+  return user;
+}
+
+/** The remote signer in use, or being paired. */
+let activeSession: RemoteSession | null = null;
+
+function useRemoteSession(session: RemoteSession): RemoteSession {
+  activeSession?.close();
+  activeSession = session;
+  return session;
+}
+
+function closeRemoteSession(session: RemoteSession | null): void {
+  session?.close();
+  if (activeSession === session) activeSession = null;
 }
 
 let nostrConnectAbort: AbortController | null = null;
 
-/** Stop waiting for a nostrconnect (QR) sign-in and close its sockets. */
+/** Stop waiting for a remote signer to approve a sign-in, and close its sockets. */
 export function cancelNostrConnectSession(): void {
   nostrConnectAbort?.abort("canceled");
   nostrConnectAbort = null;
   activeNostrConnectSession = null;
-  if (!currentUser) closeActiveBunker();
+  if (!currentUser) closeRemoteSession(activeSession);
 }
 
 // Store for active nostrconnect session
@@ -657,17 +688,20 @@ export function generateNostrConnectURI(): {
   const clientPubkey = getPublicKey(secretKey);
   const secret = bytesToHex(generateSecretKey()).substring(0, 16);
 
-  // Use specific relays for nostrconnect - primal first for Primal app compatibility
+  // Primal first, for the Primal app. relay.nip46.com is made for signers (Amber
+  // uses it) and keeps answers for 10 minutes, so one given while this page was
+  // in the background is still there on return.
   const nostrConnectRelays = [
     "wss://relay.primal.net",
+    "wss://relay.nip46.com",
     "wss://relay.damus.io",
-    "wss://nos.lol",
   ];
 
   const uri = createNostrConnectURI({
     clientPubkey,
     relays: nostrConnectRelays,
     secret,
+    perms: SIGNER_PERMISSIONS,
     ...signerAppInfo(),
   });
 
@@ -682,7 +716,7 @@ export function generateNostrConnectURI(): {
 }
 
 /**
- * Wait for a nostrconnect response from remote signer using nostr-tools BunkerSigner
+ * Wait for a remote signer to answer the nostrconnect:// link.
  */
 export async function waitForNostrConnect(
   _localKeyHex: string,
@@ -693,79 +727,52 @@ export async function waitForNostrConnect(
   remotePubkey: string;
   bunkerPointer: BunkerPointer;
 }> {
-  const ndk = getNDK();
-
   if (!activeNostrConnectSession) {
     throw new Error("No active nostrconnect session");
   }
 
   const { uri, secretKey } = activeNostrConnectSession;
 
-  // Use nostr-tools BunkerSigner.fromURI which properly handles the nostrconnect flow.
   // An abort signal (rather than a plain timeout) lets cancelNostrConnect stop it.
-  const pool = newBunkerPool();
   const abort = new AbortController();
   nostrConnectAbort = abort;
-  const timer = setTimeout(() => abort.abort("timeout"), timeoutMs);
-  let bunkerSigner: BunkerSigner;
+  const session = useRemoteSession(
+    RemoteSession.forNostrConnect(uri, secretKey, abort.signal),
+  );
+  const stopTimer = startVisibleTimer(timeoutMs, () => abort.abort("timeout"));
   try {
-    bunkerSigner = await BunkerSigner.fromURI(
-      secretKey,
-      uri,
-      { pool },
-      abort.signal,
+    const { bp } = await session.ready();
+    stopTimer();
+    const userPubkey = await withVisibleTimeout(
+      session.getPublicKey(),
+      30000,
+      "Signer pubkey",
     );
+    const user = await signInWithRemoteSession(session, userPubkey);
+    activeNostrConnectSession = null;
+    return { user, remotePubkey: bp.pubkey, bunkerPointer: bp };
   } catch (err) {
-    if (activeBunker?.pool === pool) closeActiveBunker();
+    closeRemoteSession(session);
     throw abort.signal.aborted && abort.signal.reason === "timeout"
       ? new Error("Timed out waiting for the signer")
       : err;
   } finally {
-    clearTimeout(timer);
+    stopTimer();
     if (nostrConnectAbort === abort) nostrConnectAbort = null;
   }
-  if (activeBunker?.pool === pool) activeBunker.signer = bunkerSigner;
-
-  // Get the user's public key from the remote signer
-  const userPubkey = await bunkerSigner.getPublicKey();
-  const remotePubkey = bunkerSigner.bp.pubkey;
-
-  // Create a custom NDK signer that wraps the BunkerSigner
-  ndk.signer = new BunkerSignerWrapper(bunkerSigner, userPubkey, ndk);
-  ndk.relayAuthDefaultPolicy = NDKRelayAuthPolicies.signIn({ ndk });
-
-  // Get the user
-  const user = ndk.getUser({ pubkey: userPubkey });
-  currentUser = user;
-
-  // Load user's NIP-65 relays immediately in parallel with profile fetch
-  loadUserRelays(user.pubkey).catch((err) =>
-    console.warn("Failed to load user relays:", err),
-  );
-
-  try {
-    await withTimeout(user.fetchProfile(), 10000, "Profile fetch");
-  } catch (err) {
-    console.warn("Failed to fetch profile:", err);
-  }
-
-  // Clear the session
-  activeNostrConnectSession = null;
-
-  return { user, remotePubkey, bunkerPointer: bunkerSigner.bp };
 }
 
 /**
- * Custom NDK signer that wraps a nostr-tools BunkerSigner
+ * NDK signer for a remote signer session
  */
-class BunkerSignerWrapper {
-  private bunkerSigner: BunkerSigner;
+class RemoteSessionSigner {
+  private session: RemoteSession;
   private ndkInstance: NDK;
   private _pubkey: string;
   private _user: NDKUser | null = null;
 
-  constructor(bunkerSigner: BunkerSigner, userPubkey: string, ndk: NDK) {
-    this.bunkerSigner = bunkerSigner;
+  constructor(session: RemoteSession, userPubkey: string, ndk: NDK) {
+    this.session = session;
     this._pubkey = userPubkey;
     this.ndkInstance = ndk;
     // Initialize _user immediately
@@ -790,8 +797,8 @@ class BunkerSignerWrapper {
     return JSON.stringify({
       type: "nip46-bunker",
       pubkey: this._pubkey,
-      bunkerPubkey: this.bunkerSigner.bp.pubkey,
-      relays: this.bunkerSigner.bp.relays,
+      bunkerPubkey: this.session.pointer?.pubkey,
+      relays: this.session.pointer?.relays,
     });
   }
 
@@ -816,7 +823,10 @@ class BunkerSignerWrapper {
       tags: event.tags! as string[][],
       created_at: event.created_at!,
     };
-    const signed = await this.bunkerSigner.signEvent(eventTemplate);
+    const signed = await this.session.signEvent(eventTemplate);
+    if (signed.pubkey !== this._pubkey) {
+      throw new Error("Your signer answered with a different account.");
+    }
     return signed.sig;
   }
 
@@ -826,9 +836,9 @@ class BunkerSignerWrapper {
     scheme: "nip44" | "nip04" = "nip44",
   ): Promise<string> {
     if (scheme === "nip04") {
-      return this.bunkerSigner.nip04Encrypt(recipient.pubkey, value);
+      return this.session.request((s) => s.nip04Encrypt(recipient.pubkey, value));
     }
-    return this.bunkerSigner.nip44Encrypt(recipient.pubkey, value);
+    return this.session.request((s) => s.nip44Encrypt(recipient.pubkey, value));
   }
 
   async decrypt(
@@ -837,9 +847,9 @@ class BunkerSignerWrapper {
     scheme: "nip44" | "nip04" = "nip44",
   ): Promise<string> {
     if (scheme === "nip04") {
-      return this.bunkerSigner.nip04Decrypt(sender.pubkey, value);
+      return this.session.request((s) => s.nip04Decrypt(sender.pubkey, value));
     }
-    return this.bunkerSigner.nip44Decrypt(sender.pubkey, value);
+    return this.session.request((s) => s.nip44Decrypt(sender.pubkey, value));
   }
 }
 
@@ -1415,7 +1425,7 @@ export function disconnect(): void {
     currentUser = null;
     ndkInstance.signer = undefined;
   }
-  closeActiveBunker();
+  closeRemoteSession(activeSession);
   // Clear relay cache on disconnect
   clearRelayCache();
   resetCoreRelays();
@@ -1736,10 +1746,10 @@ export async function signWithTimeout(
       ? { filters: { excludeTypes: ["hashtag" as const] } }
       : undefined;
   if (event.kind === 1) event.tags = withNoteHashtags(event.tags, event.content);
-  await withTimeout(
+  await withVisibleTimeout(
     event.sign(signer, opts),
     SIGNER_TIMEOUT_MS,
-    "Signer didn't respond",
+    SIGNER_SILENT,
   );
 }
 

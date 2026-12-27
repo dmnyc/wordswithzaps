@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { resolve } from "path";
 import { execSync } from "child_process";
@@ -21,8 +21,36 @@ const appVersion = (() => {
   }
 })();
 
+/**
+ * NDK builds a regular expression with a lookbehind as it loads. Safari before
+ * 16.4 can't, so the whole app failed to start there. Those browsers get one
+ * that matches nothing: NDK only uses it to add hashtag tags to notes, which
+ * we do ourselves (withNoteHashtags).
+ */
+function ndkWithoutLookbehind(): Plugin {
+  const pattern = /var hashtagRegex = (\/\(\?<=.+\/)g;/;
+  return {
+    name: "ndk-without-lookbehind",
+    apply: "build",
+    transform(code, id) {
+      if (!id.includes("@nostr-dev-kit/ndk/") || !code.includes("hashtagRegex")) return;
+      const source = code.match(pattern)?.[1];
+      if (!source) this.error("NDK's hashtagRegex changed: update ndkWithoutLookbehind");
+      const literal = JSON.stringify(source.slice(1, -1));
+      return {
+        code: code.replace(
+          pattern,
+          () =>
+            `var hashtagRegex = (() => { try { return new RegExp(${literal}, "g"); } catch { return /(?!)/g; } })();`,
+        ),
+        map: null,
+      };
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), ndkWithoutLookbehind()],
   define: {
     "import.meta.env.VITE_COMMIT_SHA": JSON.stringify(commitHash),
     "import.meta.env.VITE_APP_VERSION": JSON.stringify(appVersion),
@@ -40,7 +68,9 @@ export default defineConfig({
     exclude: ["@breeztech/breez-sdk-spark"],
   },
   build: {
-    target: "esnext",
+    // Browsers from about 2021 on. "esnext" left newer syntax in the bundle,
+    // which an older phone browser can't parse: it showed an empty page.
+    target: ["es2020", "chrome87", "edge88", "firefox79", "safari14.1"],
   },
   worker: {
     format: "es",

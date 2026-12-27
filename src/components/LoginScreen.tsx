@@ -138,12 +138,10 @@ export function LoginScreen({
   const [anonymousError, setAnonymousError] = useState<string | null>(null);
   const [startingAnonymous, setStartingAnonymous] = useState(false);
   const [nip46Waiting, setNip46Waiting] = useState(false);
-  const [nip46Timeout, setNip46Timeout] = useState(40);
   const [copied, setCopied] = useState<string | null>(null);
   const [nostrConnectUri, setNostrConnectUri] = useState<string | null>(null);
   const [qrTimedOut, setQrTimedOut] = useState(false);
   const nostrConnectSessionRef = useRef<NostrConnectSession | null>(null);
-  const timeoutRef = useRef<number | null>(null);
   const qrTimeoutRef = useRef<number | null>(null);
 
   const [signerEnv, setSignerEnv] = useState(() => detectSignerEnvironment());
@@ -174,9 +172,6 @@ export function LoginScreen({
   // Clean up timeouts on unmount
   useEffect(() => {
     return () => {
-      if (timeoutRef.current) {
-        clearInterval(timeoutRef.current);
-      }
       if (qrTimeoutRef.current) {
         clearTimeout(qrTimeoutRef.current);
       }
@@ -337,31 +332,11 @@ export function LoginScreen({
     if (!bunkerUri.trim()) return;
 
     setNip46Waiting(true);
-    setNip46Timeout(40);
-
-    // Start countdown timer
-    timeoutRef.current = window.setInterval(() => {
-      setNip46Timeout((prev) => {
-        if (prev <= 1) {
-          if (timeoutRef.current) {
-            clearInterval(timeoutRef.current);
-          }
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
 
     try {
       await connectWithBunker(bunkerUri.trim());
-      if (timeoutRef.current) {
-        clearInterval(timeoutRef.current);
-      }
       onConnected();
     } catch {
-      if (timeoutRef.current) {
-        clearInterval(timeoutRef.current);
-      }
       setNip46Waiting(false);
       // Error handled by hook
     }
@@ -405,12 +380,9 @@ export function LoginScreen({
   }, [cancelNostrConnect]);
 
   const handleCancelNip46 = useCallback(() => {
-    if (timeoutRef.current) {
-      clearInterval(timeoutRef.current);
-    }
+    cancelNostrConnect();
     setNip46Waiting(false);
-    setNip46Timeout(40);
-  }, []);
+  }, [cancelNostrConnect]);
 
   const copyToClipboard = useCallback((text: string, key: string) => {
     navigator.clipboard.writeText(text);
@@ -432,9 +404,6 @@ export function LoginScreen({
     setNostrConnectUri(null);
     nostrConnectSessionRef.current = null;
     cancelNostrConnect();
-    if (timeoutRef.current) {
-      clearInterval(timeoutRef.current);
-    }
   }, [cancelNostrConnect, resetBackup]);
 
   const versionLink = onOpenAbout ? (
@@ -873,9 +842,6 @@ export function LoginScreen({
                       {nip46Progress.authUrl}
                     </a>
                   )}
-                <p className="login-waiting-timeout">
-                  Timeout in {nip46Timeout}s
-                </p>
                 <button
                   className="login-btn-secondary"
                   onClick={handleCancelNip46}
