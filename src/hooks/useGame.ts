@@ -14,6 +14,7 @@ import {
   repairUncreditedBonusWords,
   type CreditedBonusWord,
 } from "../utils/moveHistory";
+import { askToNotify, notifyTurn } from "../utils/turnNotice";
 
 const TOTAL_TILES_IN_BAG = Object.values(TILE_DISTRIBUTION).reduce(
   (sum, count) => sum + count,
@@ -121,21 +122,14 @@ export function useGame(): UseGameReturn {
 
   // Request notification permission on mount
   useEffect(() => {
-    if ("Notification" in window && Notification.permission === "default") {
-      Notification.requestPermission();
-    }
+    askToNotify();
   }, []);
 
   // Send browser notification when it becomes your turn
   useEffect(() => {
     if (prevIsMyTurnRef.current === false && isMyTurn === true) {
       // It just became our turn - always notify
-      if ("Notification" in window && Notification.permission === "granted") {
-        new Notification("Words With Zaps", {
-          body: "It's your turn!",
-          icon: "/assets/wwz_logo_stack.svg",
-        });
-      }
+      notifyTurn();
     }
     prevIsMyTurnRef.current = isMyTurn;
   }, [isMyTurn]);
