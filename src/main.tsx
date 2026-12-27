@@ -1,6 +1,8 @@
+import './polyfills'
 import { StrictMode, lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { ANIMATION_TOOLS } from './utils/animationTools'
 import './index.css'
 import './motion.css'
@@ -40,12 +42,14 @@ const Demo =
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {Demo ? (
-      <Suspense fallback={null}>
-        <Demo />
-      </Suspense>
-    ) : (
-      <App />
-    )}
+    <ErrorBoundary>
+      {Demo ? (
+        <Suspense fallback={null}>
+          <Demo />
+        </Suspense>
+      ) : (
+        <App />
+      )}
+    </ErrorBoundary>
   </StrictMode>,
 )

@@ -2,8 +2,10 @@ import { NDKNip46Signer } from "@nostr-dev-kit/ndk";
 import { getEventHash, verifyEvent, type Event } from "nostr-tools";
 import { DEFAULT_RELAYS, METADATA_RELAYS } from "../../types/nostr";
 import { applyFollowList } from "../../stores/moderationStore";
-import { getCurrentUser, getNDK, SIGNER_TIMEOUT_MS, withTimeout } from "../client";
+import { withVisibleTimeout } from "../../utils/visibleTimeout";
+import { getCurrentUser, getNDK, SIGNER_TIMEOUT_MS } from "../client";
 import { serialized } from "../listEdits";
+import { SIGNER_SILENT } from "../remoteSigner";
 import { cacheProfile, parseProfile } from "../profiles";
 import {
   fetchLazarusVersionsFrom,
@@ -172,10 +174,10 @@ export function restoreVersion(
       pubkey,
     };
     const id = getEventHash(draft);
-    const sig = await withTimeout(
+    const sig = await withVisibleTimeout(
       signer.sign({ ...draft, id }),
       SIGNER_TIMEOUT_MS,
-      "Signer didn't respond",
+      SIGNER_SILENT,
     );
     const signed: Event = { ...draft, id, sig };
     if (!verifyEvent(signed)) {

@@ -616,12 +616,6 @@
     margin: 0;
 }
 
-.login-waiting-timeout {
-    color: #5a5a5a;
-    font-size: 12px;
-    margin: 0;
-}
-
 /* Key Display */
 .login-key-section {
     margin-bottom: 16px;
