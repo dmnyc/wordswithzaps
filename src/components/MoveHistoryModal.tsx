@@ -274,7 +274,9 @@ export function MoveHistoryModal({
             <div className="mh-action-label">
               {row.kind === "exchange"
                 ? `Swapped ${row.exchangeCount ?? 0} tile${row.exchangeCount === 1 ? "" : "s"}`
-                : "Passed turn"}
+                : row.kind === "hint"
+                  ? "Asked for a hint"
+                  : "Passed turn"}
             </div>
           )}
 

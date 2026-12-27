@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { TbDots, TbDoorExit } from "react-icons/tb";
+import { TbBulb, TbDots, TbDoorExit } from "react-icons/tb";
 import { presenceClass, usePresence } from "../hooks/usePresence";
 import "./GameActions.css";
 
@@ -16,6 +16,8 @@ export interface GameActionsProps {
   /** Posts you haven't seen; the badge. */
   threadUnreadCount?: number;
   onRefresh?: () => void;
+  /** Spend this turn on a hint; missing when it can't be used. */
+  onSuggestSquare?: () => void;
 }
 
 function Icon({ children }: { children: ReactNode }) {
@@ -51,6 +53,7 @@ export default function GameActions({
   threadPostCount = 0,
   threadUnreadCount = 0,
   onRefresh,
+  onSuggestSquare,
 }: GameActionsProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = usePresence(menuOpen, 150);
@@ -81,7 +84,7 @@ export default function GameActions({
     action();
   };
 
-  const hasLinks = Boolean(onShowRules || onShare || onRefresh || onShowRelays);
+  const hasLinks = Boolean(onSuggestSquare || onShowRules || onShare || onRefresh || onShowRelays);
   const threadLabel =
     threadUnreadCount > 0
       ? `Game thread, ${threadUnreadCount} new`
@@ -143,6 +146,12 @@ export default function GameActions({
               className={`game-menu t-dropdown ${presenceClass(menu.state)}`}
               data-origin="top-right"
             >
+              {onSuggestSquare && (
+                <button className="game-menu-item hint" onClick={choose(onSuggestSquare)} type="button">
+                  <TbBulb className="action-icon" aria-hidden="true" />
+                  Suggest a square
+                </button>
+              )}
               {onShowRules && (
                 <button className="game-menu-item rules" onClick={choose(onShowRules)} type="button">
                   <Icon>
