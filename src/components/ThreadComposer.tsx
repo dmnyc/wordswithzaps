@@ -37,6 +37,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -49,15 +50,18 @@ import { getModeration, subscribeToModeration } from "../stores/moderationStore"
 import { encodeMentions, type PickedMention } from "../utils/mentions";
 import { createMentionEditor, type MentionEditor } from "../composer/mentionEditor";
 import UserAvatar from "./UserAvatar";
-import { TbPhoto } from "react-icons/tb";
+import { TbPhoto, TbPlus, TbX } from "react-icons/tb";
 import { EmojiButton, EmojiPanel } from "./EmojiPicker";
+import { GifButton, GifPanel } from "./GifPicker";
 import ComposerImages from "./ComposerImages";
+import { attachableImageLinks, loadImageLink, withoutImageLink } from "../composer/imageLinks";
 import { IMAGE_TYPES, prepareImage } from "../composer/imagePrep";
 import {
   getStagedImages,
   MAX_IMAGES,
   removeStagedImages,
   stageImage,
+  stageLinkedImage,
   subscribeStagedImages,
   withImageLinks,
   type StagedImage,
@@ -141,6 +145,8 @@ export interface ThreadComposerProps {
   showCount?: boolean;
   /** Adds Write and Preview tabs; the preview also shows during the countdown. */
   renderPreview?: (text: string, images: StagedImage[]) => React.ReactNode;
+  /** Offers GIFs, starting with ones for these words (the game's latest). */
+  gifWords?: string[];
   /** Extra buttons after the emoji button, and what they open under the row. */
   tools?: React.ReactNode;
   toolPanel?: React.ReactNode;
@@ -203,6 +209,7 @@ export default function ThreadComposer({
   noun = "reply",
   showCount = false,
   renderPreview,
+  gifWords,
   tools,
   toolPanel,
   onCancel,
@@ -214,6 +221,7 @@ export default function ThreadComposer({
   const editorElRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<MentionEditor | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [gifsOpen, setGifsOpen] = useState(false);
   const timerRef = useRef<number | null>(null);
   const sendingRef = useRef(false);
   const textRef = useRef(text);
@@ -509,6 +517,45 @@ export default function ThreadComposer({
     }
   };
 
+  // Image links alone on a line are offered as attachments. Saying no lasts
+  // until the link is gone from the text.
+  const [keptLinks, setKeptLinks] = useState<string[]>([]);
+  const links = useMemo(() => attachableImageLinks(text), [text]);
+  useEffect(() => {
+    setKeptLinks((kept) => {
+      const still = kept.filter((url) => links.includes(url));
+      return still.length === kept.length ? kept : still;
+    });
+  }, [links]);
+  const offeredLinks =
+    disabled || busy || showPreview
+      ? []
+      : links
+          .filter((url) => !keptLinks.includes(url))
+          .slice(0, Math.max(0, MAX_IMAGES - images.length - adding));
+
+  const attachLink = async (url: string) => {
+    setNotice(null);
+    setAdding((n) => n + 1);
+    try {
+      const image = await loadImageLink(url);
+      const editor = editorRef.current;
+      // Another draft may be open by now, or the link edited away.
+      const rest = firstKey.current === draftKey ? withoutImageLink(textRef.current, url) : null;
+      if (!editor || rest === null || !stageLinkedImage(draftKey, image)) return;
+      setText(rest);
+      editor.setText(rest);
+      editor.focus();
+      const el = editorElRef.current;
+      if (el) window.getSelection()?.selectAllChildren(el);
+      window.getSelection()?.collapseToEnd();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "That image couldn't be added.");
+    } finally {
+      setAdding((n) => n - 1);
+    }
+  };
+
   useEffect(() => {
     editorRef.current?.setDisabled(disabled || busy);
   }, [disabled, busy]);
@@ -655,6 +702,36 @@ export default function ThreadComposer({
           )}
         </ul>
       )}
+      {offeredLinks.length > 0 && (
+        <div className="tc-offers" role="group" aria-label="Attach pasted image links">
+          {offeredLinks.map((url, i) => (
+            <span key={`${url}-${i}`} className="tc-offer">
+              <button
+                type="button"
+                className="tc-offer-attach"
+                title={url}
+                disabled={adding > 0}
+                onClick={() => void attachLink(url)}
+              >
+                <TbPlus aria-hidden />
+                Attach image
+              </button>
+              <button
+                type="button"
+                className="tc-offer-keep"
+                aria-label="Keep it as a link"
+                title="Keep it as a link"
+                onClick={() => {
+                  setKeptLinks((kept) => [...kept, url]);
+                  setNotice(null);
+                }}
+              >
+                <TbX aria-hidden />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
       <ComposerImages
         key={draftKey}
         draftKey={draftKey}
@@ -726,9 +803,22 @@ export default function ThreadComposer({
         </button>
         <EmojiButton
           open={emojiOpen}
-          onToggle={() => setEmojiOpen((o) => !o)}
+          onToggle={() => {
+            setEmojiOpen((o) => !o);
+            setGifsOpen(false);
+          }}
           disabled={disabled || busy || showPreview}
         />
+        {gifWords && (
+          <GifButton
+            open={gifsOpen}
+            onToggle={() => {
+              setGifsOpen((o) => !o);
+              setEmojiOpen(false);
+            }}
+            disabled={disabled || busy || images.length + adding >= MAX_IMAGES}
+          />
+        )}
         {tools}
       </div>
       {toolPanel}
@@ -769,6 +859,17 @@ export default function ThreadComposer({
           </>
         )}
       </div>
+      {gifsOpen && gifWords && !busy && (
+        <GifPanel
+          words={gifWords}
+          onPick={(gif) => {
+            stageLinkedImage(draftKey, gif);
+            setPhase({ kind: "idle" });
+            setGifsOpen(false);
+          }}
+          onClose={() => setGifsOpen(false)}
+        />
+      )}
       {emojiOpen && (
         <EmojiPanel
           onPick={(emoji) => {
