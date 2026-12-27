@@ -465,7 +465,7 @@ export function GameOverModal({
         <PrizeReveal
           ids={newPrizeIds}
           onOpenAll={onOpenPrizeTiles}
-          allowShare={!isPractice}
+          first={isPractice ? "get-good" : undefined}
         />
 
         {!isPractice && zapExchange && zapExchange.count > 0 && (

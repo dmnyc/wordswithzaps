@@ -20,14 +20,17 @@ import {
   roundRect,
 } from "./moveCard";
 
-export interface PrizeCardData {
+export interface EarnedPrize {
   family: PrizeFamilyId;
   /** 1–4. */
   level: number;
+}
+
+export interface PrizeCardData extends EarnedPrize {
   playerName: string;
 }
 
-function familyAndLevel(d: PrizeCardData) {
+function familyAndLevel(d: EarnedPrize) {
   const family = PRIZE_FAMILY_BY_ID[d.family];
   const level = Math.max(1, Math.min(d.level, family.levels.length));
   return { family, level, info: family.levels[level - 1] };
@@ -39,6 +42,12 @@ export function prizeFullName(family: PrizeFamily, level: number): string {
   return name.startsWith(family.name) ? name : `${name} (${family.name} Level ${level})`;
 }
 
+/** The tile's name without its level: "Challenger", or "Shuffler" for named levels. */
+export function prizeShortName(family: PrizeFamily, level: number): string {
+  const name = family.levels[level - 1].name;
+  return name.startsWith(family.name) ? family.name : name;
+}
+
 /** Alt text for the image, for screen readers and the imeta tag. */
 export function prizeCardAlt(d: PrizeCardData): string {
   const { family, level, info } = familyAndLevel(d);
@@ -46,9 +55,24 @@ export function prizeCardAlt(d: PrizeCardData): string {
 }
 
 /** The post's starting text. The player can edit it before posting. */
-export function prizeShareText(d: Omit<PrizeCardData, "playerName">, link: string): string {
-  const { family, level, info } = familyAndLevel({ ...d, playerName: "" });
+export function prizeShareText(d: EarnedPrize, link: string): string {
+  const { family, level, info } = familyAndLevel(d);
   return `I earned the ${prizeFullName(family, level)} prize tile in #WordsWithZaps.\n\n${info.goal}\n\n${link}`;
+}
+
+/** The same for several tiles in one post. The picture names them. */
+export function prizesShareText(tiles: EarnedPrize[], link: string): string {
+  if (tiles.length === 1) return prizeShareText(tiles[0], link);
+  return `I earned ${tiles.length} prize tiles in #WordsWithZaps.\n\n${link}`;
+}
+
+export function prizesCardAlt(tiles: EarnedPrize[], playerName: string): string {
+  if (tiles.length === 1) return prizeCardAlt({ ...tiles[0], playerName });
+  const names = tiles.map((t) => {
+    const { family, level } = familyAndLevel(t);
+    return prizeFullName(family, level);
+  });
+  return `${playerName} earned ${tiles.length} prize tiles in Words With Zaps: ${names.join(", ")}.`;
 }
 
 // ---------------------------------------------------------------------------
@@ -365,8 +389,31 @@ export interface PrizeCardImages {
   symbol: HTMLImageElement | null;
 }
 
-/** Tile edge on the card, in px. */
+/** Tile edge on the card, in px. Several tiles share the same square. */
 const CARD_TILE = 500;
+/** The right column, as on the move card. */
+const RIGHT_X = 655;
+const RIGHT_W = MOVE_CARD_WIDTH - RIGHT_X - 50;
+
+function drawHeading(ctx: CanvasRenderingContext2D, playerName: string, logo: HTMLImageElement | null) {
+  const markY = 52;
+  let textX = RIGHT_X;
+  if (logo && logo.naturalWidth > 0) {
+    const lw = (40 * logo.naturalWidth) / logo.naturalHeight;
+    ctx.drawImage(logo, RIGHT_X, markY, lw, 40);
+    textX = RIGHT_X + lw + 16;
+  }
+  ctx.fillStyle = "#f5f5f5";
+  ctx.font = `700 26px ${FONT}`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText("Words With Zaps", textX, markY + 21);
+
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = MUTED;
+  ctx.font = `600 18px ${FONT}`;
+  ctx.fillText(ellipsize(ctx, `${playerName.toUpperCase()} EARNED`, RIGHT_W), RIGHT_X, 162);
+}
 
 export function drawPrizeCard(ctx: CanvasRenderingContext2D, d: PrizeCardData, img: PrizeCardImages) {
   const { family, level, info } = familyAndLevel(d);
@@ -378,29 +425,10 @@ export function drawPrizeCard(ctx: CanvasRenderingContext2D, d: PrizeCardData, i
   // The tile, where the board sits on a move card.
   drawPrizeTile(ctx, family, level, img.symbol, 45 + (540 - CARD_TILE) / 2, (H - CARD_TILE) / 2, CARD_TILE);
 
-  // Right column, as on the move card.
-  const rx = 655;
-  const rw = W - rx - 50;
-  const markY = 52;
-  let textX = rx;
-  if (img.logo && img.logo.naturalWidth > 0) {
-    const lw = (40 * img.logo.naturalWidth) / img.logo.naturalHeight;
-    ctx.drawImage(img.logo, rx, markY, lw, 40);
-    textX = rx + lw + 16;
-  }
-  ctx.fillStyle = "#f5f5f5";
-  ctx.font = `700 26px ${FONT}`;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  ctx.fillText("Words With Zaps", textX, markY + 21);
-
-  ctx.textBaseline = "alphabetic";
-  ctx.fillStyle = MUTED;
-  ctx.font = `600 18px ${FONT}`;
-  ctx.fillText(ellipsize(ctx, `${d.playerName.toUpperCase()} EARNED`, rw), rx, 162);
-
-  // Get Good levels have their own names (Shuffler, Word Nerd, Genius).
-  const title = info.name.startsWith(family.name) ? family.name : info.name;
+  drawHeading(ctx, d.playerName, img.logo);
+  const rx = RIGHT_X;
+  const rw = RIGHT_W;
+  const title = prizeShortName(family, level);
   ctx.fillStyle = family.color.a;
   fitFont(ctx, title, 700, 72, 40, rw);
   ctx.fillText(ellipsize(ctx, title, rw), rx, 234);
@@ -416,26 +444,98 @@ export function drawPrizeCard(ctx: CanvasRenderingContext2D, d: PrizeCardData, i
   drawFooter(ctx, rx, rx + rw, H - 30);
 }
 
-/** Render the card to a PNG. Waits for the app font so the text matches. */
-export async function renderPrizeCard(d: PrizeCardData): Promise<Blob> {
+/**
+ * Rows of tiles filling the single tile's square, 2 across up to four tiles
+ * and 3 across up to nine (one per family). A short last row is centered.
+ */
+export function tileGrid(count: number): { size: number; spots: [number, number][] } {
+  const cols = count <= 4 ? 2 : 3;
+  const gap = cols === 2 ? 28 : 22;
+  const size = (CARD_TILE - gap * (cols - 1)) / cols;
+  const rows = Math.ceil(count / cols);
+  const span = (n: number) => n * size + (n - 1) * gap;
+  const top = (MOVE_CARD_HEIGHT - span(rows)) / 2;
+  const spots = Array.from({ length: count }, (_, i): [number, number] => {
+    const row = Math.floor(i / cols);
+    const left = 45 + (540 - span(Math.min(cols, count - row * cols))) / 2;
+    return [left + (i % cols) * (size + gap), top + row * (size + gap)];
+  });
+  return { size, spots };
+}
+
+function drawPrizesCard(
+  ctx: CanvasRenderingContext2D,
+  tiles: EarnedPrize[],
+  playerName: string,
+  logo: HTMLImageElement | null,
+  symbols: (HTMLImageElement | null)[],
+) {
+  ctx.fillStyle = BG;
+  ctx.fillRect(0, 0, MOVE_CARD_WIDTH, MOVE_CARD_HEIGHT);
+  const { size, spots } = tileGrid(tiles.length);
+  tiles.forEach((t, i) => {
+    const { family, level } = familyAndLevel(t);
+    drawPrizeTile(ctx, family, level, symbols[i], spots[i][0], spots[i][1], size);
+  });
+
+  drawHeading(ctx, playerName, logo);
+  ctx.fillStyle = YELLOW;
+  ctx.font = `700 60px ${FONT}`;
+  ctx.fillText(`${tiles.length} prize tiles`, RIGHT_X, 228);
+
+  // Names only: the pips on each tile show its level.
+  const perColumn = tiles.length > 5 ? Math.ceil(tiles.length / 2) : tiles.length;
+  ctx.font = `600 ${tiles.length > 5 ? 26 : 30}px ${FONT}`;
+  tiles.forEach((t, i) => {
+    const { family, level } = familyAndLevel(t);
+    const column = Math.floor(i / perColumn);
+    ctx.fillStyle = family.color.a;
+    ctx.fillText(prizeShortName(family, level), RIGHT_X + (column * RIGHT_W) / 2, 296 + (i % perColumn) * 46);
+  });
+
+  drawFooter(ctx, RIGHT_X, RIGHT_X + RIGHT_W, MOVE_CARD_HEIGHT - 30);
+}
+
+/** Render the picture for one tile or several to a PNG. */
+export function renderPrizesCard(tiles: EarnedPrize[], playerName: string): Promise<Blob> {
+  if (tiles.length === 1) return renderPrizeCard({ ...tiles[0], playerName });
+  const { size } = tileGrid(tiles.length);
+  return renderCard(tiles, size, (ctx, logo, symbols) => drawPrizesCard(ctx, tiles, playerName, logo, symbols));
+}
+
+export function renderPrizeCard(d: PrizeCardData): Promise<Blob> {
+  return renderCard([d], CARD_TILE, (ctx, logo, [symbol]) => drawPrizeCard(ctx, d, { logo, symbol }));
+}
+
+/** Waits for the app font so the text matches. */
+async function renderCard(
+  tiles: EarnedPrize[],
+  tileSize: number,
+  draw: (
+    ctx: CanvasRenderingContext2D,
+    logo: HTMLImageElement | null,
+    symbols: (HTMLImageElement | null)[],
+  ) => void,
+): Promise<Blob> {
   try {
     await Promise.all([document.fonts.load(`700 40px "Space Grotesk"`), document.fonts.load(`600 20px "Space Grotesk"`)]);
   } catch {
     // Falls back to the system font.
   }
-  const { family, level } = familyAndLevel(d);
-  const u = CARD_TILE / 52;
-  const [bw, bh] = symbolBox(family, level).map((v) => Math.round(v * u * 2));
-  const [logo, symbol] = await Promise.all([
+  const [logo, ...symbols] = await Promise.all([
     loadImage("/assets/wwz_logo_abbr_horiz.png"),
-    loadSvg(prizeSymbolSvg(family, level, bw, bh)),
+    ...tiles.map((t) => {
+      const { family, level } = familyAndLevel(t);
+      const [bw, bh] = symbolBox(family, level).map((v) => Math.round((v * tileSize * 2) / 52));
+      return loadSvg(prizeSymbolSvg(family, level, bw, bh));
+    }),
   ]);
   const canvas = document.createElement("canvas");
   canvas.width = MOVE_CARD_WIDTH;
   canvas.height = MOVE_CARD_HEIGHT;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas not available");
-  drawPrizeCard(ctx, d, { logo, symbol });
+  draw(ctx, logo, symbols);
   assertCanvasReadback();
   return new Promise<Blob>((resolve, reject) =>
     canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Could not draw the prize tile image"))), "image/png"),

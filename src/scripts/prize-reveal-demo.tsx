@@ -7,8 +7,9 @@ import "../components/GameOverModal.css";
 // Replay restarts the animation.
 const SCENARIOS: { label: string; ids: string[] }[] = [
   { label: "One", ids: ["wordsmith-1"] },
+  { label: "Beat the computer", ids: ["shuffler"] },
   { label: "Level up", ids: ["wordsmith-1", "wordsmith-2"] },
-  { label: "Three", ids: ["challenger-1", "zapathon-2", "orange-pilled-1"] },
+  { label: "Three", ids: ["challenger-1", "orange-pilled-1", "purple-pilled-1"] },
   {
     label: "First game in a test build",
     ids: [
