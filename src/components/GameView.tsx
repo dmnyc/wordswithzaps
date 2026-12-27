@@ -192,6 +192,13 @@ export function GameView({
     difficulty: practiceDifficulty,
     onComputerAction: handleComputerAction,
     paused: celebrating,
+    onPlayedElsewhere: () => {
+      setPendingPlacements([]);
+      setSelectedTileIndex(null);
+      setExchangeMode(false);
+      setExchangeSelection([]);
+    },
+    onReplaced: onBackToLobby,
   });
 
   const gameState = isPractice ? practiceGame.gameState : nostrGame.gameState;
