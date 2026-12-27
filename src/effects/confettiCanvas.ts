@@ -1,5 +1,10 @@
 import { LETTER_VALUES } from "../engine/constants";
-import { createConfetti, stepPiece, type ConfettiPiece } from "./confettiPhysics";
+import {
+  createConfetti,
+  stepPiece,
+  type ConfettiPiece,
+  type ConfettiShowName,
+} from "./confettiPhysics";
 
 /** Front and back of each paper color, so a piece glints as it turns over. */
 const PAPER: ReadonlyArray<readonly [string, string]> = [
@@ -9,6 +14,7 @@ const PAPER: ReadonlyArray<readonly [string, string]> = [
   ["#ffffff", "#c9c4b4"],
   ["#a855f7", "#6b2bb0"],
   ["#4ecdc4", "#2b8a84"],
+  ["#fff3b0", "#d9b92e"],
 ];
 
 interface TileColors {
@@ -173,8 +179,8 @@ function drawPiece(ctx: CanvasRenderingContext2D, p: ConfettiPiece) {
   ctx.restore();
 }
 
-/** Plays the victory confetti on a canvas. Returns a function that stops it. */
-export function playConfetti(canvas: HTMLCanvasElement): () => void {
+/** Plays a confetti show on a canvas. Returns a function that stops it. */
+export function playConfetti(canvas: HTMLCanvasElement, show: ConfettiShowName): () => void {
   const ctx = canvas.getContext("2d");
   if (!ctx) return () => {};
 
@@ -190,7 +196,7 @@ export function playConfetti(canvas: HTMLCanvasElement): () => void {
   fit();
   window.addEventListener("resize", fit);
 
-  let pieces = createConfetti(width, height);
+  let pieces = createConfetti(width, height, show);
   let elapsed = 0;
   let last: number | null = null;
   let frame = 0;

@@ -1,10 +1,12 @@
 import { StrictMode, lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { ANIMATION_TOOLS } from './utils/animationTools'
 import './index.css'
 import './motion.css'
 
-// Dev-only playgrounds with real components and fake data:
+// Playgrounds with real components and fake data. Dev server only, except
+// ?demo=motion, which Vercel previews have too:
 //   http://localhost:<port>/?demo=motion
 //   http://localhost:<port>/?demo=notifications  (&open=1 opens the panel)
 //   http://localhost:<port>/?demo=drag  (tile dragging; try it with touch)
@@ -24,7 +26,9 @@ const DEMOS = {
 
 const demoName = new URLSearchParams(window.location.search).get('demo')
 const Demo =
-  import.meta.env.DEV && demoName && demoName in DEMOS
+  demoName &&
+  demoName in DEMOS &&
+  (import.meta.env.DEV || (ANIMATION_TOOLS && demoName === 'motion'))
     ? lazy(DEMOS[demoName as keyof typeof DEMOS])
     : null
 

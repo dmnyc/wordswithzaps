@@ -85,9 +85,9 @@ npm run lint
 
 ### Dev playgrounds
 
-The dev server has pages that render real components with fake data. They're left out of production builds.
+The dev server has pages that render real components with fake data. They're left out of production builds. Vercel previews include `/?demo=motion` and the animation buttons in the dev tools.
 
-- `/?demo=motion`: animations, toasts, and the zap animation.
+- `/?demo=motion`: animations, toasts, the zap animation, and the victory and Zapathon celebrations.
 - `/?demo=notifications`: the notifications panel with sample zaps and posts. Add `&open=1` to open it on load.
 - `/?demo=drag`: the board and rack with sample tiles, for trying mouse and touch drags.
 - `/?demo=layout`: the game screen layout and board scaling.

@@ -1,0 +1,37 @@
+import { BINGO_BONUS } from "../engine/constants";
+import { ConfettiCanvas } from "./ConfettiCanvas";
+import "./Celebrations.css";
+
+/** How long each one stays up; its overlay fades out in the same time. */
+export const ZAPATHON_CELEBRATION_MS = 2500;
+export const VICTORY_CELEBRATION_MS = 8000;
+
+export function ZapathonCelebration() {
+  return (
+    <div className="zapathon-celebration">
+      <ConfettiCanvas show="zapathon" />
+      <div className="zapathon-celebration-content">
+        <img
+          src="/assets/zapathon.svg"
+          alt="Zapathon"
+          className="zapathon-celebration-graphic"
+        />
+        <div className="zapathon-bonus">+{BINGO_BONUS} bonus points</div>
+      </div>
+    </div>
+  );
+}
+
+export function VictoryCelebration({ my, opponent }: { my: number; opponent: number }) {
+  return (
+    <div className="victory-celebration">
+      <ConfettiCanvas show="victory" />
+      <div className="victory-celebration-content">
+        <div className="victory-celebration-text">VICTORY!</div>
+        <div className="victory-celebration-score">
+          {my} - {opponent}
+        </div>
+      </div>
+    </div>
+  );
+}
