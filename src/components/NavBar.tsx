@@ -18,6 +18,7 @@ import {
   setTurnScreenEnabled,
   subscribeAppSettings,
 } from "../settings/appSettings";
+import BrandArt from "./BrandArt";
 import PrizeTilesButton from "./PrizeTilesButton";
 import { PrizeTileOutlineIcon } from "./icons/PrizeTileIcons";
 import NotificationBell from "./NotificationBell";
@@ -262,14 +263,14 @@ export function NavBar({
   return (
     <nav className={`main-nav${collapsed ? " collapsed" : ""}`}>
       <div className="nav-left">
-        <img
-          src="/assets/wwz_logo_full_horiz.svg"
+        <BrandArt
+          name="wwz_logo_full_horiz"
           alt="Words With Zaps"
           className={`nav-logo full ${onBackToLobby ? "clickable" : ""}`}
           onClick={onBackToLobby}
         />
-        <img
-          src="/assets/wwz_logo_abbr_horiz.svg"
+        <BrandArt
+          name="wwz_logo_abbr_horiz"
           alt="Words With Zaps"
           className={`nav-logo abbr ${onBackToLobby ? "clickable" : ""}`}
           onClick={onBackToLobby}

@@ -1,0 +1,67 @@
+/* The 2.0 look: main buttons in brushed gold, a softer cut of the logo's gold.
+   Disabled buttons keep the flat yellow (gold looks muddy when dimmed), and so
+   does a Post button counting down, which fills with yellow as it runs. */
+:root[data-look="2"]
+    :is(
+        .about-link-btn,
+        .achievement-btn.zap,
+        .action-btn.zap-btn,
+        .compose-fab,
+        .control-btn.primary,
+        .create-btn,
+        .creator-zap-btn,
+        .gameover-action-btn,
+        .login-backup-btn:not(.downloaded),
+        .login-btn,
+        .note-zap-send,
+        .nudge-btn.primary,
+        .practice-play-btn,
+        .profile-btn.primary,
+        .relay-starter-publish-btn,
+        .rules-pager-btn--primary,
+        .spark-option-btn.primary,
+        .tc-btn.primary:not(.countdown),
+        .wallet-btn.primary,
+        .wallet-btn-small.primary,
+        .wallet-prompt-btn,
+        .wallet-quick-btn.send,
+        .zap-btn.primary,
+        .zoom-hint-btn
+    ):not(:disabled) {
+    background:
+        linear-gradient(
+            180deg,
+            rgba(255, 255, 255, 0.38),
+            rgba(255, 255, 255, 0) 10%,
+            rgba(0, 0, 0, 0) 86%,
+            rgba(0, 0, 0, 0.2)
+        ),
+        linear-gradient(
+            115deg,
+            #f0b90b 0%,
+            #ffd84a 20%,
+            #ffec9e 34%,
+            #ffd21f 50%,
+            #eab000 78%,
+            #ffdc66 100%
+        );
+}
+
+@media (hover: hover) {
+    :root[data-look="2"]
+        :is(
+            .achievement-btn.zap,
+            .control-btn.primary,
+            .create-btn,
+            .gameover-action-btn,
+            .nudge-btn.primary,
+            .practice-play-btn,
+            .profile-btn.primary,
+            .rules-pager-btn--primary,
+            .wallet-btn.primary,
+            .wallet-prompt-btn,
+            .zap-btn.primary
+        ):not(:disabled):hover {
+        filter: brightness(1.06);
+    }
+}

@@ -1,4 +1,5 @@
 import { BINGO_BONUS } from "../engine/constants";
+import BrandArt from "./BrandArt";
 import { ConfettiCanvas } from "./ConfettiCanvas";
 import "./Celebrations.css";
 
@@ -11,8 +12,8 @@ export function ZapathonCelebration() {
     <div className="zapathon-celebration">
       <ConfettiCanvas show="zapathon" />
       <div className="zapathon-celebration-content">
-        <img
-          src="/assets/zapathon.svg"
+        <BrandArt
+          name="zapathon"
           alt="Zapathon"
           className="zapathon-celebration-graphic"
         />
