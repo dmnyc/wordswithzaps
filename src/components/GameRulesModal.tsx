@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import BrandArt from "./BrandArt";
 import Modal from "./Modal";
 import SlidingTabs from "./motion/SlidingTabs";
 import { RULES_SECTIONS } from "./rules/rulesSections";
@@ -144,7 +145,7 @@ export function GameRulesModal({ open, onClose, initialSection }: GameRulesModal
             {index === 0 ? (
               // The Basics tab already names the page, so the game's name heads it.
               <h3 className="rules-page-title rules-brand">
-                <img src="/assets/wwz_logo_abbr_horiz.svg" alt="" className="rules-brand-logo" />
+                <BrandArt name="wwz_logo_abbr_horiz" alt="" className="rules-brand-logo" />
                 Words With Zaps
               </h3>
             ) : (

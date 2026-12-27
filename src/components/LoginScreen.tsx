@@ -20,6 +20,7 @@ import {
   starterRelaysFor,
 } from "../nostr/relayPolicy";
 import type { Nip46Progress, NostrConnectSession } from "../hooks/useNostr";
+import BrandArt from "./BrandArt";
 import {
   BoltIcon,
   LockIcon,
@@ -456,8 +457,8 @@ export function LoginScreen({
     return (
       <div className="login-screen">
         <div className="login-card">
-          <img
-            src="/assets/wwz_logo_stack.svg"
+          <BrandArt
+            name="wwz_logo_stack"
             alt="Words With Zaps"
             className="login-logo"
           />
@@ -597,8 +598,8 @@ export function LoginScreen({
   return (
     <div className="login-screen">
       <div className={`login-card${view.startsWith("create-") || view === "anonymous" ? " login-card--wide" : ""}`}>
-        <img
-          src="/assets/wwz_logo_stack.svg"
+        <BrandArt
+          name="wwz_logo_stack"
           alt="Words With Zaps"
           className="login-logo"
         />

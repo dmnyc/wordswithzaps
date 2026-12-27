@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Achievement } from "../utils/achievements";
 import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
+import BrandArt from "./BrandArt";
 import AmountInput from "./AmountInput";
 import "./AchievementModal.css";
 
@@ -24,15 +25,15 @@ const ACHIEVEMENT_ICONS: Record<
   string | JSX.Element | null
 > = {
   bingo: (
-    <img
-      src="/assets/zapathon.svg"
+    <BrandArt
+      name="zapathon"
       alt="Zapathon"
       className="achievement-badge-zapathon"
     />
   ),
   "bonus-word": (
-    <img
-      src="/assets/bonus_word.svg"
+    <BrandArt
+      name="bonus_word"
       alt="Bonus Word"
       className="achievement-badge-bonus-word"
     />
