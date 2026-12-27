@@ -61,6 +61,10 @@
     flex: none;
 }
 
+.game-menu-item.hint .action-icon {
+    color: #ffcc00;
+}
+
 .game-menu-item.share .action-icon {
     color: #68d391;
 }

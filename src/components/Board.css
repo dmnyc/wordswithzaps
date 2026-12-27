@@ -151,12 +151,24 @@
     filter: brightness(0) saturate(100%);
 }
 
-/* Center cell glow for first move */
-.cell-center-glow {
+/* Glows: the center for the first move, and a suggested square */
+.cell-center-glow,
+.cell-hint {
     animation: centerGlow 1.5s ease-in-out infinite;
     box-shadow: 0 0 12px 4px rgba(245, 197, 24, 0.6);
     z-index: 10;
     position: relative;
+}
+
+.cell-hint {
+    outline: 2px solid #f5c518;
+    outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cell-hint {
+        animation: none;
+    }
 }
 
 @keyframes centerGlow {

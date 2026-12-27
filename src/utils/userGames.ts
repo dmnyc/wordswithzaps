@@ -1,3 +1,4 @@
+import { HINT_WORD } from "../engine/hint";
 import { nip19 } from "nostr-tools";
 import type { GameSummary } from "../nostr/games";
 import type { NostrProfile } from "../types/nostr";
@@ -200,6 +201,10 @@ export function formatLobbyGameMeta(
 
     if (raw === "(PASS)") {
       return { moveText: isMe ? "You passed" : "Passed", timeText };
+    }
+
+    if (raw === HINT_WORD) {
+      return { moveText: isMe ? "You asked for a hint" : "Asked for a hint", timeText };
     }
 
     const exchangeMatch = /^\(EXCHANGE(?:\s+(\d+))?\)$/i.exec(raw);
