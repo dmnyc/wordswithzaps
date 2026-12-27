@@ -78,6 +78,7 @@ import {
   TbArrowLeft,
   TbArrowUpRight,
   TbCheck,
+  TbChevronDown,
   TbCopy,
   TbEye,
   TbEyeOff,
@@ -1763,6 +1764,12 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   const isKindSaved = (kind: WalletKind) =>
     wallets.some((w) => w.kind === kind) ||
     (kind === WalletKind.SPARK ? hasSparkWallet : hasNwcWallet);
+  // New players see only the recommended wallet. Someone with a saved NWC
+  // wallet finds it already in view.
+  const [otherWalletsChoice, setOtherWalletsOpen] = useState<boolean | null>(
+    null,
+  );
+  const otherWalletsOpen = otherWalletsChoice ?? isKindSaved(WalletKind.NWC);
   const kindLabel = (kind: WalletKind) =>
     kind === WalletKind.SPARK ? "Spark wallet" : "NWC wallet";
 
@@ -3161,24 +3168,37 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                       : () => setView("spark-options")
                   }
                 />
-                <WalletOptionCard
-                  icon={<NwcLogo />}
-                  iconClass="nwc"
-                  title="Nostr Wallet Connect"
-                  subtitle="Paste or restore a saved wallet string"
-                  onClick={() => {
-                    setError(null);
-                    setBackupStatus(null);
-                    setView("nwc-options");
-                  }}
-                />
-                <WalletOptionCard
-                  icon={<BitcoinConnectLogo />}
-                  iconClass="bitcoin-connect"
-                  title="Bitcoin Connect"
-                  subtitle="Link an external wallet"
-                  onClick={connectBitcoinConnect}
-                />
+                <button
+                  type="button"
+                  className="wallet-others-toggle"
+                  aria-expanded={otherWalletsOpen}
+                  onClick={() => setOtherWalletsOpen(!otherWalletsOpen)}
+                >
+                  Other wallets
+                  <TbChevronDown aria-hidden="true" />
+                </button>
+                {otherWalletsOpen && (
+                  <>
+                    <WalletOptionCard
+                      icon={<NwcLogo />}
+                      iconClass="nwc"
+                      title="Nostr Wallet Connect"
+                      subtitle="Paste or restore a connection"
+                      onClick={() => {
+                        setError(null);
+                        setBackupStatus(null);
+                        setView("nwc-options");
+                      }}
+                    />
+                    <WalletOptionCard
+                      icon={<BitcoinConnectLogo />}
+                      iconClass="bitcoin-connect"
+                      title="Bitcoin Connect"
+                      subtitle="Link an external wallet"
+                      onClick={connectBitcoinConnect}
+                    />
+                  </>
+                )}
               </div>
             </div>
 
