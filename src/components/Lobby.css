@@ -449,6 +449,29 @@
     color: #ff8f8f;
 }
 
+.rematch-btn {
+    flex-shrink: 0;
+    padding: 8px 12px;
+    border: none;
+    border-radius: 8px;
+    background: rgba(255, 204, 0, 0.14);
+    color: #ffcc00;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.rematch-btn:hover:not(:disabled) {
+    background: rgba(255, 204, 0, 0.25);
+}
+
+.rematch-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
 .completed-icon-btn {
     display: flex;
     align-items: center;
@@ -838,4 +861,12 @@
 
 .anonymous-prompt .wallet-prompt-desc {
     text-wrap: balance;
+}
+
+/* Phones: the result text needs the room; the card's color shows the outcome. */
+@media (max-width: 520px) {
+    .rematch-btn + .completed-icon-btn,
+    .rematch-btn + .forfeited-icon-btn {
+        display: none;
+    }
 }

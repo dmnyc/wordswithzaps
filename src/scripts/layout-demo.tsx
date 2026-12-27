@@ -119,7 +119,10 @@ export default function LayoutDemo() {
             onShowRules={noop}
             onShowRelays={noop}
             onShowThread={noop}
-            threadPostCount={3}
+            threadPostCount={18}
+            threadUnreadCount={16}
+            onShowHistory={noop}
+            moveCount={8}
             onRefresh={noop}
             onShare={noop}
             onForfeit={noop}

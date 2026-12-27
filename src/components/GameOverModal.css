@@ -479,13 +479,13 @@
     color: #ffcc00;
 }
 
-.gameover-footer-practice {
+.gameover-footer-pair {
     display: flex;
     flex-direction: row;
     gap: 10px;
 }
 
-.gameover-footer-practice .gameover-action-btn {
+.gameover-footer-pair .gameover-action-btn {
     flex: 1;
 }
 
@@ -501,12 +501,17 @@
     transition: background 0.15s;
 }
 
-.gameover-secondary-btn:hover {
+.gameover-secondary-btn:hover:not(:disabled) {
     background: rgba(255, 255, 255, 0.12);
 }
 
+.gameover-secondary-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
 @media (max-width: 520px) {
-    .gameover-footer-practice {
+    .gameover-footer-pair {
         flex-direction: column;
     }
 

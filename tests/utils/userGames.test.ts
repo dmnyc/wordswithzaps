@@ -3,6 +3,7 @@ import { nip19 } from "nostr-tools";
 import {
   countOtherGamesWaitingOnMe,
   filterLobbyGames,
+  findStartedRematch,
   formatLobbyGameMeta,
   getGameScorePreview,
   normalizeTimestampSeconds,
@@ -367,5 +368,27 @@ describe("getGameScorePreview", () => {
         ME,
       ),
     ).toBeNull();
+  });
+});
+
+describe("findStartedRematch", () => {
+  const done = makeGame({ gameId: "done", status: "completed", turnIndex: 24, updatedAt: NOW });
+  const next = makeGame({ gameId: "next", turnIndex: 0, updatedAt: NOW + 60 });
+
+  it("finds the game the opponent just started, through their first turn", () => {
+    expect(findStartedRematch([done, next], "done", ALICE)?.gameId).toBe("next");
+    expect(findStartedRematch([done, { ...next, turnIndex: 1 }], "done", ALICE)?.gameId).toBe("next");
+  });
+
+  it("ignores games that aren't the rematch", () => {
+    const others = [
+      done,
+      { ...next, turnIndex: 6 },
+      { ...next, turnIndex: undefined },
+      { ...next, updatedAt: NOW - 60 },
+      { ...next, status: "completed" as const },
+      { ...next, players: [ME, BOB], opponentPubkey: BOB },
+    ];
+    expect(findStartedRematch(others, "done", ALICE)).toBeUndefined();
   });
 });

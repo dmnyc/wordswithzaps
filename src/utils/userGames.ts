@@ -26,6 +26,30 @@ export function isGameEnded(game: GameSummary): boolean {
   );
 }
 
+/**
+ * A rematch either player already started: an active game between the same two
+ * people, touched since the finished one ended, with at most one turn played.
+ * Asking again opens it instead of starting a second one.
+ */
+export function findStartedRematch(
+  games: GameSummary[],
+  finishedGameId: string,
+  opponentPubkey: string,
+): GameSummary | undefined {
+  const endedAt = normalizeTimestampSeconds(
+    games.find((game) => game.gameId === finishedGameId)?.updatedAt,
+  );
+  return games.find(
+    (game) =>
+      game.gameId !== finishedGameId &&
+      !isGameEnded(game) &&
+      (game.opponentPubkey === opponentPubkey || game.players.includes(opponentPubkey)) &&
+      game.turnIndex !== undefined &&
+      game.turnIndex <= 1 &&
+      normalizeTimestampSeconds(game.updatedAt) >= endedAt,
+  );
+}
+
 export interface GameScorePreview {
   myScore: number;
   opponentScore: number;
