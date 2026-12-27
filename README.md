@@ -65,7 +65,7 @@ The app picks a few relays for your new account, and you can change them before 
 
 A wallet is optional. You need one to send zaps.
 
-- **Spark wallet:** a self-custodial Lightning wallet that runs in the browser through the [Breez SDK](https://breez.technology). It can send, receive, show history, and hold a USDB stable balance. You can claim an `@breez.tips` Lightning address. Its recovery phrase is backed up to Nostr, encrypted to your own key with NIP-44.
+- **Spark wallet:** a self-custodial Lightning wallet that runs in the browser through the [Breez SDK](https://breez.technology). It can send, receive, show history, and hold a USDB stable balance. You can claim an `@breez.tips` Lightning address or keep one that already pays the wallet. Its recovery phrase is backed up to Nostr, encrypted to your own key with NIP-44. You can also import a Spark wallet from Primal, Wallet of Satoshi, Blitz, and other apps with its recovery phrase.
 - **NWC wallet:** connect any Nostr Wallet Connect (NIP-47) wallet with a connection string. The connection string can be backed up to Nostr the same way.
 - **Bitcoin Connect:** connect an external wallet through [Bitcoin Connect](https://bitcoin-connect.com).
 

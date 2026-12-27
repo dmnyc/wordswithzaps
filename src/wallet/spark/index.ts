@@ -5,6 +5,7 @@
  * using @breeztech/breez-sdk-spark v0.29.x.
  */
 
+import { getBip39 } from "./phrase";
 import type {
   BreezSdk,
   ConversionOptions,
@@ -22,6 +23,8 @@ import {
   loadMnemonic,
   hasMnemonic,
   deleteMnemonic,
+  getOwnAddress,
+  setOwnAddress,
 } from "./storage";
 import type { SparkPayment } from "../../types/wallet";
 
@@ -374,7 +377,7 @@ export function getSparkState() {
     sparkAddress: _sparkAddress,
     initialized: _walletInitialized,
     loading: _sparkLoading,
-    lightningAddress: _lightningAddress,
+    lightningAddress: getSparkLightningAddress(),
     recentPayments: _recentPayments,
     syncFailed: _syncFailed,
     historySync: _historySync,
@@ -399,20 +402,6 @@ export function onSparkEvent(callback: SparkEventCallback): () => void {
       _eventCallbacks.splice(index, 1);
     }
   };
-}
-
-/**
- * Dynamically import bip39 with Buffer polyfill
- */
-async function getBip39(): Promise<{
-  generateMnemonic: (strength?: number) => string;
-}> {
-  if (typeof globalThis !== "undefined" && !(globalThis as { Buffer?: unknown }).Buffer) {
-    const { Buffer } = await import("buffer");
-    (globalThis as { Buffer?: unknown }).Buffer = Buffer;
-  }
-  const bip39 = await import("bip39");
-  return bip39;
 }
 
 /**
@@ -815,6 +804,7 @@ export async function createAndConnectWallet(
   const newMnemonic = generateMnemonic(128); // 12 words
 
   await saveMnemonic(pubkey, newMnemonic);
+  setOwnAddress(pubkey, null);
 
   try {
     await initializeSdk(pubkey, newMnemonic, apiKey);
@@ -864,16 +854,23 @@ export async function importAndConnectWallet(
   }
 
   const before = getStoredMnemonic(pubkey);
+  const addressBefore = getOwnAddress(pubkey);
   if (ciphertext) saveMnemonicCiphertext(pubkey, ciphertext);
   else await saveMnemonic(pubkey, mnemonic);
+  // It may belong to another wallet.
+  setOwnAddress(pubkey, null);
 
   try {
     await initializeSdk(pubkey, mnemonic, apiKey);
   } catch (error) {
     // Put back a wallet that was already saved here. One from an online backup
     // stays saved, so it can be tried again without another signer request.
-    if (before !== null) setStoredMnemonic(pubkey, before);
-    else if (!ciphertext) deleteMnemonic(pubkey);
+    if (before !== null) {
+      setStoredMnemonic(pubkey, before);
+      setOwnAddress(pubkey, addressBefore);
+    } else if (!ciphertext) {
+      deleteMnemonic(pubkey);
+    }
     throw error;
   }
 
@@ -1396,7 +1393,23 @@ export async function createSparkUsdbInvoice(
  * Get Lightning address for this wallet
  */
 export function getSparkLightningAddress(): string | null {
-  return _lightningAddress;
+  return getSparkOwnAddress() ?? _lightningAddress;
+}
+
+/** The player's own address for this wallet, rather than a Breez one. */
+export function getSparkOwnAddress(): string | null {
+  return _currentPubkey ? getOwnAddress(_currentPubkey) : null;
+}
+
+/** Use an address that already pays this wallet, or null to stop using it. */
+export function setSparkOwnAddress(address: string | null): void {
+  if (!_currentPubkey) throw new Error("Connect your Spark wallet first");
+  const own = address?.trim().toLowerCase() || null;
+  if (own && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(own)) {
+    throw new Error("That doesn't look like a Lightning address");
+  }
+  setOwnAddress(_currentPubkey, own);
+  notifyListeners();
 }
 
 /**
@@ -1411,12 +1424,12 @@ export async function refreshSparkLightningAddress(): Promise<string | null> {
     const address = extractLightningAddressString(addr);
     _lightningAddress = address;
     notifyListeners();
-    return address;
+    return getSparkLightningAddress();
   } catch (error) {
     console.debug("[Spark] No lightning address available:", error);
     _lightningAddress = null;
     notifyListeners();
-    return null;
+    return getSparkLightningAddress();
   }
 }
 
@@ -1460,6 +1473,7 @@ export async function registerLightningAddress(
     const address = extractLightningAddressString(result);
     if (address) {
       _lightningAddress = address;
+      if (_currentPubkey) setOwnAddress(_currentPubkey, null);
       notifyListeners();
     }
 

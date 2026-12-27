@@ -33,6 +33,8 @@ import {
   registerLightningAddress,
   deleteLightningAddress,
   refreshSparkLightningAddress,
+  getSparkOwnAddress,
+  setSparkOwnAddress,
   formatTokenAmount,
   parseTokenAmount,
   parseSparkPaymentInput,
@@ -90,6 +92,9 @@ import {
   createUsdbInvoice,
   getSparkReceiveAddress,
 } from "../wallet/walletManager";
+import SparkImport from "./SparkImport";
+import BreakableAddress from "./BreakableAddress";
+import { readPhrase } from "../wallet/spark/phrase";
 import "./WalletSettings.css";
 import Shimmer from "./motion/Shimmer";
 import ZapKindBadge from "./ZapKindBadge";
@@ -1184,6 +1189,11 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
     from: string | null;
     to: string;
   } | null>(null);
+  // After an import: the profile's address may already pay this wallet.
+  const [ownAddressAsk, setOwnAddressAsk] = useState<{
+    address: string;
+    addingSecond: boolean;
+  } | null>(null);
 
   // Backup deletion confirmation state
   const [backupToDelete, setBackupToDelete] = useState<"spark" | "nwc" | null>(
@@ -1210,6 +1220,8 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   );
   const [checkingUsername, setCheckingUsername] = useState(false);
   const [lnAddressToDelete, setLnAddressToDelete] = useState(false);
+  // The address being typed, or null while that field is closed.
+  const [ownAddressInput, setOwnAddressInput] = useState<string | null>(null);
   const balanceKnown = state.balance !== undefined && state.balance !== null;
   const walletUnreachable = !balanceKnown && Boolean(state.unreachable);
   // Some NWC connections can't tell their balance; those aren't waiting on it.
@@ -1647,6 +1659,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
         setNewUsername("");
         setUsernameAvailable(null);
         setLnAddressToDelete(false);
+        setOwnAddressInput(null);
       }
     }
   }, [view, hasSparkWallet, isSparkActive]);
@@ -1656,6 +1669,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
     setError(null);
     setBackupStatus(null);
     if (view === "spark-restore-phrase") {
+      setSparkMnemonic("");
       setView("spark-options");
     } else if (
       view === "lightning-address" ||
@@ -1676,6 +1690,10 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       if (e.key !== "Escape") return;
       if (document.querySelector("[data-wwz-overlay]")) return;
       if (walletToRemove || backupToDelete) return;
+      if (ownAddressAsk) {
+        setOwnAddressAsk(null);
+        return;
+      }
       if (addressOffer) {
         setAddressOffer(null);
         setError(null);
@@ -1708,6 +1726,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
     view,
     walletToRemove,
     backupToDelete,
+    ownAddressAsk,
     addressOffer,
     showMnemonic,
     showNwcUri,
@@ -1774,6 +1793,52 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       return;
     }
     if (from?.toLowerCase() !== to.toLowerCase()) setAddressOffer({ from, to });
+  };
+
+  /**
+   * An imported wallet may already have an address from the app it came from,
+   * which Breez can't look up. If the profile has one, ask if it's that.
+   */
+  const askAboutOwnAddress = async (
+    addingSecond: boolean,
+    nwcAddress: string | null,
+  ) => {
+    const pubkey = getCurrentUser()?.pubkey;
+    if (!pubkey) return;
+    const [profile, current] = await Promise.all([
+      fetchProfile(pubkey, { fresh: true }).catch(() => null),
+      refreshSparkLightningAddress().catch(() => null),
+    ]);
+    if (getCurrentUser()?.pubkey !== pubkey) return;
+    const address = profile?.lud16?.trim();
+    if (
+      address &&
+      !current &&
+      address.toLowerCase() !== nwcAddress?.trim().toLowerCase()
+    ) {
+      setOwnAddressAsk({ address, addingSecond });
+    } else if (addingSecond) {
+      void offerAddressUpdate(WalletKind.SPARK);
+    }
+  };
+
+  const handleOwnAddressAnswer = (isOwn: boolean) => {
+    if (!ownAddressAsk) return;
+    const { address, addingSecond } = ownAddressAsk;
+    setOwnAddressAsk(null);
+    if (isOwn) handleUseOwnAddress(address);
+    else if (addingSecond) void offerAddressUpdate(WalletKind.SPARK);
+  };
+
+  const handleUseOwnAddress = (address: string | null) => {
+    try {
+      setError(null);
+      setBackupStatus(null);
+      setSparkOwnAddress(address);
+      setOwnAddressInput(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't save that address");
+    }
   };
 
   const handleSwitchWallet = async (kind: WalletKind) => {
@@ -1845,14 +1910,15 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
 
   const handleImportSpark = async () => {
     const addingSecond = Boolean(activeWallet);
+    const nwcAddress = isNwcActive ? getActiveWalletLightningAddress() : null;
     try {
       setLoading(true);
       setError(null);
-      await importSparkWallet(sparkMnemonic.trim());
+      await importSparkWallet(await readPhrase(sparkMnemonic));
       markBackupConfirmed();
       setSparkMnemonic("");
       setView("main");
-      if (addingSecond) void offerAddressUpdate(WalletKind.SPARK);
+      void askAboutOwnAddress(addingSecond, nwcAddress);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to import wallet");
     } finally {
@@ -1938,6 +2004,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
 
   const handleRestoreSparkBackup = async (backup: SparkBackupEntry) => {
     const addingSecond = Boolean(activeWallet);
+    const nwcAddress = isNwcActive ? getActiveWalletLightningAddress() : null;
     const currentUser = getCurrentUser();
     if (!currentUser?.pubkey) {
       setError("Must be logged in to restore");
@@ -1954,7 +2021,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       await refreshBalance(true);
       setBackupStatus("Spark wallet restored from Nostr");
       setView("main");
-      if (addingSecond) void offerAddressUpdate(WalletKind.SPARK);
+      void askAboutOwnAddress(addingSecond, nwcAddress);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Restore failed");
     } finally {
@@ -2311,6 +2378,33 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               disabled={loading}
             >
               {loading ? "Disconnecting..." : "Disconnect"}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (ownAddressAsk) {
+    return (
+      <div className="wallet-settings-overlay t-overlay-in">
+        <div className="wallet-settings-modal t-overlay-panel-in">
+          <h2>Is this address for this wallet?</h2>
+          <p className="own-address-ask">
+            <BreakableAddress address={ownAddressAsk.address} />
+          </p>
+          <div className="wallet-actions" style={{ marginTop: "20px" }}>
+            <button
+              className="wallet-btn-small wallet-history-retry"
+              onClick={() => handleOwnAddressAnswer(false)}
+            >
+              No
+            </button>
+            <button
+              className="wallet-btn primary"
+              onClick={() => handleOwnAddressAnswer(true)}
+            >
+              Yes, keep it
             </button>
           </div>
         </div>
@@ -3058,7 +3152,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                   subtitle={
                     hasSparkWallet
                       ? "Saved in browser (Spark)"
-                      : "Breez SDK + Spark"
+                      : "New, or yours from Primal"
                   }
                   badge={hasSparkWallet ? undefined : "Best for new users"}
                   onClick={
@@ -3386,7 +3480,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
             <h2>Non-Custodial Wallet</h2>
             {error && <div className="wallet-error">{error}</div>}
             <p className="wallet-hint">
-              Create a new Lightning wallet or restore an existing one.
+              Create a new wallet or bring your own.
             </p>
 
             <div className="spark-options-list">
@@ -3449,46 +3543,20 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                 onClick={() => setView("spark-restore-phrase")}
                 disabled={loading || checkingBackup}
               >
-                Restore from Recovery Phrase
+                Import from Primal or Another App
               </button>
             </div>
           </>
         )}
 
         {view === "spark-restore-phrase" && (
-          <>
-            <h2>Restore Wallet</h2>
-            {error && <div className="wallet-error">{error}</div>}
-            <p className="wallet-hint">
-              Enter your 12-word recovery phrase to restore your wallet.
-            </p>
-            <textarea
-              className="wallet-input"
-              placeholder="word1 word2 word3 ..."
-              value={sparkMnemonic}
-              onChange={(e) => setSparkMnemonic(e.target.value)}
-              rows={3}
-            />
-            <div className="wallet-actions">
-              <button
-                className="wallet-btn-small wallet-history-retry"
-                onClick={() => {
-                  setView("spark-options");
-                  setError(null);
-                  setSparkMnemonic("");
-                }}
-              >
-                Back
-              </button>
-              <button
-                className="wallet-btn primary"
-                onClick={handleImportSpark}
-                disabled={!sparkMnemonic.trim() || loading}
-              >
-                {loading ? "Importing..." : "Import Wallet"}
-              </button>
-            </div>
-          </>
+          <SparkImport
+            phrase={sparkMnemonic}
+            onPhrase={setSparkMnemonic}
+            error={error}
+            loading={loading}
+            onImport={handleImportSpark}
+          />
         )}
 
         {view === "nwc-options" && (
@@ -3788,8 +3856,23 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                     </p>
                   ) : sparkLnAddress ? (
                     <div className="ln-address-value">
-                      <span className="ln-address-text">{sparkLnAddress}</span>
-                      {sparkLnAddress.endsWith("@breez.tips") && (
+                      <span className="ln-address-text">
+                        <BreakableAddress address={sparkLnAddress} />
+                      </span>
+                      {getSparkOwnAddress() ? (
+                        <button
+                          className="wallet-btn-small danger"
+                          onClick={() => handleUseOwnAddress(null)}
+                          disabled={loading}
+                          title="Remove address"
+                          aria-label="Remove address"
+                        >
+                          <span className="btn-label">Remove</span>
+                          <span className="btn-icon" aria-hidden="true">
+                            &times;
+                          </span>
+                        </button>
+                      ) : sparkLnAddress.endsWith("@breez.tips") && (
                         <button
                           className="wallet-btn-small danger"
                           onClick={() => setLnAddressToDelete(true)}
@@ -3804,6 +3887,45 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                         </button>
                       )}
                     </div>
+                  ) : ownAddressInput !== null ? (
+                    <form
+                      className="ln-address-setup"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        handleUseOwnAddress(ownAddressInput);
+                      }}
+                    >
+                      <input
+                        type="text"
+                        inputMode="email"
+                        className="ln-address-input own"
+                        placeholder="you@wallet.com"
+                        aria-label="Your Lightning address"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        value={ownAddressInput}
+                        onChange={(e) => setOwnAddressInput(e.target.value)}
+                      />
+                      <button
+                        type="submit"
+                        className="wallet-btn primary"
+                        disabled={!ownAddressInput.trim()}
+                        style={{ marginTop: "8px" }}
+                      >
+                        Use This Address
+                      </button>
+                      <button
+                        type="button"
+                        className="ln-address-switch"
+                        onClick={() => {
+                          setError(null);
+                          setOwnAddressInput(null);
+                        }}
+                      >
+                        Get a new address
+                      </button>
+                    </form>
                   ) : (
                     <div className="ln-address-setup">
                       <div className="ln-address-input-row">
@@ -3852,6 +3974,19 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                       >
                         {loading ? "Registering..." : "Register Address"}
                       </button>
+                      {isSparkActive && (
+                        <button
+                          type="button"
+                          className="ln-address-switch"
+                          onClick={() => {
+                            setError(null);
+                            setOwnAddressInput(profileLnAddress ?? "");
+                          }}
+                          disabled={loading}
+                        >
+                          I already have an address
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
