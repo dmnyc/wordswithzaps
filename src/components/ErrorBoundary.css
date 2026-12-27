@@ -1,15 +1,22 @@
 .crash {
-  min-height: 100vh;
+  box-sizing: border-box;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 320px;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: 12px;
 }
 
 .crash-panel {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
   width: 100%;
-  max-width: 420px;
-  padding: 24px;
+  max-width: 640px;
+  max-height: 100%;
+  padding: 20px;
   border-radius: 16px;
   background: var(--panel);
   color: var(--text);
@@ -26,8 +33,10 @@
   color: var(--text-muted);
 }
 
+/* As tall as the screen allows, so one screenshot shows the whole error. */
 .crash-details {
-  max-height: 160px;
+  flex: 0 1 auto;
+  min-height: 0;
   margin: 0 0 16px;
   padding: 12px;
   overflow: auto;
@@ -42,6 +51,7 @@
 }
 
 .crash-actions {
+  flex: none;
   display: flex;
   gap: 10px;
 }
