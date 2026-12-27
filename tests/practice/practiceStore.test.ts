@@ -12,10 +12,13 @@ import {
   getComputerPlayerId,
   getDefaultPracticeDifficulty,
   getDifficultyStatuses,
+  isComputerPlayCollapsed,
   isComputerPlayerId,
   isDifficultyUnlocked,
+  isUntouchedSession,
   loadPracticeSession,
   markPracticeInGame,
+  setComputerPlayCollapsed,
 } from "../../src/practice/practiceStore";
 
 const ME = "a".repeat(64);
@@ -39,7 +42,7 @@ function installMockStorage(): Map<string, string> {
 
 function makeFinishedPracticeState(
   gameId: string,
-  difficulty: "easy" | "medium" | "hard",
+  difficulty: "easy" | "medium" | "hard" | "max",
   outcome: "won" | "lost" | "tied" | "resigned",
 ): GameState {
   const computerId = getComputerPlayerId(difficulty);
@@ -82,7 +85,7 @@ function makeFinishedPracticeState(
 function recordPracticeResult(
   ledger: PrizeLedger,
   state: GameState,
-  difficulty: "easy" | "medium" | "hard",
+  difficulty: "easy" | "medium" | "hard" | "max",
   endedAt = 2_000,
 ): { ledger: PrizeLedger; awarded: string[] } {
   const entry = tallyGame(ledger.games[state.meta.gameId], {
@@ -187,6 +190,8 @@ describe("practiceStore", () => {
     expect(beatMedium.awarded).toContain("word-nerd");
     expect(isDifficultyUnlocked("hard", ledger)).toBe(true);
     expect(getDefaultPracticeDifficulty(ledger)).toBe("hard");
+    // Wordtron isn't mentioned yet
+    expect(getDifficultyStatuses(ledger).some((s) => s.difficulty === "max")).toBe(false);
 
     // Beating Hard awards Genius
     const beatHard = recordPracticeResult(
@@ -198,7 +203,20 @@ describe("practiceStore", () => {
     expect(beatHard.awarded).toContain("genius");
 
     const statuses = getDifficultyStatuses(ledger);
-    expect(statuses.every((s) => s.unlocked && s.beaten)).toBe(true);
+    expect(statuses.slice(0, 3).every((s) => s.unlocked && s.beaten)).toBe(true);
+
+    // Only now does Wordtron exist
+    expect(statuses.map((s) => s.difficulty)).toEqual(["easy", "medium", "hard", "max"]);
+    expect(statuses[3]).toMatchObject({ unlocked: true, beaten: false });
+    expect(getDefaultPracticeDifficulty(ledger)).toBe("max");
+    const beatMax = recordPracticeResult(
+      ledger,
+      makeFinishedPracticeState("max-win", "max", "won"),
+      "max",
+    );
+    ledger = beatMax.ledger;
+    expect(beatMax.awarded).toContain("great-wordsmith");
+    expect(getDifficultyStatuses(ledger).every((s) => s.beaten)).toBe(true);
 
     // Practice games must NEVER count toward Challenger or Rack Star
     const progress = computeProgress(ledger);
@@ -213,5 +231,25 @@ describe("practiceStore", () => {
     expect(toGamestr).not.toContain("shuffler");
     expect(toGamestr).not.toContain("word-nerd");
     expect(toGamestr).not.toContain("genius");
+    expect(toGamestr).not.toContain("great-wordsmith");
+  });
+});
+
+describe("a game nobody has played in", () => {
+  it("is untouched until the first turn", () => {
+    installMockStorage();
+    const session = createPracticeSession(ME, "easy");
+    expect(isUntouchedSession(session)).toBe(true);
+    session.state.turn.index = 1;
+    expect(isUntouchedSession(session)).toBe(false);
+  });
+
+  it("remembers a folded Computer Play for each player", () => {
+    expect(isComputerPlayCollapsed(ME)).toBe(false);
+    setComputerPlayCollapsed(ME, true);
+    expect(isComputerPlayCollapsed(ME)).toBe(true);
+    expect(isComputerPlayCollapsed(OTHER)).toBe(false);
+    setComputerPlayCollapsed(ME, false);
+    expect(isComputerPlayCollapsed(ME)).toBe(false);
   });
 });

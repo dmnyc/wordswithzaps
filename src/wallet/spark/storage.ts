@@ -18,6 +18,8 @@ import { getCurrentUser } from "../../nostr/client";
 import { SignerReadError } from "../../nostr/signerCheck";
 
 const LOCAL_STORAGE_KEY_PREFIX = "spark_wallet_";
+// Shares the prefix so clearing the wallets clears these too.
+const OWN_ADDRESS_KEY_PREFIX = `${LOCAL_STORAGE_KEY_PREFIX}address_`;
 
 interface EncryptedMnemonicV2 {
   version: 2;
@@ -161,6 +163,25 @@ export function setStoredMnemonic(pubkey: string, stored: string): void {
  */
 export function deleteMnemonic(pubkey: string): void {
   localStorage.removeItem(`${LOCAL_STORAGE_KEY_PREFIX}${pubkey}`);
+  setOwnAddress(pubkey, null);
+}
+
+/**
+ * The Lightning address the player says already pays the saved wallet, such as
+ * one from the app it was imported from. Breez can't look those up.
+ */
+export function getOwnAddress(pubkey: string): string | null {
+  try {
+    return localStorage.getItem(`${OWN_ADDRESS_KEY_PREFIX}${pubkey}`);
+  } catch {
+    return null;
+  }
+}
+
+export function setOwnAddress(pubkey: string, address: string | null): void {
+  const key = `${OWN_ADDRESS_KEY_PREFIX}${pubkey}`;
+  if (address) localStorage.setItem(key, address);
+  else localStorage.removeItem(key);
 }
 
 /**

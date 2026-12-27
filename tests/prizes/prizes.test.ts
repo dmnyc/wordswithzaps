@@ -8,6 +8,7 @@ import {
   PRIZE_FAMILIES,
   bonusWordBase,
   prizeById,
+  visibleFamilies,
 } from "../../src/prizes/catalog";
 import {
   emptyLedger,
@@ -72,9 +73,15 @@ function ledgerOf(games: LedgerGame[]): PrizeLedger {
 }
 
 describe("catalog", () => {
-  it("has unique IDs: 8 families of 4 plus 3 Get Good levels", () => {
-    expect(ALL_PRIZE_IDS).toHaveLength(35);
-    expect(new Set(ALL_PRIZE_IDS).size).toBe(35);
+  it("never shows The Great Wordsmith until it's earned", () => {
+    const names = (earned: Record<string, number>) => visibleFamilies(earned).map((f) => f.name);
+    expect(names({ genius: 1 })).not.toContain("The Great Wordsmith");
+    expect(names({ "great-wordsmith": 1 })).toContain("The Great Wordsmith");
+  });
+
+  it("has unique IDs: 8 families of 4, 3 Get Good levels and a secret one", () => {
+    expect(ALL_PRIZE_IDS).toHaveLength(36);
+    expect(new Set(ALL_PRIZE_IDS).size).toBe(36);
     expect(prizeById("genius")).toMatchObject({ family: { id: "get-good" }, level: 3 });
     expect(prizeById("rack-star-4")?.level).toBe(4);
   });

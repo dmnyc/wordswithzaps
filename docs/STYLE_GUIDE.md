@@ -85,6 +85,7 @@ Point values are `#4a4a4a`.
 | Orange Pilled (Bitcoin words) | `#f7931a` | `#ffb347` | `#ff6a00` |
 | Purple Pilled (Nostr words) | `#8a5cf6` | `#c39bff` | `#5b7cff` |
 | Get Good | `#22b8cf` | `#7ee8f5` | `#5b7cff` |
+| The Great Wordsmith | `#e5342b` | `#ff8a70` | `#ffcc00` |
 | Rack Star | `#84cc16` | `#c6f56b` | `#3ad6a0` |
 
 Bonus words use the Orange Pilled or Purple Pilled color. Nostr words are
@@ -227,6 +228,9 @@ Same 1200 × 630 canvas, palette, tiles, avatars and footer as the move card.
   bottom carries 1 to 4 pips for the level; levels unlock strictly in order.
 - Materials by level: I iridescent steel, II anodized family color, III pearl,
   IV black legendary with a gold ring. Get Good has no level IV; Genius is pearl.
+- The Great Wordsmith is one of a kind: level IV material, no pips, and never
+  shown or counted until it's earned (`hidden` in the catalog). Posts about it
+  don't say how it was earned.
 - Symbols are vector shapes, never emoji. Keep each symbol's source and
   license in a code comment next to it.
 
@@ -242,6 +246,7 @@ Same 1200 × 630 canvas, palette, tiles, avatars and footer as the move card.
 | Shuffler | Sneaker, toe right | SVG Repo 236922, SVG Repo License (not MIT) |
 | Word Nerd | Glasses | SVG Repo 482665, public domain |
 | Genius | Brain | Vectopus Atlas icons via SVG Repo 455516, MIT |
+| The Great Wordsmith | Anvil under a spark | WWZ |
 | Rack Star | 🤘 hand | SVG Repo 268341, SVG Repo License (not MIT) |
 
 ## Components

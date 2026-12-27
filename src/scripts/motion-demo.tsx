@@ -19,6 +19,8 @@ import {
   ZAPATHON_CELEBRATION_MS,
   ZapathonCelebration,
 } from "../components/Celebrations";
+import OpponentMoveCelebration from "../components/OpponentMoveCelebration";
+import { SAMPLE_OPPONENT_MOVES } from "../components/DevTools";
 import { BellFilledIcon, BellIcon } from "../components/icons/NotificationIcons";
 
 const ME = "a".repeat(64);
@@ -35,6 +37,7 @@ export default function MotionDemo() {
   const [unread, setUnread] = useState(0);
   const [zapAnimation, setZapAnimation] = useState(false);
   const [celebration, setCelebration] = useState<"victory" | "zapathon" | null>(null);
+  const [opponentSample, setOpponentSample] = useState<number | null>(null);
   const celebrationTimer = useRef<number | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [shareHasThread, setShareHasThread] = useState(false);
@@ -184,6 +187,33 @@ export default function MotionDemo() {
               Zapathon
             </button>
           </div>
+        </section>
+
+        <section className="motion-demo-card">
+          <h3>Opponent's good moves</h3>
+          <div className="motion-demo-row">
+            {SAMPLE_OPPONENT_MOVES.map((sample, i) => (
+              <button
+                key={sample.label}
+                type="button"
+                disabled={opponentSample !== null}
+                onClick={() => setOpponentSample(i)}
+              >
+                {sample.label}
+              </button>
+            ))}
+          </div>
+          {opponentSample !== null && (
+            <OpponentMoveCelebration
+              highlights={SAMPLE_OPPONENT_MOVES[opponentSample].highlights}
+              opponentName="Nami"
+              walletConnected
+              gameLink="https://www.wordswithzaps.top/?gameId=demo"
+              onZap={() => new Promise((done) => setTimeout(() => done(true), 800))}
+              onDone={() => setOpponentSample(null)}
+              onOpenWalletSettings={() => {}}
+            />
+          )}
         </section>
 
         <section className="motion-demo-card">

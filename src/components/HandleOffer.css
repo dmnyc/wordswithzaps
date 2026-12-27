@@ -1,0 +1,101 @@
+/* The offer of a Words With Zaps handle, in the lobby and in the bell. */
+.handle-offer {
+    position: relative;
+    padding: 16px;
+    text-align: center;
+}
+
+.handle-offer.lobby {
+    margin-bottom: 24px;
+    border: 1px solid rgba(255, 204, 0, 0.35);
+    border-radius: 12px;
+    background: rgba(255, 204, 0, 0.06);
+}
+
+.handle-offer.bell {
+    flex-shrink: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 204, 0, 0.05);
+}
+
+.handle-offer p {
+    margin: 0;
+    text-wrap: balance;
+}
+
+.handle-offer .handle-offer-title {
+    padding: 0 28px;
+    color: #fff;
+    font-size: 16px;
+    font-weight: 700;
+}
+
+.handle-offer .handle-offer-name {
+    margin-top: 6px;
+    color: #ffcc00;
+    font-size: 15px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.handle-offer .handle-offer-text {
+    margin-top: 8px;
+    color: #cfcfcf;
+    font-size: 14px;
+    line-height: 1.4;
+}
+
+.handle-offer .handle-offer-error {
+    margin-top: 8px;
+    color: #ff8f8f;
+    font-size: 14px;
+}
+
+.handle-offer .handle-offer-note {
+    margin-top: 8px;
+    color: #a8a8a8;
+    font-size: 12px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.handle-offer-add {
+    margin-top: 12px;
+    min-width: 200px;
+    padding: 11px 18px;
+    border: none;
+    border-radius: 8px;
+    background: linear-gradient(180deg, #ffcc00, #f2b500);
+    color: #0b0b0b;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.handle-offer-add:disabled {
+    opacity: 0.7;
+    cursor: default;
+}
+
+.handle-offer-close {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border: none;
+    border-radius: 8px;
+    background: none;
+    color: #9a9a9a;
+    font-size: 18px;
+    cursor: pointer;
+}
+
+.handle-offer-close:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #eee;
+}

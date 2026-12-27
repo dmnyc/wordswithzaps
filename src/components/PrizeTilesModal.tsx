@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
-import { PRIZE_FAMILIES, levelLabel, prizeById } from "../prizes/catalog";
+import { isSingleTile, levelLabel, prizeById, visibleFamilies } from "../prizes/catalog";
 import { nextStep } from "../prizes/nextStep";
 import { computeProgress, earnedLevels } from "../prizes/rules";
 import { getPrizeLedger, markPrizesSeen, subscribePrizeLedger } from "../prizes/prizeStore";
@@ -17,15 +17,15 @@ interface PrizeTilesModalProps {
   ledger?: PrizeLedger;
 }
 
-const TOTAL_LEVELS = PRIZE_FAMILIES.reduce((sum, f) => sum + f.levels.length, 0);
-
 /** Every prize tile family: what you've earned and what's next. */
 export function PrizeTilesModal({ open, onClose, ledger: ledgerOverride }: PrizeTilesModalProps) {
   const storeLedger = useSyncExternalStore(subscribePrizeLedger, getPrizeLedger);
   const ledger = ledgerOverride ?? storeLedger;
   const progress = useMemo(() => computeProgress(ledger), [ledger]);
   const levels = useMemo(() => earnedLevels(ledger.earned), [ledger.earned]);
-  const earnedCount = PRIZE_FAMILIES.reduce((sum, f) => sum + levels[f.id], 0);
+  const families = useMemo(() => visibleFamilies(ledger.earned), [ledger.earned]);
+  const total = families.reduce((sum, f) => sum + f.levels.length, 0);
+  const earnedCount = families.reduce((sum, f) => sum + levels[f.id], 0);
   // The tile being shared: a family at its highest earned level.
   const [sharing, setSharing] = useState<EarnedPrize[] | null>(null);
 
@@ -45,11 +45,11 @@ export function PrizeTilesModal({ open, onClose, ledger: ledgerOverride }: Prize
   return (
     <Modal open={open} title="Prize tiles" onClose={onClose} className="prize-tiles-modal" expandKey="prizes">
       <p className="prize-tiles-summary">
-        <strong>{earnedCount}</strong> of {TOTAL_LEVELS} earned
+        <strong>{earnedCount}</strong> of {total} earned
       </p>
 
       <ul className="prize-tiles-list">
-        {PRIZE_FAMILIES.map((family) => {
+        {families.map((family) => {
           const earned = levels[family.id];
           const step = nextStep(family, progress[family.id], earned);
           return (
@@ -68,7 +68,7 @@ export function PrizeTilesModal({ open, onClose, ledger: ledgerOverride }: Prize
                 <div className="prize-family-head">
                   <span className="prize-family-title">
                     <span className="prize-family-name">{family.name}</span>
-                    {earned > 0 && (
+                    {earned > 0 && !isSingleTile(family) && (
                       <span className="prize-family-level-label">{levelLabel(family, earned)}</span>
                     )}
                     {earned > 0 && (
@@ -76,12 +76,17 @@ export function PrizeTilesModal({ open, onClose, ledger: ledgerOverride }: Prize
                         type="button"
                         className="prize-family-share"
                         onClick={() => setSharing([{ family: family.id, level: earned }])}
-                        aria-label={`Share ${levelLabel(family, earned)} of ${family.name}`}
+                        aria-label={
+                          isSingleTile(family)
+                            ? `Share ${family.name}`
+                            : `Share ${levelLabel(family, earned)} of ${family.name}`
+                        }
                       >
                         Share
                       </button>
                     )}
                   </span>
+                  {!isSingleTile(family) && (
                   <span className="prize-family-levels" aria-label={`${earned} of ${family.levels.length} levels`}>
                     {family.levels.map((lvl, i) => (
                       <PrizeTile
@@ -95,6 +100,7 @@ export function PrizeTilesModal({ open, onClose, ledger: ledgerOverride }: Prize
                       />
                     ))}
                   </span>
+                  )}
                 </div>
                 <p className="prize-family-blurb">{family.blurb}</p>
                 {step ? (
@@ -118,7 +124,7 @@ export function PrizeTilesModal({ open, onClose, ledger: ledgerOverride }: Prize
                       </span>
                     )}
                   </div>
-                ) : (
+                ) : isSingleTile(family) ? null : (
                   <p className="prize-family-done">Every level earned.</p>
                 )}
               </div>

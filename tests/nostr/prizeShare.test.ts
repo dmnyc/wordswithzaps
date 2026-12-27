@@ -7,6 +7,14 @@ import { PRIZE_FAMILY_BY_ID } from "../../src/prizes/catalog";
 import { prizeFullName, prizeShareText, prizesCardAlt, prizesShareText, tileGrid } from "../../src/utils/prizeCard";
 
 describe("prize tile posts", () => {
+  it("shares The Great Wordsmith without giving Wordtron away", () => {
+    const tile = { family: "great-wordsmith" as const, level: 1 };
+    const text = prizesShareText([tile], "https://x.example");
+    expect(text).toContain("I earned The Great Wordsmith prize tile");
+    expect(text).not.toContain("Wordtron");
+    expect(prizesCardAlt([tile], "Ann")).not.toContain("Wordtron");
+  });
+
   it("starts with the tile's full name, its goal and the link", () => {
     const text = prizeShareText({ family: "challenger", level: 2 }, "https://wordswithzaps.top");
     expect(text).toBe(

@@ -1,0 +1,20 @@
+.celebration-kicker {
+    display: flex;
+    gap: 0.3em;
+    max-width: calc(100vw - 32px);
+    font-size: 18px;
+    font-weight: 600;
+    white-space: nowrap;
+    color: #f0e6c8;
+    text-shadow:
+        0 0 12px rgba(0, 0, 0, 0.9),
+        0 2px 10px rgba(0, 0, 0, 0.9);
+}
+
+/* A long name is cut short; the rest of the line always shows. */
+.celebration-kicker-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #fff;
+}

@@ -1,8 +1,9 @@
 import type { BoardTile } from "../types/game";
 import type { PracticeDifficulty } from "../prizes/ledger";
 import { getDictionary } from "./Dictionary";
-import { chooseComputerDecision, findAllMoves, type ComputerDecision } from "./MoveFinder";
+import { findAllMoves, type ComputerDecision } from "./MoveFinder";
 import { pickHintSquare, type HintSquare } from "./hint";
+import { chooseTurn } from "./strongPlayer";
 import { WordTrie } from "./WordTrie";
 import type {
   PracticeWorkerRequest,
@@ -19,6 +20,9 @@ let workerReadyPromise: Promise<void> | null = null;
 let workerWordCount = 0;
 let nextRequestId = 1;
 const pending = new Map<number, PendingRequest>();
+
+/** Without a worker the page waits, so think briefly. */
+const LOCAL_THINKING = { timeBudgetMs: 400 };
 
 // Fallback trie for environments without Web Workers (e.g. Vitest).
 let fallbackTrie: WordTrie | null = null;
@@ -153,7 +157,7 @@ export async function computeComputerDecision(
 ): Promise<ComputerDecision> {
   if (typeof Worker === "undefined") {
     const trie = getFallbackTrie();
-    return chooseComputerDecision(board, rack, tileBagLength, difficulty, trie);
+    return chooseTurn(board, rack, tileBagLength, difficulty, trie, LOCAL_THINKING);
   }
 
   try {
@@ -170,7 +174,7 @@ export async function computeComputerDecision(
   } catch {
     // If Worker instantiation fails in restricted browsers, run locally.
     const trie = getFallbackTrie();
-    return chooseComputerDecision(board, rack, tileBagLength, difficulty, trie);
+    return chooseTurn(board, rack, tileBagLength, difficulty, trie, LOCAL_THINKING);
   }
 }
 

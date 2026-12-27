@@ -13,7 +13,7 @@ import type { GameState } from "../types/game";
 import { CORNER_SQUARES, bonusWordBase } from "./catalog";
 
 export type GameSource = "people" | "practice";
-export type PracticeDifficulty = "easy" | "medium" | "hard";
+export type PracticeDifficulty = "easy" | "medium" | "hard" | "max";
 
 /**
  * How a game ended, from the player's side:

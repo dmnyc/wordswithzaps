@@ -40,6 +40,7 @@ import { startPrizeLedger, stopPrizeLedger } from "./prizes/prizeStore";
 import type { PracticeDifficulty } from "./prizes/ledger";
 import {
   createPracticeSession,
+  isUntouchedSession,
   loadPracticeSession,
   markPracticeInGame,
   savePracticeSession,
@@ -83,6 +84,7 @@ const ANONYMOUS_PUBLISH_RETRY_MS = 30_000;
 import { usePresence } from "./hooks/usePresence";
 import AppToast from "./components/motion/AppToast";
 import ComposeFab from "./components/ComposeFab";
+import { checkHandleOffer } from "./stores/handleOfferStore";
 import { setNewLook } from "./settings/newLook";
 import { loadListedKeys, useListedKey, wasListed } from "./hooks/useListedKey";
 import { ANNOUNCER_PUBKEY, EARLY_ACCESS } from "./settings/earlyAccess";
@@ -192,6 +194,9 @@ function App() {
   const isTester = useListedKey(isAnonymous ? null : user?.pubkey);
   // Prize tiles and Practice: testers only for now. Never anonymous players.
   const hasPrizesAndPractice = !isAnonymous && (!EARLY_ACCESS || isTester);
+  useEffect(() => {
+    void checkHandleOffer(isConnected && isTester && user?.pubkey ? user.pubkey : null);
+  }, [isConnected, isTester, user?.pubkey]);
   // The 2.0 look: styles under :root[data-look="2"]. Everyone's at release.
   const hasNewLook = !EARLY_ACCESS || isTester;
   useLayoutEffect(() => {
@@ -770,7 +775,11 @@ function App() {
     if (!current?.pubkey) return;
     // One Practice game at a time (another tab may have started one).
     const saved = loadPracticeSession(current.pubkey);
-    if (saved?.state.meta.status === "active") {
+    // One nobody has played in gives way to a different opponent.
+    if (
+      saved?.state.meta.status === "active" &&
+      !(isUntouchedSession(saved) && saved.difficulty !== difficulty)
+    ) {
       handleResumePractice(saved);
       return;
     }

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <rect width="96" height="96" fill="#4a100d"/>
+  <!-- Max: horned black head, slanted red eyes, jagged teeth -->
+  <path d="M30 34 14 10l28 14zM66 34 82 10 54 24z" fill="#ffcc00"/>
+  <path d="M32 22h32l15 17-4 26-14 19H35L21 65l-4-26z" fill="#1b1c22"/>
+  <path d="M42 22h12l-6 16z" fill="#ffcc00"/>
+  <path d="M23 41l21 9-3 8-14-3zM73 41l-21 9 3 8 14-3z" fill="#ff3b2f"/>
+  <path d="M31 65h34l-4 12H35z" fill="#ffcc00"/>
+  <path d="M31 65l5.700 7 5.600-7 5.700 7 5.700-7 5.600 7 5.700-7v-1H31z" fill="#1b1c22"/>
+</svg>

@@ -7,7 +7,10 @@ import {
   getComputerPicture,
   getDefaultPracticeDifficulty,
   getDifficultyStatuses,
+  isComputerPlayCollapsed,
+  isUntouchedSession,
   loadPracticeSession,
+  setComputerPlayCollapsed,
   subscribePracticeSession,
   type PracticeSessionData,
 } from "../practice/practiceStore";
@@ -31,29 +34,30 @@ export function PracticeSection({
     () => getDefaultPracticeDifficulty(ledger),
     [ledger],
   );
-  const [selected, setSelected] = useState<PracticeDifficulty>(defaultDifficulty);
+  // Until you pick someone, it's the next one to beat, also once the prize
+  // tiles arrive a moment after the lobby does.
+  const [picked, setPicked] = useState<PracticeDifficulty | null>(null);
+  const selected =
+    statuses.find((s) => s.difficulty === picked && s.unlocked)?.difficulty ??
+    defaultDifficulty;
   const [chooserOpen, setChooserOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => isComputerPlayCollapsed(pubkey));
   const [savedSession, setSavedSession] = useState<PracticeSessionData | null>(
     () => loadPracticeSession(pubkey),
   );
 
   useEffect(() => {
     setSavedSession(loadPracticeSession(pubkey));
+    setCollapsed(isComputerPlayCollapsed(pubkey));
     return subscribePracticeSession(() => {
       setSavedSession(loadPracticeSession(pubkey));
     });
   }, [pubkey]);
 
-  // Keep selection valid if unlocked difficulties change (e.g. ledger finishes loading).
-  useEffect(() => {
-    const current = statuses.find((s) => s.difficulty === selected);
-    if (!current?.unlocked) {
-      setSelected(defaultDifficulty);
-    }
-  }, [statuses, selected, defaultDifficulty]);
-
   const activeSaved =
-    savedSession && savedSession.state.meta.status === "active"
+    savedSession &&
+    savedSession.state.meta.status === "active" &&
+    !isUntouchedSession(savedSession)
       ? savedSession
       : null;
 
@@ -74,33 +78,88 @@ export function PracticeSection({
   const rowLabel = statuses.find((s) => s.difficulty === rowDifficulty)?.label;
   // One Practice game at a time: pick an opponent once this one is over.
   const showChooser = chooserOpen && !activeSaved;
+  const opponent = (
+    <>
+      <UserAvatar src={getComputerPicture(rowDifficulty)} className="practice-avatar" />
+      <span className="practice-row-info">
+        <span className="practice-row-name">{getComputerName(rowDifficulty)}</span>
+        <span className="practice-row-meta">
+          {activeSaved && savedScores
+            ? `${savedScores.my} – ${savedScores.computer}`
+            : rowLabel}
+        </span>
+      </span>
+    </>
+  );
+
+  // All three beaten: Wordtron shows up. Play any of them, or fold the section away.
+  const wordtron = statuses.find((s) => s.difficulty === "max");
+  if (!activeSaved && wordtron) {
+    return (
+      <section className="practice-section" aria-labelledby="computer-play-heading">
+        <h2 id="computer-play-heading">
+          <button
+            type="button"
+            className={`practice-collapse${collapsed ? "" : " open"}`}
+            aria-expanded={!collapsed}
+            onClick={() => {
+              setCollapsed(!collapsed);
+              setComputerPlayCollapsed(pubkey, !collapsed);
+            }}
+          >
+            Computer Play
+            <TbChevronDown aria-hidden="true" />
+          </button>
+        </h2>
+        {!collapsed && (
+          <div className="practice-card">
+            <p className="practice-again">
+              {wordtron.beaten ? "You beat them all. Play again?" : "You beat all three. Or so you thought."}
+            </p>
+            {[wordtron, ...statuses.filter((s) => s !== wordtron)].map(({ difficulty, label }) => (
+              <div
+                key={difficulty}
+                className={`practice-row${difficulty === "max" ? " practice-boss" : ""}`}
+              >
+                <div className="practice-opponent">
+                  <UserAvatar src={getComputerPicture(difficulty)} className="practice-avatar" />
+                  <span className="practice-row-info">
+                    <span className="practice-row-name">{getComputerName(difficulty)}</span>
+                    <span className="practice-row-meta">{label}</span>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="practice-play-btn"
+                  aria-label={`Play ${getComputerName(difficulty)}`}
+                  onClick={() => onStartPractice(difficulty)}
+                >
+                  Play
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    );
+  }
 
   return (
     <section className="practice-section" aria-labelledby="computer-play-heading">
       <h2 id="computer-play-heading">Computer Play</h2>
       <div className="practice-card">
         <div className="practice-row">
-          <UserAvatar
-            src={getComputerPicture(rowDifficulty)}
-            className="practice-avatar"
-          />
-          <div className="practice-row-info">
-            <span className="practice-row-name">{getComputerName(rowDifficulty)}</span>
-            <span className="practice-row-meta">
-              {activeSaved && savedScores
-                ? `${savedScores.my} – ${savedScores.computer}`
-                : rowLabel}
-            </span>
-          </div>
-          {!activeSaved && (
+          {activeSaved ? (
+            <div className="practice-opponent">{opponent}</div>
+          ) : (
             <button
               type="button"
-              className={`practice-choose-btn ${showChooser ? "open" : ""}`}
+              className={`practice-opponent practice-choose-btn ${showChooser ? "open" : ""}`}
               onClick={() => setChooserOpen((open) => !open)}
               aria-expanded={showChooser}
-              aria-label="Choose a computer player"
               title="Choose a computer player"
             >
+              {opponent}
               <TbChevronDown aria-hidden="true" />
             </button>
           )}
@@ -135,7 +194,7 @@ export function PracticeSection({
                     !item.unlocked ? "locked" : ""
                   }`}
                   onClick={() => {
-                    setSelected(item.difficulty);
+                    setPicked(item.difficulty);
                     setChooserOpen(false);
                   }}
                 >
