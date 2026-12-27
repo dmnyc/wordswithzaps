@@ -1,0 +1,97 @@
+.game-menu-wrap {
+    position: relative;
+}
+
+/* Over the board and its zoom controls, below the nav bar. */
+.game-header:has(.game-menu) {
+    position: relative;
+    z-index: 100;
+}
+
+.game-menu-btn {
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.game-menu-btn:hover,
+.game-menu-btn.open {
+    background: rgba(255, 255, 255, 0.2);
+}
+
+.game-menu-btn .action-icon {
+    color: #fff;
+}
+
+.game-menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 8px);
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    width: 196px;
+    padding: 6px;
+    background: #232323;
+    border-radius: 10px;
+    box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+        0 12px 30px rgba(0, 0, 0, 0.5);
+}
+
+.game-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 11px 12px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: #eee;
+    font-size: 14px;
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.game-menu-item:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.game-menu-item .action-icon {
+    flex: none;
+}
+
+.game-menu-item.rules .action-icon {
+    color: #ffcc00;
+}
+
+.game-menu-item.share .action-icon {
+    color: #68d391;
+}
+
+.game-menu-item.refresh .action-icon {
+    color: #64b4ff;
+}
+
+.game-menu-item.relays .action-icon {
+    color: #b482ff;
+}
+
+.game-menu-divider {
+    height: 1px;
+    margin: 4px 0;
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.game-menu-item.forfeit {
+    color: #ff7b7b;
+}
+
+.game-menu-item.forfeit:hover:not(:disabled) {
+    background: rgba(255, 91, 91, 0.14);
+}
+
+.game-menu-item:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}

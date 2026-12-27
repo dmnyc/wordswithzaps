@@ -674,6 +674,10 @@ export class NostrSync {
     await sync.savePlayerRack({ rack: playerOneRack });
     const eventId = await sync.publishGameState(state, "");
 
+    // Record that Player 1 already drew their initial rack so an immediate
+    // loadGame() never draws a second rack if relay rack propagation lags
+    localStorage.setItem(`wwz_drew_initial_${state.meta.gameId}_${playerOne}`, "true");
+
     return { gameId: state.meta.gameId, state, playerOneRack, eventId };
   }
 

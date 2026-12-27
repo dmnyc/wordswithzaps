@@ -26,6 +26,8 @@ import RelayListModal from "./components/RelayListModal";
 import ZapAnimation from "./components/ZapAnimation";
 import { sendPayment } from "./wallet/walletManager";
 import { rebroadcastGame } from "./nostr/games";
+import { NostrSync } from "./nostr/NostrSync";
+import { findStartedRematch } from "./utils/userGames";
 import { startSubscriptions, stopSubscriptions } from "./nostr/zapReceipts";
 import {
   getUserGamesSnapshot,
@@ -683,6 +685,35 @@ function App() {
     setScreen("game");
   };
 
+  // Also opens the rematch if the opponent got there first.
+  const rematchBusyRef = useRef(false);
+  const handleRematch = async (finishedGameId: string, opponentPubkey: string) => {
+    const pubkey = user?.pubkey;
+    if (!pubkey || rematchBusyRef.current) return;
+    const started = findStartedRematch(
+      getUserGamesSnapshot().games,
+      finishedGameId,
+      opponentPubkey,
+    );
+    if (started) {
+      handleGameStart(started.gameId, opponentPubkey);
+      return;
+    }
+    rematchBusyRef.current = true;
+    try {
+      const { gameId } = await NostrSync.createGame(pubkey, opponentPubkey);
+      // Signed out or switched accounts while the signer was answering.
+      if (getCurrentUser()?.pubkey !== pubkey) return;
+      handleGameStart(gameId, opponentPubkey);
+      showToast("Rematch started. You go first.", "success");
+    } catch (err) {
+      console.error("Failed to start a rematch:", err);
+      showToast("Couldn't start the rematch. Try again.", "error");
+    } finally {
+      rematchBusyRef.current = false;
+    }
+  };
+
   const handleOpenGame: OpenGameHandler = (gameId, options) => {
     leavePractice();
     const threadRequest =
@@ -842,6 +873,7 @@ function App() {
           />
           <Lobby
             onGameStart={handleGameStart}
+            onRematch={handleRematch}
             onStartPractice={hasPrizesAndPractice ? handleStartPractice : undefined}
             onResumePractice={hasPrizesAndPractice ? handleResumePractice : undefined}
             onToast={showToast}
@@ -901,6 +933,7 @@ function App() {
                 : undefined
             }
             onStartPractice={hasPrizesAndPractice ? handleStartPractice : undefined}
+            onRematch={handleRematch}
             threadRequest={gameSession.threadRequest}
             onOpenPrizeTiles={hasPrizesAndPractice ? handleOpenPrizeTiles : undefined}
             onToast={showToast}

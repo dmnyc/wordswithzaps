@@ -31,6 +31,10 @@ interface GameOverModalProps {
   isPractice?: boolean;
   practiceDifficulty?: PracticeDifficulty;
   onPlayAgain?: (difficulty: PracticeDifficulty) => void;
+  /** Games with people: start another one with this opponent. */
+  onRematch?: () => void;
+  rematchLabel?: string;
+  rematchBusy?: boolean;
   sharePreview?: string;
   myPicture?: string | null;
   opponentPicture?: string | null;
@@ -151,6 +155,9 @@ export function GameOverModal({
   isPractice = false,
   practiceDifficulty,
   onPlayAgain,
+  onRematch,
+  rematchLabel = "Rematch",
+  rematchBusy = false,
   sharePreview,
   myPicture,
   opponentPicture,
@@ -343,7 +350,7 @@ export function GameOverModal({
 
   const footerContent =
     isPractice && onPlayAgain && practiceDifficulty ? (
-      <div className="gameover-footer gameover-footer-practice">
+      <div className="gameover-footer gameover-footer-pair">
         <button
           className="gameover-action-btn"
           type="button"
@@ -362,6 +369,34 @@ export function GameOverModal({
           onClick={onClose}
         >
           Done
+        </button>
+      </div>
+    ) : onRematch ? (
+      // Rematch leads unless there is something to share or zap first.
+      <div className="gameover-footer gameover-footer-pair">
+        <button
+          className="gameover-action-btn"
+          type="button"
+          onClick={hasAction ? () => void handleSend() : onRematch}
+          disabled={
+            isSending || rematchBusy || (hasZap && customAmountInvalid)
+          }
+        >
+          {hasAction
+            ? isSending
+              ? withImage
+                ? "Uploading snapshot…"
+                : "Sending…"
+              : buttonLabel
+            : rematchLabel}
+        </button>
+        <button
+          className="gameover-secondary-btn"
+          type="button"
+          onClick={hasAction ? onRematch : onClose}
+          disabled={isSending || rematchBusy}
+        >
+          {hasAction ? rematchLabel : "Done"}
         </button>
       </div>
     ) : (
