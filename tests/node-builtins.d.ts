@@ -13,4 +13,10 @@ declare module "node:crypto" {
     update(data: Uint8Array): { digest(encoding: "hex"): string };
   };
 }
+declare module "node:async_hooks" {
+  export class AsyncLocalStorage<T> {
+    run<R>(store: T, fn: () => R): R;
+    getStore(): T | undefined;
+  }
+}
 declare const __dirname: string;

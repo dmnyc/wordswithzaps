@@ -11,6 +11,10 @@ const published: { created_at?: number; content: string; tags: string[][] }[] = 
 vi.mock("../../src/nostr/client", () => ({
   getCurrentUser: () => ({ pubkey: ME }),
   fetchOwnEvents: async () => relay.events,
+  getConnectedRelayCount: () => 1,
+  getCoreRelayUrls: () => [],
+  mergeRelayUrls: (...lists: string[][]) => lists.flat(),
+  subscribeToEvents: () => ({ unsubscribe: () => {} }),
   createEvent: (kind: number, content: string, tags: string[][]) => ({ kind, content, tags }),
   publishEvent: async (event: { id?: string; created_at?: number; content: string; tags: string[][] }) => {
     if (signer.publishFails) {
@@ -194,7 +198,7 @@ describe("prize store", () => {
 
     // Its own copy comes back from the relays: nothing to read or send.
     await vi.waitFor(() =>
-      expect(localStorage.getItem(`wwz_prize_ledger_dev_${ME}_sync`)).toBe('{"mergedId":"sent-0","unsent":false}'),
+      expect(localStorage.getItem(`wwz_prize_ledger_dev_${ME}_sync2`)).toBe('{"mergedId":"sent-0","unsent":false}'),
     );
     relay.events = [{ id: "sent-0", created_at: 1_900_000_000, content: published[0].content }];
     await reopen();
