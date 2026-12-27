@@ -232,7 +232,7 @@ export function ScoreBoard({
           </button>
         )}
         <div className="scoreboard-actions actions-mobile">
-          <GameActions {...actions} />
+          <GameActions {...actions} roomy />
         </div>
       </div>
 

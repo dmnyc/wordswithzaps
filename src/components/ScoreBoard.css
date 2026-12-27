@@ -211,6 +211,7 @@
 .thread-btn,
 .history-btn,
 .rules-btn,
+.hint-btn,
 .game-menu-btn {
     display: flex;
     align-items: center;
@@ -313,20 +314,50 @@
     color: #ffcc00;
 }
 
+.hint-btn {
+    background: rgba(255, 204, 0, 0.14);
+}
+
+.hint-btn:hover:not(:disabled) {
+    background: rgba(255, 204, 0, 0.26);
+}
+
+.hint-btn .action-icon {
+    color: #ffcc00;
+}
+
+.hint-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
 /* Mobile responsive breakpoints */
 @media (max-width: 640px) {
     .scoreboard {
         flex-direction: column;
         gap: 6px;
         padding: 10px 14px;
+        /* As wide as the board: 15 squares, the gaps, padding and border. */
+        box-sizing: border-box;
+        width: calc(15 * var(--cell-size) + 14 * var(--cell-gap) + 2 * var(--cell-pad) + 2px);
     }
 
-    /* Score row: score | tiles-bag | score */
+    /* Score row: score | tiles-bag | score, with the bag in the middle
+       unless a long name needs the room. */
     .scoreboard-scores {
-        display: flex;
+        display: grid;
+        grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
         gap: 8px;
         width: 100%;
         align-items: center;
+    }
+
+    .scoreboard-scores > .player-score {
+        justify-self: start;
+    }
+
+    .scoreboard-scores > .tiles-center ~ .player-score {
+        justify-self: end;
     }
 
     /* Tile bag centered between scores on mobile */
@@ -374,10 +405,8 @@
     /* Status row: turn indicator + tiles */
     .scoreboard-status-row {
         display: flex;
-        flex-wrap: wrap;
-        justify-content: center;
         align-items: center;
-        gap: 8px 12px;
+        gap: 8px;
         width: 100%;
         padding-top: 4px;
         border-top: 1px solid rgba(255, 255, 255, 0.08);
@@ -397,11 +426,10 @@
         font-size: 13px;
     }
 
-    /* Show mobile actions below scores */
+    /* Under the scores: back at the left edge, the rest at the right. */
     .scoreboard-actions.actions-mobile {
         display: flex;
-        justify-content: center;
-        margin-left: 0;
+        margin-left: auto;
         gap: 8px;
     }
 }
