@@ -76,85 +76,88 @@ export function PracticeSection({
   const showChooser = chooserOpen && !activeSaved;
 
   return (
-    <section className="practice-section" aria-label="Practice">
-      <div className="practice-row">
-        <UserAvatar
-          src={getComputerPicture(rowDifficulty)}
-          className="practice-avatar"
-        />
-        <div className="practice-row-info">
-          <span className="practice-row-name">{getComputerName(rowDifficulty)}</span>
-          <span className="practice-row-meta">
-            {activeSaved && savedScores
-              ? `${savedScores.my} – ${savedScores.computer}`
-              : rowLabel}
-          </span>
-        </div>
-        {!activeSaved && (
+    <section className="practice-section" aria-labelledby="computer-play-heading">
+      <h2 id="computer-play-heading">Computer Play</h2>
+      <div className="practice-card">
+        <div className="practice-row">
+          <UserAvatar
+            src={getComputerPicture(rowDifficulty)}
+            className="practice-avatar"
+          />
+          <div className="practice-row-info">
+            <span className="practice-row-name">{getComputerName(rowDifficulty)}</span>
+            <span className="practice-row-meta">
+              {activeSaved && savedScores
+                ? `${savedScores.my} – ${savedScores.computer}`
+                : rowLabel}
+            </span>
+          </div>
+          {!activeSaved && (
+            <button
+              type="button"
+              className={`practice-choose-btn ${showChooser ? "open" : ""}`}
+              onClick={() => setChooserOpen((open) => !open)}
+              aria-expanded={showChooser}
+              aria-label="Choose a computer player"
+              title="Choose a computer player"
+            >
+              <TbChevronDown aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
-            className={`practice-choose-btn ${showChooser ? "open" : ""}`}
-            onClick={() => setChooserOpen((open) => !open)}
-            aria-expanded={showChooser}
-            aria-label="Choose a computer player"
-            title="Choose a computer player"
+            className="practice-play-btn"
+            onClick={() =>
+              activeSaved ? onResumePractice(activeSaved) : onStartPractice(selected)
+            }
           >
-            <TbChevronDown aria-hidden="true" />
+            {activeSaved ? "Resume" : "Play"}
           </button>
-        )}
-        <button
-          type="button"
-          className="practice-play-btn"
-          onClick={() =>
-            activeSaved ? onResumePractice(activeSaved) : onStartPractice(selected)
-          }
-        >
-          {activeSaved ? "Resume" : "Play"}
-        </button>
-      </div>
-
-      {showChooser && (
-        <div
-          className="practice-difficulties"
-          role="radiogroup"
-          aria-label="Practice difficulty"
-        >
-          {statuses.map((item) => {
-            const isSelected = selected === item.difficulty;
-            return (
-              <button
-                key={item.difficulty}
-                type="button"
-                role="radio"
-                aria-checked={isSelected}
-                disabled={!item.unlocked}
-                title={item.unlockHint}
-                className={`practice-diff-btn ${isSelected ? "selected" : ""} ${
-                  !item.unlocked ? "locked" : ""
-                }`}
-                onClick={() => {
-                  setSelected(item.difficulty);
-                  setChooserOpen(false);
-                }}
-              >
-                <UserAvatar
-                  src={getComputerPicture(item.difficulty)}
-                  className="practice-avatar small"
-                />
-                <span className="practice-diff-text">
-                  <span className="practice-diff-name">{getComputerName(item.difficulty)}</span>
-                  <span className="practice-diff-status">{item.label}</span>
-                </span>
-                {!item.unlocked ? (
-                  <TbLock className="practice-diff-icon" aria-label={item.unlockHint} />
-                ) : item.beaten ? (
-                  <TbCheck className="practice-diff-icon beaten" aria-label="Beaten" />
-                ) : null}
-              </button>
-            );
-          })}
         </div>
-      )}
+
+        {showChooser && (
+          <div
+            className="practice-difficulties"
+            role="radiogroup"
+            aria-label="Practice difficulty"
+          >
+            {statuses.map((item) => {
+              const isSelected = selected === item.difficulty;
+              return (
+                <button
+                  key={item.difficulty}
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  disabled={!item.unlocked}
+                  title={item.unlockHint}
+                  className={`practice-diff-btn ${isSelected ? "selected" : ""} ${
+                    !item.unlocked ? "locked" : ""
+                  }`}
+                  onClick={() => {
+                    setSelected(item.difficulty);
+                    setChooserOpen(false);
+                  }}
+                >
+                  <UserAvatar
+                    src={getComputerPicture(item.difficulty)}
+                    className="practice-avatar small"
+                  />
+                  <span className="practice-diff-text">
+                    <span className="practice-diff-name">{getComputerName(item.difficulty)}</span>
+                    <span className="practice-diff-status">{item.label}</span>
+                  </span>
+                  {!item.unlocked ? (
+                    <TbLock className="practice-diff-icon" aria-label={item.unlockHint} />
+                  ) : item.beaten ? (
+                    <TbCheck className="practice-diff-icon beaten" aria-label="Beaten" />
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </section>
   );
 }

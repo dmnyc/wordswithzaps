@@ -31,6 +31,20 @@
   filter: drop-shadow(0 0 4px rgba(255, 204, 0, 0.4));
 }
 
+.notification-bell-icon.solid,
+:root[data-look="2"] .notification-bell-icon.outline {
+  display: none;
+}
+
+:root[data-look="2"] .notification-bell-icon.solid {
+  display: block;
+  color: #ffcc00;
+}
+
+:root[data-look="2"] .notification-bell-icon.active {
+  filter: none;
+}
+
 /* Positions the badge; .t-badge animates it in. */
 .notification-badge-anchor {
   top: 4px;

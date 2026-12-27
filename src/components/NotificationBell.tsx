@@ -110,7 +110,11 @@ export default function NotificationBell({ onOpenGame }: NotificationBellProps =
         {totalUnread > 0 ? (
           <BellFilledIcon className="notification-bell-icon active" />
         ) : (
-          <BellIcon className="notification-bell-icon" />
+          <>
+            <BellIcon className="notification-bell-icon outline" />
+            {/* The 2.0 look: always solid yellow; the badge says what's new. */}
+            <BellFilledIcon className="notification-bell-icon solid" />
+          </>
         )}
         <NotificationBadge
           count={totalUnread}

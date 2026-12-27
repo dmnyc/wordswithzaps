@@ -7,6 +7,21 @@
     box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
 }
 
+/* The 2.0 look: wide on desktop; on narrower windows the 480px column with
+   room on both sides. Small phones keep the full width so headings fit. */
+@media (min-width: 375px) {
+    :root[data-look="2"] .lobby {
+        width: calc(100% - 32px);
+        max-width: 640px;
+    }
+}
+
+@media (max-width: 720px) {
+    :root[data-look="2"] .lobby {
+        max-width: 480px;
+    }
+}
+
 .lobby-error {
     background: rgba(255, 91, 91, 0.16);
     color: #ff9b9b;

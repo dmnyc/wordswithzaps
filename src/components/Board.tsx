@@ -7,6 +7,7 @@ import {
   MultiplierType,
 } from "../engine/constants";
 import type { TilePlacement } from "../types/game";
+import type { BonusRun } from "../utils/moveCard";
 import Tile from "./Tile";
 import { onTouchDrop, type TouchDragOptions } from "../utils/touchDrag";
 import "./Board.css";
@@ -29,7 +30,7 @@ interface BoardProps {
   /** The computer is putting tiles down: highlighted ones drop in. */
   opponentPlacing?: boolean;
   /** Bonus-word tiles and their family (Bitcoin orange, Nostr purple). */
-  bonusWordCoords?: Map<string, "bitcoin" | "nostr">;
+  bonusWordCoords?: Map<string, BonusRun>;
 }
 
 function getCellClass(multiplier: MultiplierType): string {
@@ -90,6 +91,7 @@ interface BoardCellProps {
   isTapTarget: boolean;
   isHighlighted: boolean;
   bonusWord?: "bitcoin" | "nostr";
+  bonusLight?: string;
   isFirstMove: boolean;
   handlers: CellHandlers;
 }
@@ -109,6 +111,7 @@ const BoardCell = memo(function BoardCell({
   isTapTarget,
   isHighlighted,
   bonusWord,
+  bonusLight,
   isFirstMove,
   handlers,
 }: BoardCellProps) {
@@ -130,6 +133,7 @@ const BoardCell = memo(function BoardCell({
           isPlaced
           isHighlighted={isHighlighted}
           bonusWord={bonusWord}
+          bonusLight={bonusLight}
         />
       ) : pendingLetter ? (
         <Tile
@@ -315,6 +319,7 @@ export function Board({
         }
       }
 
+      const bonusRun = bonusWordCoords?.get(coord);
       cells.push(
         <BoardCell
           key={coord}
@@ -330,7 +335,17 @@ export function Board({
             selectedTileIndex !== null && !tile && !pending && !disabled
           }
           isHighlighted={Boolean(highlightCoords?.has(coord))}
-          bonusWord={bonusWordCoords?.get(coord)}
+          bonusWord={bonusRun?.kind}
+          // A string, so the memo compares it by value.
+          bonusLight={
+            bonusRun &&
+            [
+              x - bonusRun.x0,
+              y - bonusRun.y0,
+              bonusRun.x1 - bonusRun.x0 + 1,
+              bonusRun.y1 - bonusRun.y0 + 1,
+            ].join(",")
+          }
           isFirstMove={isFirstMove}
           handlers={handlers}
         />,

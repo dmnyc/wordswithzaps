@@ -6,6 +6,7 @@ import {
   useSyncExternalStore,
   lazy,
   Suspense,
+  useLayoutEffect,
 } from "react";
 import { nip19 } from "nostr-tools";
 import { useNostr } from "./hooks/useNostr";
@@ -188,6 +189,15 @@ function App() {
   const isTester = useListedKey(isAnonymous ? null : user?.pubkey);
   // Prize tiles and Practice: testers only for now. Never anonymous players.
   const hasPrizesAndPractice = !isAnonymous && (!EARLY_ACCESS || isTester);
+  // The 2.0 look: styles under :root[data-look="2"]. Everyone's at release.
+  const hasNewLook = !EARLY_ACCESS || isTester;
+  useLayoutEffect(() => {
+    if (!hasNewLook) return;
+    document.documentElement.dataset.look = "2";
+    return () => {
+      delete document.documentElement.dataset.look;
+    };
+  }, [hasNewLook]);
 
   // Usually published before sign-in; this covers starting offline.
   useEffect(() => {

@@ -136,7 +136,7 @@
 
 /* Bonus words: Bitcoin words flat orange, Nostr words flat purple, with the
    same soft shading as the cream tiles and white letters (docs/STYLE_GUIDE.md,
-   "Flat bonus colors"). The 2.0 metal is drawn only on snapshots for now. */
+   "Flat bonus colors"). The 2.0 look replaces it below. */
 .tile.placed.bonus-word,
 .tile.placed.bonus-word:hover {
     box-shadow:
@@ -199,6 +199,36 @@
 
 .tile.blank.bonus-word .tile-letter {
     color: #ffffff;
+}
+
+/* The 2.0 look: bonus-word metal (docs/STYLE_GUIDE.md). One light falls across
+   the whole word: the gradients are as big as the word, and each tile shows
+   its own part (--col, --row, --cols, --rows come from Tile.tsx). */
+:root[data-look="2"] .board .tile.placed.bonus-word {
+    --pitch: calc(var(--cell-size) + var(--cell-gap));
+    --metal: #fabe76, #f7931a 24%, #c17314 46%, #fabc71 68%, #f7931a 86%, #945810;
+    background:
+        linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, 0.4) 45%, transparent 58%),
+        linear-gradient(145deg, var(--metal));
+    background-blend-mode: soft-light, normal;
+    background-size:
+        calc(var(--cols, 1) * var(--pitch) - var(--cell-gap) - 4px)
+        calc(var(--rows, 1) * var(--pitch) - var(--cell-gap) - 4px);
+    background-position:
+        calc(var(--col, 0) * var(--pitch) * -1)
+        calc(var(--row, 0) * var(--pitch) * -1);
+    box-shadow:
+        0 1px 2px rgba(0, 0, 0, 0.2),
+        inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+:root[data-look="2"] .board .tile.placed.bonus-nostr {
+    --metal: #b99dfa, #8a5cf6 24%, #6c48c0 46%, #b69af9 68%, #8a5cf6 86%, #533794;
+}
+
+:root[data-look="2"] .board .tile.bonus-word .tile-letter,
+:root[data-look="2"] .board .tile.bonus-word .tile-value {
+    text-shadow: 0 1px 1px rgba(0, 0, 0, 0.3);
 }
 
 /* Mobile responsive breakpoints */

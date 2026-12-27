@@ -24,7 +24,7 @@ import { uploadSnapshot, withMediaLine, type MediaAttachment } from "../nostr/mo
 import { otherPlayer } from "../utils/otherPlayer";
 import {
   bonusKind,
-  bonusKindsOnBoard,
+  bonusRunsOnBoard,
   challengeCardAlt,
   moveCardAlt,
   renderChallengeCard,
@@ -33,7 +33,7 @@ import {
   resultCardAlt,
   type BoardBonusMove,
   type ResultCardData,
-  type BonusKind,
+  type BonusRun,
   type ChallengeCardData,
   type MoveCardData,
 } from "../utils/moveCard";
@@ -884,9 +884,9 @@ export function GameView({
   // Coords of tiles forming bonus words (yellow tint easter egg)
   // Bonus-word tiles and their family: Bitcoin words orange, Nostr purple.
   const bonusWordCoords = useMemo(() => {
-    const kinds = gameState
-      ? bonusKindsOnBoard(gameState.board, gameState.scoring.history)
-      : new Map<string, BonusKind>();
+    const runs = gameState
+      ? bonusRunsOnBoard(gameState.board, gameState.scoring.history)
+      : new Map<string, BonusRun>();
     if (devBonusTiles) {
       // The dev tool's word, read in board order.
       const coords = Object.keys(devBonusTiles).sort((p, q) => {
@@ -895,9 +895,11 @@ export function GameView({
         return py - qy || px - qx;
       });
       const kind = bonusKind(coords.map((c) => devBonusTiles[c]).join(""));
-      for (const c of coords) kinds.set(c, kind);
+      const [x0, y0] = coords[0]?.split(",").map(Number) ?? [];
+      const [x1, y1] = coords[coords.length - 1]?.split(",").map(Number) ?? [];
+      for (const c of coords) runs.set(c, { kind, x0, y0, x1, y1 });
     }
-    return kinds;
+    return runs;
   }, [gameState?.board, gameState?.scoring.history, devBonusTiles]);
 
   // Validate current pending move
