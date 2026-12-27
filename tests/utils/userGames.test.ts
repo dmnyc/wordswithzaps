@@ -112,6 +112,16 @@ describe("formatLobbyGameMeta", () => {
       ),
     ).toEqual({ moveText: "You passed", timeText: "15m ago" });
 
+    for (const [player, moveText] of [[ME, "You asked for a hint"], [ALICE, "Asked for a hint"]]) {
+      expect(
+        formatLobbyGameMeta(
+          makeGame({ lastMoveWord: "(HINT)", lastMoveScore: 0, lastMovePlayer: player, updatedAt: NOW - 900 }),
+          ME,
+          NOW,
+        ),
+      ).toEqual({ moveText, timeText: "15m ago" });
+    }
+
     expect(
       formatLobbyGameMeta(
         makeGame({

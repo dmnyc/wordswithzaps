@@ -43,6 +43,8 @@ export interface MoveCardData {
   bonusWords?: string[];
   /** Previously played bonus words on the board so they stay highlighted on later turn snapshots. */
   boardBonusMoves?: BoardBonusMove[];
+  /** The turn went on a hint: no word, no points, the board unchanged. */
+  hint?: boolean;
 }
 
 /**
@@ -195,10 +197,14 @@ function achievementsAlt(d: Pick<MoveCardData, "bingo" | "zapBonus" | "bonusWord
 
 /** Alt text for the image, for screen readers and the imeta tag. */
 export function moveCardAlt(d: MoveCardData): string {
+  const score = `Score: ${d.playerName} ${d.playerScore}, ${d.opponentName} ${d.opponentScore}.`;
+  if (d.hint) {
+    return `${d.playerName} used a turn to ask for a hint in Words With Zaps. ${score}`;
+  }
   return (
     `${d.playerName} played ${d.word} for ${d.points} point${d.points === 1 ? "" : "s"} ` +
     achievementsAlt(d) +
-    `in Words With Zaps. Score: ${d.playerName} ${d.playerScore}, ${d.opponentName} ${d.opponentScore}.`
+    `in Words With Zaps. ${score}`
   );
 }
 
@@ -619,6 +625,62 @@ function drawAvatar(
   ctx.stroke();
 }
 
+/** A turn spent on a hint: one "?" tile and what it cost. */
+function drawHint(ctx: CanvasRenderingContext2D, x: number, finish: BonusFinish) {
+  const size = 132;
+  drawTile(ctx, x, 190, size, "?", { isBlank: true, light: { x, y: 190, w: size, h: size }, finish });
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = "#f5f5f5";
+  ctx.font = `700 50px ${FONT}`;
+  ctx.fillText("Asked for", x + 158, 246);
+  ctx.fillText("a hint", x + 158, 302);
+  ctx.fillStyle = YELLOW;
+  ctx.font = `600 26px ${FONT}`;
+  ctx.fillText("It cost a turn", x, 372);
+}
+
+/** The word as tiles, its points, and what else the move did. */
+function drawWordAndPoints(
+  ctx: CanvasRenderingContext2D,
+  d: MoveCardData,
+  rx: number,
+  rw: number,
+  bonusColors: BonusFinish | false | undefined,
+) {
+  const finish = bonusColors || "flat";
+  const letters = wordTiles(d);
+  const wordKind =
+    bonusColors && (d.bonusWords ?? []).some((w) => w.toUpperCase() === d.word.toUpperCase())
+      ? bonusKind(d.word)
+      : undefined;
+  const gap = 8;
+  const tile = Math.min(76, (rw - gap * (letters.length - 1)) / letters.length);
+  const rowLight = { x: rx, y: 176, w: letters.length * (tile + gap) - gap, h: tile };
+  letters.forEach((t, i) => {
+    drawTile(ctx, rx + i * (tile + gap), 176, tile, t.letter, {
+      isBlank: t.isBlank,
+      bonus: wordKind,
+      light: rowLight,
+      finish,
+    });
+  });
+
+  // Points.
+  const pointsY = 176 + tile + 108;
+  ctx.fillStyle = YELLOW;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  ctx.font = `700 104px ${FONT}`;
+  const pts = `+${d.points.toLocaleString()}`;
+  ctx.fillText(pts, rx - 4, pointsY);
+  const ptsW = ctx.measureText(pts).width;
+  ctx.font = `600 30px ${FONT}`;
+  ctx.fillText(d.points === 1 ? "point" : "points", rx + ptsW + 12, pointsY);
+
+  drawChips(ctx, achievementChips(d, Boolean(bonusColors)), { x: rx, y: pointsY + 26 }, rw);
+}
+
 /**
  * Draw the whole card. `logo` is the compact WWZ tile logo. `avatars` (a
  * proposal, off by default) puts each player's picture beside their name.
@@ -674,38 +736,13 @@ export function drawMoveCard(
     drawAvatar(ctx, av.player, d.playerName, rx + 14, 152, 28);
     playedX = rx + 38;
   }
-  ctx.fillText(`${fit(ctx, d.playerName.toUpperCase(), rw - 90 - (playedX - rx))} PLAYED`, playedX, 158);
-
-  const letters = wordTiles(d);
-  const wordKind =
-    options.bonusColors && (d.bonusWords ?? []).some((w) => w.toUpperCase() === d.word.toUpperCase())
-      ? bonusKind(d.word)
-      : undefined;
-  const gap = 8;
-  const tile = Math.min(76, (rw - gap * (letters.length - 1)) / letters.length);
-  const rowLight = { x: rx, y: 176, w: letters.length * (tile + gap) - gap, h: tile };
-  letters.forEach((t, i) => {
-    drawTile(ctx, rx + i * (tile + gap), 176, tile, t.letter, {
-      isBlank: t.isBlank,
-      bonus: wordKind,
-      light: rowLight,
-      finish,
-    });
-  });
-
-  // Points.
-  const pointsY = 176 + tile + 108;
-  ctx.fillStyle = YELLOW;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "alphabetic";
-  ctx.font = `700 104px ${FONT}`;
-  const pts = `+${d.points.toLocaleString()}`;
-  ctx.fillText(pts, rx - 4, pointsY);
-  const ptsW = ctx.measureText(pts).width;
-  ctx.font = `600 30px ${FONT}`;
-  ctx.fillText(d.points === 1 ? "point" : "points", rx + ptsW + 12, pointsY);
-
-  drawChips(ctx, achievementChips(d, Boolean(options.bonusColors)), { x: rx, y: pointsY + 26 }, rw);
+  if (d.hint) {
+    ctx.fillText(fit(ctx, d.playerName.toUpperCase(), rw - (playedX - rx)), playedX, 158);
+    drawHint(ctx, rx, finish);
+  } else {
+    ctx.fillText(`${fit(ctx, d.playerName.toUpperCase(), rw - 90 - (playedX - rx))} PLAYED`, playedX, 158);
+    drawWordAndPoints(ctx, d, rx, rw, options.bonusColors);
+  }
 
   // Score after the move.
   ctx.textBaseline = "alphabetic";

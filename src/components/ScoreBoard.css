@@ -210,6 +210,7 @@
 .back-btn,
 .thread-btn,
 .history-btn,
+.rules-btn,
 .game-menu-btn {
     display: flex;
     align-items: center;
@@ -300,8 +301,20 @@
     color: #ffb347;
 }
 
+.rules-btn {
+    background: rgba(255, 204, 0, 0.14);
+}
+
+.rules-btn:hover {
+    background: rgba(255, 204, 0, 0.26);
+}
+
+.rules-btn .action-icon {
+    color: #ffcc00;
+}
+
 /* Mobile responsive breakpoints */
-@media (max-width: 520px) {
+@media (max-width: 640px) {
     .scoreboard {
         flex-direction: column;
         gap: 6px;

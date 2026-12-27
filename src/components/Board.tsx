@@ -27,6 +27,8 @@ interface BoardProps {
   disabled?: boolean;
   isFirstMove?: boolean;
   highlightCoords?: Set<string>;
+  /** A suggested empty square ("x,y"); it glows. */
+  hintCoord?: string | null;
   /** The computer is putting tiles down: highlighted ones drop in. */
   opponentPlacing?: boolean;
   /** Bonus-word tiles and their family (Bitcoin orange, Nostr purple). */
@@ -90,6 +92,7 @@ interface BoardCellProps {
   isDraggedOver: boolean;
   isTapTarget: boolean;
   isHighlighted: boolean;
+  isHint: boolean;
   bonusWord?: "bitcoin" | "nostr";
   bonusLight?: string;
   isFirstMove: boolean;
@@ -110,6 +113,7 @@ const BoardCell = memo(function BoardCell({
   isDraggedOver,
   isTapTarget,
   isHighlighted,
+  isHint,
   bonusWord,
   bonusLight,
   isFirstMove,
@@ -120,7 +124,7 @@ const BoardCell = memo(function BoardCell({
   return (
     <div
       data-cell={`${x},${y}`}
-      className={`board-cell ${getCellClass(multiplier)} ${isCenter ? "cell-center" : ""} ${isCenter && isFirstMove ? "cell-center-glow" : ""} ${isDraggedOver ? "drag-over" : ""} ${isTapTarget ? "tap-target" : ""}`}
+      className={`board-cell ${getCellClass(multiplier)} ${isCenter ? "cell-center" : ""} ${isCenter && isFirstMove ? "cell-center-glow" : ""} ${isHint ? "cell-hint" : ""} ${isDraggedOver ? "drag-over" : ""} ${isTapTarget ? "tap-target" : ""}`}
       onDragOver={(e) => handlers.dragOver(e, x, y)}
       onDragLeave={handlers.dragLeave}
       onDrop={(e) => handlers.drop(e, x, y)}
@@ -159,6 +163,7 @@ export function Board({
   disabled = false,
   isFirstMove = false,
   highlightCoords,
+  hintCoord,
   opponentPlacing = false,
   bonusWordCoords,
 }: BoardProps) {
@@ -335,6 +340,7 @@ export function Board({
             selectedTileIndex !== null && !tile && !pending && !disabled
           }
           isHighlighted={Boolean(highlightCoords?.has(coord))}
+          isHint={hintCoord === coord && !tile && !pending}
           bonusWord={bonusRun?.kind}
           // A string, so the memo compares it by value.
           bonusLight={

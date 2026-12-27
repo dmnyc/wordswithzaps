@@ -1,6 +1,7 @@
 import type { BoardTile } from "../types/game";
 import type { PracticeDifficulty } from "../prizes/ledger";
-import { chooseComputerDecision, type ComputerDecision } from "./MoveFinder";
+import { chooseComputerDecision, findAllMoves, type ComputerDecision } from "./MoveFinder";
+import { pickHintSquare, type HintSquare } from "./hint";
 import { WordTrie } from "./WordTrie";
 
 export type PracticeWorkerRequest =
@@ -15,6 +16,12 @@ export type PracticeWorkerRequest =
       rack: string[];
       tileBagLength: number;
       difficulty: PracticeDifficulty;
+    }
+  | {
+      type: "hint";
+      requestId: number;
+      board: Record<string, string | BoardTile>;
+      rack: string[];
     };
 
 export type PracticeWorkerResponse =
@@ -28,6 +35,11 @@ export type PracticeWorkerResponse =
       requestId: number;
       decision: ComputerDecision;
       elapsedMs: number;
+    }
+  | {
+      type: "hint";
+      requestId: number;
+      square: HintSquare;
     }
   | {
       type: "error";
@@ -59,7 +71,7 @@ self.onmessage = (event: MessageEvent<PracticeWorkerRequest>) => {
     return;
   }
 
-  if (msg.type === "decide") {
+  if (msg.type === "decide" || msg.type === "hint") {
     if (!trie) {
       const response: PracticeWorkerResponse = {
         type: "error",
@@ -71,6 +83,15 @@ self.onmessage = (event: MessageEvent<PracticeWorkerRequest>) => {
     }
 
     try {
+      if (msg.type === "hint") {
+        const response: PracticeWorkerResponse = {
+          type: "hint",
+          requestId: msg.requestId,
+          square: pickHintSquare(findAllMoves(msg.board, msg.rack, trie), msg.board),
+        };
+        self.postMessage(response);
+        return;
+      }
       const start = performance.now();
       const decision = chooseComputerDecision(
         msg.board,

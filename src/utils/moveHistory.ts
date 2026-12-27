@@ -8,10 +8,11 @@ import {
   getMultiplier,
   isBonusWord,
 } from "../engine/constants";
+import { HINT_WORD } from "../engine/hint";
 import type { BoardTile, GameState, MoveHistory } from "../types/game";
 import { bonusKind, type BonusKind } from "./moveCard";
 
-export type MoveKind = "move" | "pass" | "exchange";
+export type MoveKind = "move" | "pass" | "exchange" | "hint";
 
 export type MoveBonusType =
   | "bonus-bitcoin"
@@ -86,6 +87,9 @@ function parseMoveKind(entry: MoveHistory): {
   const trimmed = entry.word.trim();
   if (trimmed === "(PASS)") {
     return { kind: "pass" };
+  }
+  if (trimmed === HINT_WORD) {
+    return { kind: "hint" };
   }
   const exMatch = /^\(EXCHANGE\s+(\d+)\)$/i.exec(trimmed);
   if (exMatch) {
@@ -720,6 +724,7 @@ interface ParsedThreadMoveSignal {
   played: { words: string[]; points?: number }[];
   isSwap: boolean;
   isPass: boolean;
+  isHint: boolean;
 }
 
 const CLOCK_SKEW_TOLERANCE_MS = 120_000;
@@ -769,8 +774,9 @@ function extractThreadPostSignal(
 
   const isSwap = /\bswapped\s+(?:my\s+)?tiles\b/i.test(combined);
   const isPass = /\bpassed\s+(?:my\s+turn|,)/i.test(combined);
+  const isHint = /\bask(?:ed)? for a hint\b/i.test(combined);
 
-  if (played.length === 0 && !isSwap && !isPass) {
+  if (played.length === 0 && !isSwap && !isPass && !isHint) {
     return null;
   }
 
@@ -780,6 +786,7 @@ function extractThreadPostSignal(
     played,
     isSwap,
     isPass,
+    isHint,
   };
 }
 
@@ -794,6 +801,9 @@ function matchSignalToRow(
   }
   if (row.kind === "pass") {
     return signal.isPass ? 2 : 0;
+  }
+  if (row.kind === "hint") {
+    return signal.isHint ? 2 : 0;
   }
 
   const rowWords = row.words.map((w) => w.word.toUpperCase());

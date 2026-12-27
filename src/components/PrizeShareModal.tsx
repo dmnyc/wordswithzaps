@@ -158,6 +158,7 @@ export function PrizeShareModal({ open, family, level, onClose }: PrizeShareModa
               authorName={author.name || "You"}
               authorPicture={author.picture}
               image={withImage ? image : null}
+              uploading={posting}
             />
             {imageStatus === "drawing" && <p className="prize-share-note">Drawing the image…</p>}
             {imageStatus === "failed" && (

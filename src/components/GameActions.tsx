@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { TbDots, TbDoorExit } from "react-icons/tb";
+import { TbBulb, TbDots, TbDoorExit } from "react-icons/tb";
 import { presenceClass, usePresence } from "../hooks/usePresence";
 import "./GameActions.css";
 
@@ -16,6 +16,8 @@ export interface GameActionsProps {
   /** Posts you haven't seen; the badge. */
   threadUnreadCount?: number;
   onRefresh?: () => void;
+  /** Spend this turn on a hint; missing when it can't be used. */
+  onSuggestSquare?: () => void;
 }
 
 function Icon({ children }: { children: ReactNode }) {
@@ -36,8 +38,8 @@ function Icon({ children }: { children: ReactNode }) {
 }
 
 /**
- * The game header's buttons: the thread and move history, which players open
- * during play, and a menu for everything else.
+ * The game header's buttons: the thread, move history and rules, which players
+ * open during play, and a menu for everything else.
  */
 export default function GameActions({
   onShare,
@@ -51,6 +53,7 @@ export default function GameActions({
   threadPostCount = 0,
   threadUnreadCount = 0,
   onRefresh,
+  onSuggestSquare,
 }: GameActionsProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = usePresence(menuOpen, 150);
@@ -81,7 +84,7 @@ export default function GameActions({
     action();
   };
 
-  const hasLinks = Boolean(onShowRules || onShare || onRefresh || onShowRelays);
+  const hasLinks = Boolean(onSuggestSquare || onShare || onRefresh || onShowRelays);
   const threadLabel =
     threadUnreadCount > 0
       ? `Game thread, ${threadUnreadCount} new`
@@ -125,6 +128,21 @@ export default function GameActions({
           </Icon>
         </button>
       )}
+      {onShowRules && (
+        <button
+          className="rules-btn"
+          onClick={onShowRules}
+          title="Game rules"
+          aria-label="Game rules"
+          type="button"
+        >
+          <Icon>
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+            <path d="M9 7h7M9 11h7" />
+          </Icon>
+        </button>
+      )}
       {(hasLinks || onForfeit) && (
         <div className="game-menu-wrap" ref={menuRef}>
           <button
@@ -143,14 +161,10 @@ export default function GameActions({
               className={`game-menu t-dropdown ${presenceClass(menu.state)}`}
               data-origin="top-right"
             >
-              {onShowRules && (
-                <button className="game-menu-item rules" onClick={choose(onShowRules)} type="button">
-                  <Icon>
-                    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-                    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-                    <path d="M9 7h7M9 11h7" />
-                  </Icon>
-                  Game rules
+              {onSuggestSquare && (
+                <button className="game-menu-item hint" onClick={choose(onSuggestSquare)} type="button">
+                  <TbBulb className="action-icon" aria-hidden="true" />
+                  Suggest a square
                 </button>
               )}
               {onShare && (
