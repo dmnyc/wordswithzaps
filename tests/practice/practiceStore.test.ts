@@ -142,7 +142,7 @@ describe("practiceStore", () => {
     }
     expect(getComputerLabel("easy")).toBe("Rita Boock (Easy)");
     expect(getComputerLabel("medium")).toBe("Paige Turner (Medium)");
-    expect(getComputerLabel("hard")).toBe("Theo Sarris (Hard)");
+    expect(getComputerLabel("hard")).toBe("Theo Sorice (Hard)");
   });
 
   it("unlocks Medium after beating Easy, Hard after beating Medium, and keeps Challenger/Rack Star/Gamestr clean", () => {

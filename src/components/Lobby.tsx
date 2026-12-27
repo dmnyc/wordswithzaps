@@ -834,7 +834,19 @@ export function Lobby({
 
       {/* New Game (top so it's not buried below long game lists) */}
       <div className="new-game-section">
-        <h2>New Game</h2>
+        <div className="games-header">
+          <h2>New Game</h2>
+          {/* Join existing game - collapsed by default */}
+          <button
+            type="button"
+            className={`text-btn ${showJoinForm ? "active" : ""}`}
+            onClick={() => setShowJoinForm((prev) => !prev)}
+            aria-expanded={showJoinForm}
+            title="Join a game by ID"
+          >
+            {showJoinForm ? "Cancel" : "Join"}
+          </button>
+        </div>
 
         <OpponentSearch
           value={opponentInput}
@@ -877,23 +889,16 @@ export function Lobby({
           </div>
         )}
 
-        <button
-          className="create-btn"
-          onClick={handleCreateGame}
-          disabled={isCreating || (!selectedOpponent && !opponentInput.trim())}
-        >
-          {isCreating ? "Creating..." : "Create Game"}
-        </button>
-
-        {/* Join existing game - collapsed by default */}
-        <div className="join-toggle">
+        {/* Only once there's someone to play, so your games sit higher. */}
+        {(selectedOpponent || opponentInput.trim()) && (
           <button
-            className="join-toggle-btn"
-            onClick={() => setShowJoinForm((prev) => !prev)}
+            className="create-btn"
+            onClick={handleCreateGame}
+            disabled={isCreating}
           >
-            {showJoinForm ? "Cancel" : "Join existing game →"}
+            {isCreating ? "Creating..." : "Create Game"}
           </button>
-        </div>
+        )}
 
         {showJoinForm && (
           <div className="join-form">
@@ -923,8 +928,6 @@ export function Lobby({
           onResumePractice={onResumePractice}
         />
       )}
-
-      {onOpenPrizeTiles && <PrizeTilesCard onOpen={onOpenPrizeTiles} />}
 
       {/* Games List */}
       <div className="games-section">
@@ -1088,6 +1091,8 @@ export function Lobby({
           </>
         )}
       </div>
+
+      {onOpenPrizeTiles && <PrizeTilesCard onOpen={onOpenPrizeTiles} />}
 
       {nudgeTarget && (() => {
         const nudgeOpponentPubkey =
