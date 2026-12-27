@@ -124,6 +124,14 @@ describe("turn zap memo", () => {
     );
   });
 
+  it("says a turn went on a hint", () => {
+    const summary = { word: "", points: 0, isFirstMove: false, kind: "skip", skipReason: "hint" } as const;
+    expect(buildTurnShareText(summary, { opponentNpub: NPUB, gameLink: LINK })).toBe(
+      `I'm stuck, so I used my turn to ask for a hint in #WordsWithZaps.\n\nOver to you, nostr:${NPUB}!\n\n${LINK}`,
+    );
+    expect(buildTurnZapMessage(summary)).toBe("Asked for a hint in #WordsWithZaps — over to you!");
+  });
+
   it("builds a short non-duplicating zap comment when paired with a thread reply", () => {
     expect(buildThreadReplyZapComment("move")).toBe("Your turn in #WordsWithZaps!");
     expect(buildThreadReplyZapComment("skip")).toBe("Over to you in #WordsWithZaps!");

@@ -35,6 +35,7 @@ import {
   startUserGamesSync,
   stopUserGamesSync,
 } from "./stores/userGamesStore";
+import { startPracticeSync, stopPracticeSync } from "./practice/practiceSync";
 import { startPrizeLedger, stopPrizeLedger } from "./prizes/prizeStore";
 import type { PracticeDifficulty } from "./prizes/ledger";
 import {
@@ -671,11 +672,15 @@ function App() {
     loadListedKeys().catch(() => {});
   }, []);
 
-  // Anonymous players have no prize tiles. Keeping the account starts them.
+  // Anonymous players have no prize tiles or computer games. Keeping the account starts them.
   useEffect(() => {
     if (!isConnected || !user?.pubkey || !hasPrizesAndPractice) return;
     void startPrizeLedger(user.pubkey);
-    return stopPrizeLedger;
+    void startPracticeSync(user.pubkey);
+    return () => {
+      stopPrizeLedger();
+      stopPracticeSync();
+    };
   }, [isConnected, user?.pubkey, hasPrizesAndPractice, lateSignerAnswers]);
 
   const handleConnected = () => {
@@ -942,6 +947,7 @@ function App() {
                 : undefined
             }
             onStartPractice={hasPrizesAndPractice ? handleStartPractice : undefined}
+            hintsEnabled={hasPrizesAndPractice}
             onRematch={handleRematch}
             threadRequest={gameSession.threadRequest}
             onOpenPrizeTiles={hasPrizesAndPractice ? handleOpenPrizeTiles : undefined}

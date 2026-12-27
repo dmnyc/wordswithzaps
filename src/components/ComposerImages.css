@@ -181,25 +181,6 @@
     color: #ffcc00;
 }
 
-/* A picture going up: moving stripes over it. */
-.ci-thumb.uploading::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background:
-        repeating-linear-gradient(-45deg, rgba(255, 204, 0, 0.45) 0 8px, transparent 8px 16px),
-        rgba(0, 0, 0, 0.35);
-    background-size: 22.63px 22.63px, auto;
-    animation: ci-stripes 0.9s linear infinite;
-}
-
-@keyframes ci-stripes {
-    to {
-        background-position: 22.63px 0, 0 0;
-    }
-}
-
 /* The attachments by name, folded to one line until opened. */
 .ci-files-toggle {
     display: inline-flex;
@@ -311,7 +292,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .ci-thumb.uploading::after,
     .ci-row-btn[aria-busy="true"] {
         animation: none;
     }

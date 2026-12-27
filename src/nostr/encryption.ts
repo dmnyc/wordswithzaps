@@ -3,6 +3,7 @@ import { hexToBytes } from "@noble/hashes/utils";
 import { NDKNip07Signer, NDKPrivateKeySigner } from "@nostr-dev-kit/ndk";
 import { getCurrentUser, getNDK } from "./client";
 import { waitForSignerCheck } from "./signerCheck";
+import { withVisibleTimeout } from "../utils/visibleTimeout";
 
 /**
  * NIP-44 / NIP-04 encryption service
@@ -58,22 +59,11 @@ export function hasNip44Support(): boolean {
 const EXTERNAL_SIGNER_TIMEOUT_MS = 60_000;
 
 function withSignerTimeout<T>(promise: Promise<T>, action: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error(`Signer didn't respond (${action})`)),
-      EXTERNAL_SIGNER_TIMEOUT_MS,
-    );
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (err) => {
-        clearTimeout(timer);
-        reject(err);
-      },
-    );
-  });
+  return withVisibleTimeout(
+    promise,
+    EXTERNAL_SIGNER_TIMEOUT_MS,
+    `Signer didn't respond (${action})`,
+  );
 }
 
 /** Wrap an external provider so every call has a timeout. */
@@ -93,7 +83,7 @@ function timed(provider: EncryptionProvider): EncryptionProvider {
  * Supports:
  * - NDKPrivateKeySigner (local nostr-tools nip44)
  * - NDKNip07Signer (window.nostr.nip44)
- * - NIP-46 BunkerSignerWrapper / any NDKSigner implementing encrypt/decrypt
+ * - NIP-46 RemoteSessionSigner / any NDKSigner implementing encrypt/decrypt
  * - Fallback to window.nostr.nip44 during fast session restore before signer attaches
  */
 export function getEncryptionProvider(): EncryptionProvider {
@@ -137,7 +127,7 @@ export function getEncryptionProvider(): EncryptionProvider {
     );
   }
 
-  // 3. Any other NDK signer with encrypt/decrypt (e.g. NIP-46 BunkerSignerWrapper)
+  // 3. Any other NDK signer with encrypt/decrypt (e.g. NIP-46 RemoteSessionSigner)
   if (
     ndk &&
     signer &&

@@ -6,6 +6,7 @@ import {
   connectWithNip07,
   connectWithPrivateKey as clientConnectWithPrivateKey,
   connectWithBunker as clientConnectWithBunker,
+  restoreBunkerSession,
   generateKeypair as clientGenerateKeypair,
   generateNostrConnectURI as clientGenerateNostrConnectURI,
   waitForNostrConnect as clientWaitForNostrConnect,
@@ -100,8 +101,17 @@ function formatNip46UiError(err: unknown): string {
   const baseMessage = formatErrorMessage(err, "Failed to connect").trim();
   const lower = baseMessage.toLowerCase();
 
-  if (lower.includes("already connected")) {
-    return "Already connected. Create a new bunker URL in your signer.";
+  // The signer's own words (Amber): it needs unlocking, not a new link.
+  if (lower.includes("is locked")) {
+    return baseMessage;
+  }
+  // Each link pairs one app, once.
+  if (
+    lower.includes("already connected") ||
+    lower.includes("invalid secret") ||
+    lower.includes("secret not in use")
+  ) {
+    return "That link was already used. Create a new bunker URL in your signer.";
   }
   if (lower.includes("expired") || lower.includes("revoked")) {
     return "Link expired. Create a new bunker URL in your signer.";
@@ -118,10 +128,18 @@ function formatNip46UiError(err: unknown): string {
   if (lower.includes("signer pubkey")) {
     return "Signer connected but didn't return a public key. Try again.";
   }
-  if (lower.includes("could not reach")) {
+  if (
+    lower.includes("could not reach") ||
+    lower.includes("to any relay") ||
+    lower.includes("subscription")
+  ) {
     return "Could not reach signer relays. Check your network and try again.";
   }
-  if (lower.includes("rejected") || lower.includes("unauthorized")) {
+  if (
+    lower.includes("no permission") ||
+    lower.includes("rejected") ||
+    lower.includes("unauthorized")
+  ) {
     return "Signer rejected the connection. Approve in your signer app.";
   }
   if (lower.includes("failed to decrypt")) {
@@ -221,6 +239,27 @@ export function useNostr(): UseNostrReturn {
         return;
       }
 
+      // Remote signer: same idea. It may be asleep on a phone, so the app opens
+      // without it and it's contacted when something needs signing.
+      const storedBunker = window.localStorage.getItem(NIP46_BUNKER_KEY);
+      const storedLocalKey = window.localStorage.getItem(NIP46_LOCAL_KEY);
+      if (
+        storedAuthMethod === "nip46" &&
+        storedPubkey &&
+        storedBunker &&
+        storedLocalKey
+      ) {
+        await initializeNDK();
+        if (canceled) return;
+        // StrictMode runs this twice in development.
+        const restored =
+          getCurrentUser() ??
+          restoreBunkerSession(storedBunker, storedLocalKey, storedPubkey);
+        setUser(restored);
+        setAuthMethod("nip46");
+        return;
+      }
+
       setConnecting(true);
       try {
         await initializeNDK();
@@ -256,17 +295,17 @@ export function useNostr(): UseNostrReturn {
           setUser(connectedUser);
           setAuthMethod(storedAuthMethod || "nip07");
         }
-      } catch {
+      } catch (err) {
+        // Keep what's saved: a bad connection must not cost someone their key
+        // or their signer pairing. Only signing out removes those.
+        console.warn("[useNostr] Couldn't restore the session:", err);
         if (!canceled) {
           setError(null);
         }
-        // Clear all auth data on failure
-        window.localStorage.removeItem(AUTO_CONNECT_KEY);
-        window.localStorage.removeItem(LAST_PUBKEY_KEY);
-        window.localStorage.removeItem(AUTH_METHOD_KEY);
-        window.localStorage.removeItem(PRIVATE_KEY_KEY);
-        window.localStorage.removeItem(NIP46_BUNKER_KEY);
-        window.localStorage.removeItem(NIP46_LOCAL_KEY);
+        // Except an extension that said no: don't ask on every visit.
+        if (storedAuthMethod !== "private-key" && storedAuthMethod !== "nip46") {
+          window.localStorage.removeItem(AUTO_CONNECT_KEY);
+        }
       } finally {
         if (!canceled) {
           setConnecting(false);
@@ -353,10 +392,15 @@ export function useNostr(): UseNostrReturn {
     setConnecting(true);
     setError(null);
     setNip46Progress({ stage: "parsing" });
+    nostrConnectCanceledRef.current = false;
 
     try {
       await initializeNDK();
-      const { user: connectedUser, localKey } = await clientConnectWithBunker(
+      const {
+        user: connectedUser,
+        localKey,
+        bunkerUri: savedUri,
+      } = await clientConnectWithBunker(
         bunkerUri,
         undefined,
         {
@@ -370,13 +414,15 @@ export function useNostr(): UseNostrReturn {
       if (typeof window !== "undefined") {
         window.localStorage.setItem(AUTO_CONNECT_KEY, "1");
         window.localStorage.setItem(AUTH_METHOD_KEY, "nip46");
-        window.localStorage.setItem(NIP46_BUNKER_KEY, bunkerUri);
+        window.localStorage.setItem(NIP46_BUNKER_KEY, savedUri);
         window.localStorage.setItem(NIP46_LOCAL_KEY, localKey);
         window.localStorage.setItem(LAST_PUBKEY_KEY, connectedUser.pubkey);
       }
     } catch (err) {
-      console.warn("[useNostr] NIP-46 connect failed:", err);
-      setError(formatNip46UiError(err));
+      if (!nostrConnectCanceledRef.current) {
+        console.warn("[useNostr] NIP-46 connect failed:", err);
+        setError(formatNip46UiError(err));
+      }
       throw err;
     } finally {
       setConnecting(false);
