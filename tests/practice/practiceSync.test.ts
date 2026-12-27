@@ -260,6 +260,27 @@ describe("computer game sync", () => {
     expect(a.load()?.state.turn.index).toBe(6);
   });
 
+  it("a win that came with the synced game counts here too", async () => {
+    const a = await browser();
+    await a.start();
+    const game = a.create();
+    a.save(played(game, 2));
+    await settle();
+    const won = played(game, 6, "completed");
+    won.state.meta.winner = ME;
+    a.save(won);
+    await settle();
+    a.stop();
+
+    const b = await browser();
+    const prizes = await import("../../src/prizes/prizeStore");
+    memory = b.storage;
+    await prizes.startPrizeLedger(ME);
+    await b.start();
+    expect(prizes.getPrizeLedger().earned).toHaveProperty("shuffler");
+    prizes.stopPrizeLedger();
+  });
+
   it("never makes a second key while the relays can't be asked for the first", async () => {
     online = false;
     const a = await browser();
