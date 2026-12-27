@@ -175,7 +175,7 @@ Bug reports and feature requests are welcome in [Issues](https://github.com/dmny
 Words With Zaps includes work by others. Thank you to:
 
 - **Nostr ostrich ("nostrich")** on post snapshots for Nostr words: designed by [SovrynMatt](https://github.com/SovrynMatt/Nostr-Website-Button-Design), who released it free to use. The path comes from the copy in Primal's web app.
-- **Word list:** `wwzwords1.txt` is the public-domain ENABLE word list, plus words added for this game (NOSTR, PUBKEY, ZAP and others).
+- **Word list:** `wwzwords1.txt` is the public-domain ENABLE word list, plus newer everyday words (EMAIL, PODCAST, MIC) and words added for this game (NOSTR, PUBKEY and others). Slurs with no ordinary meaning are left out.
 - **Spam filter:** the [nspam](https://huggingface.co/barrydeen/nspam) reply-spam model by Barry Deen (MIT), run with the feature pipeline from [Sidecar](https://github.com/dmnyc/sidecar). See [src/vendor/README.md](src/vendor/README.md).
 - **Emoji picker:** the emoji table and search come from [Sidecar](https://github.com/dmnyc/sidecar). Its data is built from [unicode-emoji-json](https://github.com/muan/unicode-emoji-json) (MIT) and [Emojibase](https://github.com/milesj/emojibase) (MIT), whose keywords are Unicode CLDR annotations ([Unicode License](https://www.unicode.org/license.txt)).
 - **Composer and key scanner:** the mention editor and the backup-sheet QR scanner are adapted from [Sidecar](https://github.com/dmnyc/sidecar).
