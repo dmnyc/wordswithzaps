@@ -8,6 +8,9 @@ const PUBLISHED_GAMES_KEY = "wwz_gamestr_published_games";
  * Publish a kind 30762 score event to the gamestr leaderboard.
  * Each completed game publishes a separate score event.
  * The `d` tag makes it addressable per game/player combo.
+ *
+ * `prizeIds` are prize tiles earned since the last score went out; they go in
+ * the `achievements` tag (Gamestr's name for them).
  */
 export async function updateGamestrAfterGame(
   gameId: string,
@@ -15,6 +18,7 @@ export async function updateGamestrAfterGame(
   gameScore: number,
   bestWord: string,
   bestWordScore: number,
+  prizeIds: string[] = [],
 ): Promise<string | null> {
   if (isGamePublished(gameId)) return null;
 
@@ -45,6 +49,7 @@ export async function updateGamestrAfterGame(
     ["t", "puzzle"],
     ["t", "multiplayer"],
     ["platform", "web"],
+    ...(prizeIds.length > 0 ? [["achievements", prizeIds.join(",")]] : []),
     ["alt", `Words With Zaps score: ${gameScore} pts (best word: ${bestWord.toUpperCase()} for ${bestWordScore} pts)`],
   ];
 

@@ -57,7 +57,8 @@
 }
 
 /* Opponent's avatar: only when the game header is wide enough (desktop). */
-.player-avatar-btn {
+.player-avatar-btn,
+.player-avatar-static {
     display: none;
     flex: none;
     padding: 0;
@@ -65,7 +66,20 @@
     border: none;
     background: none;
     border-radius: 50%;
+}
+
+.player-avatar-btn {
     cursor: pointer;
+}
+
+/* The computer's picture shows at every width: Practice has fewer header buttons. */
+.player-avatar-static {
+    display: block;
+}
+
+.player-avatar-static .player-avatar {
+    width: 22px;
+    height: 22px;
 }
 
 .player-avatar {
@@ -85,6 +99,11 @@
 @container game-header (min-width: 800px) {
     .player-avatar-btn {
         display: block;
+    }
+
+    .player-avatar-static .player-avatar {
+        width: 28px;
+        height: 28px;
     }
 }
 
@@ -107,8 +126,18 @@
     transition: text-decoration-color 0.15s;
 }
 
+.player-name.static {
+    max-width: 160px;
+    cursor: default;
+    text-decoration: none;
+}
+
 .player-name:hover {
     text-decoration-color: currentColor;
+}
+
+.player-name.static:hover {
+    text-decoration-color: transparent;
 }
 
 .player-score.active .player-name {

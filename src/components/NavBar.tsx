@@ -18,6 +18,8 @@ import {
   setTurnScreenEnabled,
   subscribeAppSettings,
 } from "../settings/appSettings";
+import PrizeTilesButton from "./PrizeTilesButton";
+import { PrizeTileOutlineIcon } from "./icons/PrizeTileIcons";
 import NotificationBell from "./NotificationBell";
 import { NOSTR_CLIENTS } from "../utils/nostrClients";
 import UserAvatar from "./UserAvatar";
@@ -65,6 +67,7 @@ interface NavBarProps {
   onKeepAccount?: () => void;
   onBackUpKey?: () => void;
   onOpenAbout?: () => void;
+  onOpenPrizeTiles?: () => void;
   onOpenRules?: () => void;
   onShareGame?: () => void;
   connectionMethod?: "nip07" | "private-key" | "nip46" | null;
@@ -109,6 +112,7 @@ export function NavBar({
   onKeepAccount,
   onBackUpKey,
   onOpenAbout,
+  onOpenPrizeTiles,
   onOpenRules,
   onShareGame,
   connectionMethod,
@@ -310,6 +314,8 @@ export function NavBar({
             </button>
           </div>
         )}
+
+        {onOpenPrizeTiles && <PrizeTilesButton onOpen={onOpenPrizeTiles} />}
 
         <NotificationBell onOpenGame={onOpenGame} />
 
@@ -523,6 +529,18 @@ export function NavBar({
             </div>
 
             <div className="menu-group">
+              {onOpenPrizeTiles && (
+                <button
+                  className="menu-item icon-row"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenPrizeTiles();
+                  }}
+                >
+                  <PrizeTileOutlineIcon className="menu-icon" />
+                  Prize tiles
+                </button>
+              )}
               {onOpenRules && (
                 <button
                   className="menu-item icon-row"

@@ -1,0 +1,125 @@
+/* The lobby's prize tiles guide. The whole card opens the page. */
+.prize-card {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    width: 100%;
+    box-sizing: border-box;
+    margin: 0 0 32px;
+    padding: 16px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.03);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+@media (hover: hover) {
+    .prize-card:hover {
+        background: rgba(255, 255, 255, 0.05);
+        border-color: rgba(255, 255, 255, 0.14);
+    }
+}
+
+.prize-card-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+}
+
+.prize-card-title {
+    font-size: 18px;
+    font-weight: 600;
+    color: #fff;
+}
+
+.prize-card-count {
+    font-size: 14px;
+    color: #b0b0b0;
+    font-variant-numeric: tabular-nums;
+}
+
+.prize-card-new {
+    align-self: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #111;
+    background: var(--accent, #ffcc00);
+}
+
+.prize-card-more {
+    margin-left: auto;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--accent-soft, #ffd84d);
+}
+
+.prize-card-tiles {
+    /* The tiles size themselves from this row's width (cqi). */
+    container-type: inline-size;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+/* All nine in one row, filling it: 8 gaps of 8px between them. */
+.prize-card-tiles > * {
+    --prize-card-tile: calc((100cqi - 64px) / 9);
+}
+
+/* On a phone one row makes them too small to read, so two rows: 5, then 4. */
+@container (max-width: 400px) {
+    .prize-card-tiles > * {
+        --prize-card-tile: calc((100cqi - 32px) / 5);
+    }
+}
+
+.prize-card-hint {
+    font-size: 14px;
+    line-height: 1.5;
+    color: #b0b0b0;
+}
+
+.prize-card-next {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.prize-card-next-text {
+    /* The level, then what it takes, on their own lines so neither wraps oddly. */
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 14px;
+    line-height: 1.4;
+    color: #b0b0b0;
+}
+
+.prize-card-next-text b {
+    font-weight: 600;
+    color: #fff;
+}
+
+.prize-card-bar {
+    position: relative;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+}
+
+.prize-card-bar i {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: calc(var(--p, 0) * 100%);
+    border-radius: inherit;
+    background: var(--accent, #ffcc00);
+}

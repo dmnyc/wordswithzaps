@@ -26,6 +26,10 @@ import {
   TbSearch,
 } from "react-icons/tb";
 import { NudgeModal } from "./NudgeModal";
+import PracticeSection from "./PracticeSection";
+import PrizeTilesCard from "./PrizeTilesCard";
+import type { PracticeDifficulty } from "../prizes/ledger";
+import type { PracticeSessionData } from "../practice/practiceStore";
 import UserAvatar from "./UserAvatar";
 import {
   canDeclareAbandoned,
@@ -56,6 +60,8 @@ import { buildShareLink } from "../utils/shareUrl";
 
 interface LobbyProps {
   onGameStart: (gameId: string, opponentPubkey: string) => void;
+  onStartPractice?: (difficulty: PracticeDifficulty) => void;
+  onResumePractice?: (session: PracticeSessionData) => void;
   onToast?: (message: string, tone?: "success" | "error" | "info") => void;
   onZapSent?: () => void;
   onOpenWallet?: () => void;
@@ -65,10 +71,14 @@ interface LobbyProps {
   walletChecking?: boolean;
   prefillGameId?: string | null;
   prefillError?: string | null;
+  /** Opens the prize tiles page; the lobby shows its guide card when set. */
+  onOpenPrizeTiles?: () => void;
 }
 
 export function Lobby({
   onGameStart,
+  onStartPractice,
+  onResumePractice,
   onToast,
   onZapSent,
   onOpenWallet,
@@ -76,6 +86,7 @@ export function Lobby({
   walletChecking = false,
   prefillGameId,
   prefillError,
+  onOpenPrizeTiles,
 }: LobbyProps) {
   const [opponentInput, setOpponentInput] = useState("");
   const [selectedOpponent, setSelectedOpponent] = useState<NostrProfile | null>(
@@ -883,6 +894,16 @@ export function Lobby({
           </div>
         )}
       </div>
+
+      {user?.pubkey && onStartPractice && onResumePractice && (
+        <PracticeSection
+          pubkey={user.pubkey}
+          onStartPractice={onStartPractice}
+          onResumePractice={onResumePractice}
+        />
+      )}
+
+      {onOpenPrizeTiles && <PrizeTilesCard onOpen={onOpenPrizeTiles} />}
 
       {/* Games List */}
       <div className="games-section">

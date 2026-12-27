@@ -28,4 +28,14 @@ describe("updateGamestrAfterGame", () => {
     expect(tag(tags, "k")).toEqual(["k", "web"]);
     expect(tag(tags, "state")).toEqual(["state", "active"]);
   });
+
+  it("puts prize IDs in the achievements tag", async () => {
+    await updateGamestrAfterGame("g2", "win", 300, "zaps", 42, ["wordsmith-1", "challenger-1"]);
+    expect(tag(published[0].tags, "achievements")).toEqual(["achievements", "wordsmith-1,challenger-1"]);
+  });
+
+  it("leaves out the achievements tag when there are none", async () => {
+    await updateGamestrAfterGame("g3", "loss", 200, "word", 10);
+    expect(tag(published[0].tags, "achievements")).toBeUndefined();
+  });
 });

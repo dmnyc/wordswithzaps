@@ -480,7 +480,7 @@ export class GameEngine {
    */
   static deleteGame(state: GameState, deletedBy: string): GameState {
     // Only a game in progress can be deleted. Deleting an ended game would
-    // rewrite its result (and the scores that came from it).
+    // rewrite its result (and the prize tiles and scores that came from it).
     if (state.meta.status !== "active") {
       throw new Error("This game has already ended, so it can't be deleted.");
     }

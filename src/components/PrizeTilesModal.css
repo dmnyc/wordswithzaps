@@ -1,0 +1,225 @@
+/* The prize tiles page: every family, what's earned, and what's next. */
+.prize-tiles-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+    margin: 0 0 12px;
+    font-size: 13px;
+    color: #9a9a9a;
+}
+
+.prize-tiles-summary strong {
+    font-size: 15px;
+    color: #eee;
+}
+
+.prize-tiles-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.prize-family {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.prize-family-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.prize-family-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.prize-family-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+    min-width: 0;
+}
+
+.prize-family-level-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #c8c8c8;
+}
+
+.prize-family-tile-wrap {
+    position: relative;
+    flex: none;
+    display: inline-flex;
+}
+
+/* Sits on the tile's top edge, so it never crowds the name. */
+.prize-family-new {
+    position: absolute;
+    top: -6px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 4;
+    padding: 1px 6px;
+    box-shadow: 0 0 0 2px var(--modal-bg, #1c1c1c);
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #111;
+    background: var(--accent, #ffcc00);
+}
+
+.prize-family-name {
+    font-size: 14px;
+    font-weight: 700;
+    color: #eee;
+}
+
+.prize-family:not(.earned) .prize-family-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+    min-width: 0;
+}
+
+.prize-family-level-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #c8c8c8;
+}
+
+.prize-family-tile-wrap {
+    position: relative;
+    flex: none;
+    display: inline-flex;
+}
+
+/* Sits on the tile's top edge, so it never crowds the name. */
+.prize-family-new {
+    position: absolute;
+    top: -6px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 4;
+    padding: 1px 6px;
+    box-shadow: 0 0 0 2px var(--modal-bg, #1c1c1c);
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #111;
+    background: var(--accent, #ffcc00);
+}
+
+.prize-family-name {
+    color: #bbb;
+}
+
+.prize-family-levels {
+    display: inline-flex;
+    flex: none;
+    gap: 3px;
+}
+
+.prize-family-blurb,
+.prize-family-done {
+    margin: 0;
+    font-size: 12px;
+    color: #9a9a9a;
+}
+
+.prize-family-next {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 3px;
+}
+
+.prize-family-goal {
+    font-size: 12px;
+    line-height: 1.4;
+    color: #c8c8c8;
+}
+
+.prize-family-goal b {
+    color: #eee;
+}
+
+.prize-family-progress {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.prize-family-bar {
+    position: relative;
+    flex: 1;
+    height: 5px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+}
+
+.prize-family-bar i {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: calc(var(--p, 0) * 100%);
+    border-radius: inherit;
+    background: var(--accent, #ffcc00);
+}
+
+.prize-family-count {
+    flex: none;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: #9a9a9a;
+}
+
+.prize-tiles-honor {
+    margin: 14px 0 0;
+    font-size: 11px;
+    line-height: 1.45;
+    color: #8a8a8a;
+    text-align: center;
+}
+
+/* Room between the cards and the scroll bar. The negative margin moves the
+   scroll bar out into the modal's padding, so the cards stay lined up with
+   the title. */
+.prize-tiles-modal .wwz-modal-body {
+    padding-right: 10px;
+    margin-right: -10px;
+}
+
+.prize-family-share {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.prize-family-share:hover {
+    text-decoration: underline;
+}

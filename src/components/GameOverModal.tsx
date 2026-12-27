@@ -5,6 +5,8 @@ import {
   getShareToNostrDefault,
 } from "../settings/appSettings";
 import type { GameStatus } from "../types/game";
+import type { PracticeDifficulty } from "../prizes/ledger";
+import { getComputerLabel } from "../practice/practiceStore";
 import type { GameEndStats } from "../utils/gameStats";
 import { MEDIA_SLOT, withMediaLine, type MediaAttachment } from "../nostr/moveCardPost";
 import AmountInput from "./AmountInput";
@@ -12,6 +14,7 @@ import Modal from "./Modal";
 import { NotePreview } from "./ShareControls";
 import type { ImageStatus } from "../utils/canvasReadback";
 import UserAvatar from "./UserAvatar";
+import PrizeReveal, { usePrizeReveal } from "./PrizeReveal";
 import "./GameOverModal.css";
 import "./ZapNudgeModal.css";
 
@@ -24,6 +27,10 @@ interface GameOverModalProps {
   gameStatus: GameStatus;
   scores: { my: number; opponent: number };
   gameStats: GameEndStats | null;
+  /** Practice games hide zaps, Nostr sharing, and Gamestr opt-in. */
+  isPractice?: boolean;
+  practiceDifficulty?: PracticeDifficulty;
+  onPlayAgain?: (difficulty: PracticeDifficulty) => void;
   sharePreview?: string;
   myPicture?: string | null;
   opponentPicture?: string | null;
@@ -51,6 +58,8 @@ interface GameOverModalProps {
   onPublishLeaderboard?: () => Promise<string | null>;
   /** Zaps between the players; the panel is hidden until there's at least one. */
   zapExchange?: GameZapExchange | null;
+  /** Opens the prize tiles page from the reveal. */
+  onOpenPrizeTiles?: () => void;
 }
 
 const PRESET_AMOUNTS = [50, 100, 500, 1000];
@@ -139,6 +148,9 @@ export function GameOverModal({
   gameStatus,
   scores,
   gameStats,
+  isPractice = false,
+  practiceDifficulty,
+  onPlayAgain,
   sharePreview,
   myPicture,
   opponentPicture,
@@ -157,12 +169,14 @@ export function GameOverModal({
   onToggleLeaderboard,
   onPublishLeaderboard,
   zapExchange,
+  onOpenPrizeTiles,
 }: GameOverModalProps) {
   const iWon = winner === myPubkey;
   const iLost = !!winner && winner !== myPubkey;
   const isTie = gameStatus === "completed" && !winner;
   const isAbandoned = gameStatus === "abandoned";
-  const canShare = iWon || isTie;
+  const canShare = !isPractice && (iWon || isTie);
+  const newPrizeIds = usePrizeReveal(open);
 
   // Zap state
   const [selectedAmount, setSelectedAmount] = useState<number | "custom" | 0>(
@@ -279,9 +293,12 @@ export function GameOverModal({
   };
 
   // Determine button label
-  const hasZap = !isAbandoned && walletConnected && resolvedAmount > 0;
+  const hasZap = !isPractice && !isAbandoned && walletConnected && resolvedAmount > 0;
   const hasShare = canShare && willShare;
-  const showLeaderboard = (gameStatus === "completed" || (gameStatus === "abandoned" && !!winner)) && !!onPublishLeaderboard;
+  const showLeaderboard =
+    !isPractice &&
+    (gameStatus === "completed" || (gameStatus === "abandoned" && !!winner)) &&
+    !!onPublishLeaderboard;
   const hasLeaderboard = leaderboardEnabled && showLeaderboard;
   const hasAction = hasZap || hasShare || hasLeaderboard;
   let buttonLabel = "Done";
@@ -290,24 +307,75 @@ export function GameOverModal({
   else if (hasShare) buttonLabel = "Share";
   else if (hasLeaderboard) buttonLabel = "Publish";
 
+  const nextPracticeDifficulty: PracticeDifficulty | null =
+    isPractice && iWon && !isAbandoned
+      ? practiceDifficulty === "easy"
+        ? "medium"
+        : practiceDifficulty === "medium"
+          ? "hard"
+          : null
+      : null;
+
   // Title
   let title = "Game Over";
   if (iWon) title = "Victory!";
   else if (isTie) title = "It's a Tie!";
-  else if (isAbandoned) title = "Game Abandoned";
+  else if (isAbandoned) title = isPractice ? "Practice Forfeited" : "Game Abandoned";
 
-  const footerContent = (
-    <div className="gameover-footer">
-      <button
-        className="gameover-action-btn"
-        type="button"
-        onClick={hasAction ? () => void handleSend() : onClose}
-        disabled={isSending || (hasZap && customAmountInvalid)}
-      >
-        {isSending ? (withImage ? "Uploading snapshot…" : "Sending…") : buttonLabel}
-      </button>
-    </div>
-  );
+  const showStats =
+    (iWon || isTie || (isPractice && !isAbandoned)) &&
+    Boolean(gameStats && gameStats.highestWord);
+
+  const practiceFlavorText = (() => {
+    if (iWon && !isAbandoned) {
+      if (practiceDifficulty === "easy" && newPrizeIds.includes("shuffler")) {
+        return `You beat ${opponentLabel} and unlocked ${getComputerLabel("medium")}!`;
+      }
+      if (practiceDifficulty === "medium" && newPrizeIds.includes("word-nerd")) {
+        return `You beat ${opponentLabel} and unlocked ${getComputerLabel("hard")}!`;
+      }
+      return `You beat ${opponentLabel}!`;
+    }
+    if (isTie) return `Dead even with ${opponentLabel}. Ready for a rematch?`;
+    if (isAbandoned) return "You forfeited this practice game.";
+    return `${opponentLabel} won this round. Ready for a rematch?`;
+  })();
+
+  const footerContent =
+    isPractice && onPlayAgain && practiceDifficulty ? (
+      <div className="gameover-footer gameover-footer-practice">
+        <button
+          className="gameover-action-btn"
+          type="button"
+          onClick={() => {
+            onClose();
+            onPlayAgain(nextPracticeDifficulty ?? practiceDifficulty);
+          }}
+        >
+          {nextPracticeDifficulty
+            ? `Play ${getComputerLabel(nextPracticeDifficulty)}`
+            : "Play Again"}
+        </button>
+        <button
+          className="gameover-secondary-btn"
+          type="button"
+          onClick={onClose}
+        >
+          Done
+        </button>
+      </div>
+    ) : (
+      <div className="gameover-footer">
+        <button
+          className="gameover-action-btn"
+          type="button"
+          onClick={hasAction ? () => void handleSend() : onClose}
+          disabled={isSending || (hasZap && customAmountInvalid)}
+        >
+          {isSending ? (withImage ? "Uploading snapshot…" : "Sending…") : buttonLabel}
+        </button>
+      </div>
+    );
 
   return (
     <Modal open={open} title={title} onClose={onClose} footer={footerContent}>
@@ -339,8 +407,8 @@ export function GameOverModal({
           </div>
         )}
 
-        {/* Stats (winner and tie only) */}
-        {canShare && gameStats && gameStats.highestWord && (
+        {/* Stats */}
+        {showStats && gameStats && gameStats.highestWord && (
           <div className="gameover-stats">
             <div className="gameover-stat">
               <span className="gameover-stat-label">Best word</span>
@@ -358,7 +426,13 @@ export function GameOverModal({
           </div>
         )}
 
-        {zapExchange && zapExchange.count > 0 && (
+        <PrizeReveal
+          ids={newPrizeIds}
+          onOpenAll={onOpenPrizeTiles}
+          allowShare={!isPractice}
+        />
+
+        {!isPractice && zapExchange && zapExchange.count > 0 && (
           <GameZapsPanel
             zaps={zapExchange}
             opponentLabel={opponentLabel}
@@ -369,19 +443,21 @@ export function GameOverModal({
 
         {/* Flavor text */}
         <p className="gameover-text">
-          {iWon && !isAbandoned && walletConnected
-            ? `Share your victory or send a GG zap to ${opponentLabel}!`
-            : iWon
-              ? "Share your victory on Nostr!"
-              : iLost && !isAbandoned && walletConnected
-                ? `Want to send a GG zap to ${opponentLabel}?`
-                : isTie && walletConnected
-                  ? `Share the result or send a GG zap to ${opponentLabel}!`
-                  : isTie
-                    ? "Share the result on Nostr!"
-                    : isAbandoned
-                      ? "This game was abandoned."
-                      : "Thanks for playing!"}
+          {isPractice
+            ? practiceFlavorText
+            : iWon && !isAbandoned && walletConnected
+              ? `Share your victory or send a GG zap to ${opponentLabel}!`
+              : iWon
+                ? "Share your victory on Nostr!"
+                : iLost && !isAbandoned && walletConnected
+                  ? `Want to send a GG zap to ${opponentLabel}?`
+                  : isTie && walletConnected
+                    ? `Share the result or send a GG zap to ${opponentLabel}!`
+                    : isTie
+                      ? "Share the result on Nostr!"
+                      : isAbandoned
+                        ? "This game was abandoned."
+                        : "Thanks for playing!"}
         </p>
       </div>
 
@@ -468,8 +544,8 @@ export function GameOverModal({
         </div>
       )}
 
-      {/* GG zap (not for abandoned) */}
-      {!isAbandoned && walletConnected ? (
+      {/* GG zap (not for abandoned or practice) */}
+      {!isPractice && !isAbandoned && walletConnected ? (
         <div className="gameover-zap">
           <div className="gameover-section-title">GG zap amount</div>
           <div className="zap-amounts">
@@ -526,7 +602,7 @@ export function GameOverModal({
             <p className="zap-custom-error-line">Enter a zap amount.</p>
           )}
         </div>
-      ) : !isAbandoned && onOpenWalletSettings ? (
+      ) : !isPractice && !isAbandoned && onOpenWalletSettings ? (
         <div className="gameover-wallet-cta">
           <button
             className="gameover-wallet-btn"
@@ -538,7 +614,7 @@ export function GameOverModal({
         </div>
       ) : null}
 
-      {onOpenCreatorZap && (
+      {!isPractice && onOpenCreatorZap && (
         <div className="gameover-creator">
           <button
             className="gameover-creator-btn"
