@@ -1,3 +1,4 @@
+import { buildTurnShareText } from "../../src/utils/turnShareText";
 import { describe, it, expect } from "vitest";
 import { GameEngine } from "../../src/engine/GameEngine";
 import {
@@ -431,6 +432,31 @@ describe("repairUncreditedBonusWords", () => {
       "10,7",
       "11,7",
     ]);
+  });
+});
+
+describe("a turn spent on a hint", () => {
+  const hintState = makeBaseState({
+    scoring: {
+      p1Score: 0,
+      p2Score: 0,
+      history: [
+        { player: P1, word: "(HINT)", score: 0, coords: [] },
+        { player: P2, word: "(PASS)", score: 0, coords: [] },
+      ],
+    },
+  });
+
+  it("is its own kind of turn and dates from its thread post", () => {
+    const { rows } = buildGameHistoryReport(hintState);
+    expect(rows[0]).toMatchObject({ kind: "hint", words: [], score: 0 });
+    const post = (content: string) => [{ pubkey: P1, content, created_at: 1_699_999_000 }];
+    const text = buildTurnShareText(
+      { word: "", points: 0, isFirstMove: false, kind: "skip", skipReason: "hint" },
+      { gameLink: "https://example.com" },
+    );
+    expect(inferMoveTimestampsFromThreadPosts(rows, post(text)).size).toBe(1);
+    expect(inferMoveTimestampsFromThreadPosts(rows, post("I just passed my turn")).size).toBe(0);
   });
 });
 

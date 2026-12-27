@@ -74,11 +74,15 @@ interface GameThreadModalProps {
   gameThread: GameThreadState | null;
   myPubkey: string;
   opponentPubkey?: string;
+  /** The game's latest words, newest first; the GIF picker starts from them. */
+  latestWords?: string[];
   onThreadUpdated: (thread: GameThreadState) => void;
   onToast?: (message: string, tone?: "success" | "error" | "info") => void;
   /** Opens at this post, centered and highlighted, instead of the newest. */
   focusPostId?: string;
 }
+
+const NO_WORDS: string[] = [];
 
 /** How long a post opened from a notification stays highlighted. */
 const FOCUS_HIGHLIGHT_MS = 2400;
@@ -115,6 +119,7 @@ export function GameThreadModal({
   gameThread,
   myPubkey,
   opponentPubkey,
+  latestWords,
   onThreadUpdated,
   onToast,
   focusPostId,
@@ -1076,6 +1081,7 @@ export function GameThreadModal({
         ) : (
           <ThreadComposer
             mentionCandidates={mentionCandidates}
+            gifWords={latestWords ?? NO_WORDS}
             draftKey={composerDraftKey}
             placeholder={composerPlaceholder}
             context={

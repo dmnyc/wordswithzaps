@@ -168,6 +168,21 @@ describe('GameEngine', () => {
     });
   });
 
+  describe('applyHint', () => {
+    it('spends the turn without counting toward the two passes that end a game', () => {
+      const state = GameEngine.initializeGame(player1, player2);
+      const hinted = GameEngine.applyHint(state, player1, 'prev');
+      expect(hinted.turn.activePlayer).toBe(player2);
+      expect(hinted.scoring.history[0]).toMatchObject({ word: '(HINT)', score: 0, coords: [] });
+
+      const rack = ['A'];
+      const passed = GameEngine.applyPass(hinted, player2, 'prev');
+      expect(GameEngine.isGameOver(passed, rack, rack)).toBe(false);
+      const both = GameEngine.applyPass(passed, player1, 'prev');
+      expect(GameEngine.isGameOver(both, rack, rack)).toBe(true);
+    });
+  });
+
   describe('exchangeTiles', () => {
     it('should exchange tiles, preserve bag size, and switch turns', () => {
       const state = GameEngine.initializeGame(player1, player2);
