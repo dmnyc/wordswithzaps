@@ -1,0 +1,106 @@
+.wallet-hint.spark-import-hint {
+    margin: 0 0 12px;
+    color: #9a9a9a;
+    font-size: 14px;
+}
+
+/* Beats the wallet's own h3 margin. */
+.wallet-settings-modal h3.spark-import-heading {
+    margin: 28px 0 10px;
+}
+
+.spark-import-guides {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.spark-import-guide {
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px;
+}
+
+.spark-import-guide > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px;
+    color: #cfcfcf;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+}
+
+.spark-import-guide > summary::-webkit-details-marker {
+    display: none;
+}
+
+.spark-import-guide > summary::after {
+    content: "";
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin-right: 4px;
+    border-right: 2px solid #9a9a9a;
+    border-bottom: 2px solid #9a9a9a;
+    transform: translateY(-2px) rotate(45deg);
+    transition: transform 0.15s;
+}
+
+.spark-import-guide[open] > summary::after {
+    transform: translateY(2px) rotate(-135deg);
+}
+
+.spark-import-guide > summary:hover {
+    color: #fff;
+}
+
+.spark-import-guide > summary:focus-visible {
+    outline: 2px solid #ffcc00;
+    outline-offset: 2px;
+    border-radius: 8px;
+}
+
+.spark-import-guide ol {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 2px 14px 14px 34px;
+    color: #cfcfcf;
+    font-size: 14px;
+    line-height: 1.4;
+    text-wrap: pretty;
+}
+
+.spark-import-guide li::marker {
+    color: #ffcc00;
+    font-weight: 600;
+}
+
+.spark-import-guide b {
+    color: #fff;
+    font-weight: 600;
+}
+
+.spark-import-guide p,
+.spark-import-note {
+    color: #9a9a9a;
+    font-size: 13px;
+    line-height: 1.4;
+    text-wrap: pretty;
+}
+
+.spark-import-guide p {
+    margin: 0;
+    padding: 0 14px 14px;
+}
+
+.spark-import-note {
+    margin: 16px 0 0;
+    text-wrap: balance;
+}
+
+.spark-import-error {
+    text-wrap: balance;
+}

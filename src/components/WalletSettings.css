@@ -1040,6 +1040,11 @@
         border-color 0.15s ease;
 }
 
+/* A long address gives way before the wallet's name does. */
+.wallet-provider-chip:not(:has(.wallet-provider-detail)) {
+    flex-shrink: 0;
+}
+
 .wallet-provider-chip:hover,
 .wallet-provider-chip.active {
     background: rgba(255, 255, 255, 0.07);
@@ -1924,7 +1929,8 @@
     color: #ffcc00;
     font-family: monospace;
     font-size: 14px;
-    word-break: break-all;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .ln-address-setup {
@@ -1972,6 +1978,37 @@
     font-size: 14px;
     white-space: nowrap;
     flex-shrink: 0;
+}
+
+.ln-address-input.own {
+    flex: none;
+    width: 100%;
+    box-sizing: border-box;
+    border-right: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px;
+}
+
+.ln-address-input.own:focus {
+    border-color: #ffcc00;
+}
+
+.ln-address-switch {
+    margin-top: 6px;
+    padding: 10px;
+    border: 0;
+    background: none;
+    color: #ffcc00;
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.own-address-ask {
+    margin: 0;
+    color: #ffcc00;
+    font-family: monospace;
+    font-size: 16px;
+    overflow-wrap: anywhere;
 }
 
 .ln-address-status {
