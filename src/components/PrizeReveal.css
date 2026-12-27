@@ -21,10 +21,10 @@
 }
 
 .prize-reveal-list {
+    width: 100%;
     display: flex;
-    flex-wrap: wrap;
     justify-content: center;
-    gap: 14px;
+    gap: 6px;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -35,7 +35,9 @@
     flex-direction: column;
     align-items: center;
     gap: 4px;
-    width: 96px;
+    /* Always side by side, narrower on a phone. */
+    flex: 0 1 110px;
+    min-width: 0;
     text-align: center;
 }
 
@@ -55,6 +57,7 @@
 
 .prize-reveal-name {
     margin-top: 4px;
+    white-space: nowrap;
     font-size: 13px;
     font-weight: 700;
     color: #eee;
@@ -67,10 +70,17 @@
 }
 
 .prize-reveal-goal {
-    font-size: 11px;
+    font-size: 13px;
     line-height: 1.35;
+    text-wrap: balance;
     color: #9a9a9a;
 }
+
+/* A single tile has the whole row for its goal. */
+.prize-reveal-item:only-child {
+    flex-basis: auto;
+}
+
 
 .prize-reveal-more {
     font-size: 12px;
@@ -123,18 +133,34 @@
 }
 
 .prize-reveal-share {
-    margin-top: 2px;
-    padding: 0;
-    border: none;
-    background: none;
-    color: var(--accent);
-    font-size: 12px;
+    padding: 9px 18px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.08);
+    color: #eee;
+    font: inherit;
+    font-size: 14px;
     font-weight: 600;
+    white-space: nowrap;
     cursor: pointer;
-    animation: prize-reveal-text 300ms var(--ease-smooth-out) both;
-    animation-delay: calc(450ms + var(--i, 0) * 160ms);
+    transition: background 0.15s;
 }
 
 .prize-reveal-share:hover {
-    text-decoration: underline;
+    background: rgba(255, 255, 255, 0.14);
+}
+
+/* Three long names ("Orange Pilled") still fit on the smallest phones. */
+@media (max-width: 380px) {
+    .prize-reveal {
+        padding-inline: 6px;
+    }
+
+    .prize-reveal-item {
+        flex: 1 1 auto;
+    }
+
+    .prize-reveal-name {
+        font-size: 11px;
+    }
 }

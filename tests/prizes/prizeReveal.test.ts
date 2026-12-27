@@ -10,6 +10,17 @@ describe("prize reveal", () => {
     ]);
   });
 
+  it("leads with the tile the game was about, only when it's new", () => {
+    const names = (ids: string[]) => revealTiles(ids, "get-good").map((t) => t.family.id);
+    expect(names(["wordsmith-2", "challenger-2", "zapathon-1", "shuffler"])).toEqual([
+      "get-good",
+      "wordsmith",
+      "challenger",
+      "zapathon",
+    ]);
+    expect(names(["zapathon-1", "wordsmith-2"])).toEqual(["wordsmith", "zapathon"]);
+  });
+
   it("shows nothing when there's nothing new", () => {
     expect(revealTiles([])).toEqual([]);
   });
