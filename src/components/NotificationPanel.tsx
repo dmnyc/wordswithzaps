@@ -26,6 +26,8 @@ import { isMutedNotification } from "../utils/mute";
 import { getModeration, subscribeToModeration } from "../stores/moderationStore";
 import { imageAlts, isBlockLink, splitNoteContent, trimAroundBlocks } from "../utils/noteContent";
 import UserAvatar from "./UserAvatar";
+import HandleOffer from "./HandleOffer";
+import { markHandleRead } from "../stores/handleOfferStore";
 import { useIsAnonymous } from "../stores/anonymousStore";
 import ThreadComposer from "./ThreadComposer";
 import NoteLink from "./NoteLink";
@@ -161,7 +163,10 @@ export default function NotificationPanel({
 
   // Opening the panel counts as reading everything in it.
   useEffect(() => {
-    const timer = setTimeout(markAllRead, 500);
+    const timer = setTimeout(() => {
+      markAllRead();
+      markHandleRead();
+    }, 500);
     return () => clearTimeout(timer);
   }, [markAllRead]);
 
@@ -665,6 +670,8 @@ export default function NotificationPanel({
           </div>
         )}
       </div>
+
+      <HandleOffer place="bell" />
 
       {(notifications.length > 0 || spam.length > 0) && (
         <>

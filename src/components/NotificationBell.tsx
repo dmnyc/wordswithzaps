@@ -1,4 +1,5 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useSyncExternalStore } from "react";
+import { getHandleOffer, subscribeHandleOffer } from "../stores/handleOfferStore";
 import { createPortal } from "react-dom";
 import { useNotifications } from "../hooks/useNotifications";
 import type { OpenGameHandler } from "../types/game";
@@ -44,7 +45,9 @@ interface NotificationBellProps {
 export default function NotificationBell({ onOpenGame }: NotificationBellProps = {}) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const { totalUnread } = useNotifications();
+  const { totalUnread: unreadPosts } = useNotifications();
+  const handleOffer = useSyncExternalStore(subscribeHandleOffer, getHandleOffer);
+  const totalUnread = unreadPosts + (handleOffer?.unread ? 1 : 0);
   const panel = usePresence(open, 150);
   const isSheet = useIsSheet();
   const [expanded, setExpanded] = useState(readExpanded);
