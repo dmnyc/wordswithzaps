@@ -124,6 +124,8 @@ export default function LayoutDemo() {
             onShowHistory={noop}
             moveCount={8}
             onRefresh={noop}
+            onSuggestSquare={noop}
+            suggestDisabled={!myTurn}
             onShare={noop}
             onForfeit={noop}
             onBackToLobby={noop}

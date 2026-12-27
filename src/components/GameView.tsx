@@ -129,8 +129,6 @@ interface GameViewProps {
   /** Set for local Practice games against the computer. */
   practiceDifficulty?: PracticeDifficulty;
   onStartPractice?: (difficulty: PracticeDifficulty) => void;
-  /** Offer "Suggest a square" in the menu. */
-  hintsEnabled?: boolean;
   /** Start another game with this opponent, or open one they already started. */
   onRematch?: (finishedGameId: string, opponentPubkey: string) => Promise<void>;
   /** Open the thread at this post, e.g. from a notification. */
@@ -173,7 +171,6 @@ export function GameView({
   opponentPubkey: openedOpponentPubkey,
   practiceDifficulty,
   onStartPractice,
-  hintsEnabled = false,
   onRematch,
   threadRequest,
   onOpenPrizeTiles,
@@ -2409,14 +2406,10 @@ export function GameView({
           moveCount={gameState.scoring.history.length}
           onShowRules={() => setShowRulesModal(true)}
           onSuggestSquare={
-            hintsEnabled &&
-            isMyTurn &&
-            !isLoading &&
-            !hint.due &&
-            gameState.meta.status === "active" &&
-            Object.keys(gameState.board).length > 0
-              ? () => setConfirmAction("hint")
-              : undefined
+            gameState.meta.status === "active" ? () => setConfirmAction("hint") : undefined
+          }
+          suggestDisabled={
+            !isMyTurn || isLoading || hint.due || Object.keys(gameState.board).length === 0
           }
           onShowRelays={isPractice ? undefined : onOpenRelayList}
           onShowThread={

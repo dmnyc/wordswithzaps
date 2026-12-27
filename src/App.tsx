@@ -956,7 +956,6 @@ function App() {
                 : undefined
             }
             onStartPractice={hasPrizesAndPractice ? handleStartPractice : undefined}
-            hintsEnabled={hasPrizesAndPractice}
             onRematch={handleRematch}
             threadRequest={gameSession.threadRequest}
             onOpenPrizeTiles={hasPrizesAndPractice ? handleOpenPrizeTiles : undefined}
