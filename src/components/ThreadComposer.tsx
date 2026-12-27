@@ -24,7 +24,10 @@
  *   text. They're cleaned and shrunk when added, and upload at Post
  *   unless you upload one early from the list for its link.
  *
- * Off here, as a game reply doesn't need them: videos, quotes,
+ * - quotes: a pasted post address becomes a card, above or below the
+ *   images. Only the note composer turns this on.
+ *
+ * Off here, as a game reply doesn't need them: videos,
  * polls, long-form, proof of work, relay drafts, and the account picker.
  * Reply threading tags are built by the caller's `onPost`.
  *
@@ -54,8 +57,15 @@ import { TbPhoto, TbPlus, TbX } from "react-icons/tb";
 import { EmojiButton, EmojiPanel } from "./EmojiPicker";
 import { GifButton, GifPanel } from "./GifPicker";
 import ComposerImages from "./ComposerImages";
+import QuotedPost from "./QuotedPost";
 import { attachableImageLinks, loadImageLink, withoutImageLink } from "../composer/imageLinks";
 import { IMAGE_TYPES, prepareImage } from "../composer/imagePrep";
+import {
+  quoteFromPaste,
+  takeTrailingQuote,
+  withAttachments,
+  type AttachedQuote,
+} from "../composer/quote";
 import {
   getStagedImages,
   MAX_IMAGES,
@@ -63,7 +73,6 @@ import {
   stageImage,
   stageLinkedImage,
   subscribeStagedImages,
-  withImageLinks,
   type StagedImage,
 } from "../composer/stagedImages";
 import { ownBlossomServers, uploadStagedImages } from "../nostr/postImages";
@@ -133,7 +142,7 @@ export interface ThreadComposerProps {
   mentionCandidates?: NostrProfile[];
   /**
    * Publish the reply; resolves with the relays that accepted it. The text
-   * already ends with the links of the images in `media`.
+   * already ends with the links of the images in `media`, and the quoted post.
    */
   onPost: (text: string, media: MediaAttachment[]) => Promise<{ relays: string[] }>;
   onPosted?: (text: string) => void;
@@ -144,7 +153,13 @@ export interface ThreadComposerProps {
   /** Show the character count while writing. */
   showCount?: boolean;
   /** Adds Write and Preview tabs; the preview also shows during the countdown. */
-  renderPreview?: (text: string, images: StagedImage[]) => React.ReactNode;
+  renderPreview?: (
+    text: string,
+    images: StagedImage[],
+    quote: AttachedQuote | null,
+  ) => React.ReactNode;
+  /** Pasting a post's address attaches the post instead of pasting text. */
+  quotes?: boolean;
   /** Offers GIFs, starting with ones for these words (the game's latest). */
   gifWords?: string[];
   /** Extra buttons after the emoji button, and what they open under the row. */
@@ -209,6 +224,7 @@ export default function ThreadComposer({
   noun = "reply",
   showCount = false,
   renderPreview,
+  quotes = false,
   gifWords,
   tools,
   toolPanel,
@@ -241,6 +257,7 @@ export default function ThreadComposer({
   candidatesRef.current = mentionCandidates;
   const menuOpenRef = useRef(false);
   const images = useSyncExternalStore(subscribeStagedImages, () => getStagedImages(draftKey));
+  const [quote, setQuote] = useState<AttachedQuote | null>(null);
   const [adding, setAdding] = useState(0);
   const [dropping, setDropping] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -408,7 +425,7 @@ export default function ThreadComposer({
     if (sendingRef.current) return; // Post-now and the timer can't both send
     const body = replyTextToPublish(textRef.current);
     const staged = getStagedImages(draftKey);
-    if (!body && staged.length === 0) {
+    if (!body && staged.length === 0 && !quote) {
       setPhase({ kind: "idle" });
       return;
     }
@@ -417,7 +434,8 @@ export default function ThreadComposer({
     try {
       const media = await uploadStagedImages(draftKey);
       if (media.length > 0) setPhase({ kind: "sending" });
-      const { relays } = await onPost(withImageLinks(body, media.map((m) => m.url)), media);
+      const full = withAttachments(body, media.map((m) => m.url), quote);
+      const { relays } = await onPost(full, media);
       if (relays.length === 0) {
         setPhase({
           kind: "failed",
@@ -425,9 +443,10 @@ export default function ThreadComposer({
         });
         return;
       }
-      writeStorage(LAST_SENT_PREFIX + draftKey, body);
+      writeStorage(LAST_SENT_PREFIX + draftKey, withAttachments(body, [], quote));
       removeStagedImages(draftKey, staged.map((i) => i.id));
       setText("");
+      setQuote(null);
       editorRef.current?.setText("");
       setPhase({ kind: "sent", relays });
       onPosted?.(body);
@@ -439,13 +458,15 @@ export default function ThreadComposer({
     } finally {
       sendingRef.current = false;
     }
-  }, [draftKey, noun, onPost, onPosted]);
+  }, [draftKey, noun, onPost, onPosted, quote]);
 
   const startSend = () => {
     const body = replyTextToPublish(text);
-    if ((!body && images.length === 0) || adding > 0 || disabled || body.length > maxLength) return;
+    if ((!body && images.length === 0 && !quote) || adding > 0 || disabled || body.length > maxLength) return;
     if (phase.kind === "countdown" || phase.kind === "sending") return;
-    const isDuplicate = images.length === 0 && body === readStorage(LAST_SENT_PREFIX + draftKey);
+    const isDuplicate =
+      images.length === 0 &&
+      withAttachments(body, [], quote) === readStorage(LAST_SENT_PREFIX + draftKey);
     if (isDuplicate && phase.kind !== "holdDuplicate") {
       setPhase({ kind: "holdDuplicate" });
       return;
@@ -479,13 +500,13 @@ export default function ThreadComposer({
   const nearLimit = length >= maxLength * 0.8;
   const busy = phase.kind === "countdown" || phase.kind === "sending";
   const canSend =
-    (Boolean(replyTextToPublish(text)) || images.length > 0) &&
+    (Boolean(replyTextToPublish(text)) || images.length > 0 || quote !== null) &&
     adding === 0 &&
     length <= maxLength &&
     !disabled &&
     !busy;
 
-  const dirty = Boolean(text.trim()) || images.length > 0;
+  const dirty = Boolean(text.trim()) || images.length > 0 || quote !== null;
   const onStatusRef = useRef(onStatus);
   onStatusRef.current = onStatus;
   useEffect(() => {
@@ -534,6 +555,28 @@ export default function ThreadComposer({
           .filter((url) => !keptLinks.includes(url))
           .slice(0, Math.max(0, MAX_IMAGES - images.length - adding));
 
+  /** Swap the text for what's left once part of it became an attachment. */
+  const replaceText = (rest: string) => {
+    setText(rest);
+    editorRef.current?.setText(rest);
+    editorRef.current?.focus();
+    const el = editorElRef.current;
+    if (el) window.getSelection()?.selectAllChildren(el);
+    window.getSelection()?.collapseToEnd();
+  };
+
+  // A post address that ended up in the text, last, is offered the same way.
+  const [keptQuote, setKeptQuote] = useState<string | null>(null);
+  const trailing = useMemo(() => (quotes ? takeTrailingQuote(text) : null), [quotes, text]);
+  const offeredQuote =
+    disabled || busy || showPreview || quote || trailing?.ref === keptQuote ? null : trailing;
+
+  const attachQuote = (ref: string) => {
+    setPhase({ kind: "idle" });
+    setNotice(null);
+    setQuote({ ref, first: false });
+  };
+
   const attachLink = async (url: string) => {
     setNotice(null);
     setAdding((n) => n + 1);
@@ -543,12 +586,7 @@ export default function ThreadComposer({
       // Another draft may be open by now, or the link edited away.
       const rest = firstKey.current === draftKey ? withoutImageLink(textRef.current, url) : null;
       if (!editor || rest === null || !stageLinkedImage(draftKey, image)) return;
-      setText(rest);
-      editor.setText(rest);
-      editor.focus();
-      const el = editorElRef.current;
-      if (el) window.getSelection()?.selectAllChildren(el);
-      window.getSelection()?.collapseToEnd();
+      replaceText(rest);
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "That image couldn't be added.");
     } finally {
@@ -560,9 +598,47 @@ export default function ThreadComposer({
     editorRef.current?.setDisabled(disabled || busy);
   }, [disabled, busy]);
 
+  const quoteCard = quote && !showPreview && (
+    <QuotedPost
+      key="quote"
+      quoteRef={quote.ref}
+      controls={{
+        first: quote.first,
+        onMove:
+          images.length > 0 ? () => setQuote({ ...quote, first: !quote.first }) : undefined,
+        onRemove: () => {
+          setQuote(null);
+          editorRef.current?.focus();
+        },
+        disabled: disabled || busy,
+      }}
+    />
+  );
+
+  const imageStrip = (
+    <ComposerImages
+      key={`images-${draftKey}`}
+      draftKey={draftKey}
+      images={images}
+      adding={adding}
+      disabled={disabled || busy}
+      onError={setNotice}
+    />
+  );
+
   return (
     <div
       className={`thread-composer-box${busy ? " busy" : ""}${dropping ? " dropping" : ""}`}
+      onPasteCapture={(e) => {
+        if (!quotes || quote || disabled || busy) return;
+        if (!editorElRef.current?.contains(e.target as Node)) return;
+        const ref = quoteFromPaste(e.clipboardData.getData("text/plain"));
+        if (!ref) return;
+        // Caught on the way down, before the editor pastes it as text.
+        e.preventDefault();
+        e.stopPropagation();
+        attachQuote(ref);
+      }}
       onPaste={(e) => {
         // Copied words often come with a picture of themselves: the words win.
         const files = imageFiles(e.clipboardData);
@@ -621,7 +697,9 @@ export default function ThreadComposer({
         </div>
       )}
       {showPreview && (
-        <div className="tc-preview">{renderPreview?.(replyTextToPublish(text), images)}</div>
+        <div className="tc-preview">
+          {renderPreview?.(replyTextToPublish(text), images, quote)}
+        </div>
       )}
       <div
         ref={editorElRef}
@@ -702,8 +780,32 @@ export default function ThreadComposer({
           )}
         </ul>
       )}
-      {offeredLinks.length > 0 && (
-        <div className="tc-offers" role="group" aria-label="Attach pasted image links">
+      {(offeredLinks.length > 0 || offeredQuote) && (
+        <div className="tc-offers" role="group" aria-label="Attach pasted links">
+          {offeredQuote && (
+            <span className="tc-offer">
+              <button
+                type="button"
+                className="tc-offer-attach"
+                onClick={() => {
+                  attachQuote(offeredQuote.ref);
+                  replaceText(offeredQuote.head);
+                }}
+              >
+                <TbPlus aria-hidden />
+                Attach post
+              </button>
+              <button
+                type="button"
+                className="tc-offer-keep"
+                aria-label="Keep it as text"
+                title="Keep it as text"
+                onClick={() => setKeptQuote(offeredQuote.ref)}
+              >
+                <TbX aria-hidden />
+              </button>
+            </span>
+          )}
           {offeredLinks.map((url, i) => (
             <span key={`${url}-${i}`} className="tc-offer">
               <button
@@ -732,14 +834,8 @@ export default function ThreadComposer({
           ))}
         </div>
       )}
-      <ComposerImages
-        key={draftKey}
-        draftKey={draftKey}
-        images={images}
-        adding={adding}
-        disabled={disabled || busy}
-        onError={setNotice}
-      />
+      {/* Keyed, so trading places moves them instead of starting them over. */}
+      {quote?.first ? [quoteCard, imageStrip] : [imageStrip, quoteCard]}
       <div className="tc-row">
         <div className="tc-status" role="status" aria-live="polite">
           {phase.kind === "countdown" && <span>Tap Post to send now</span>}
