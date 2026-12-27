@@ -358,18 +358,15 @@
     border-color: #ffcc00;
 }
 
-.menu-section-title {
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
+/* The Settings row's chevron, and the way back from that page. */
+.menu-item .menu-icon.menu-more {
+    margin-left: auto;
     color: #9a9a9a;
-    padding: 6px 12px 2px;
 }
 
-
-
-
-
+.menu-item.menu-back {
+    font-weight: 600;
+}
 
 .menu-item {
     background: transparent;

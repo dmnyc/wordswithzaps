@@ -11,6 +11,7 @@ import { useCallback, useMemo, useState } from "react";
 import Board from "../components/Board";
 import Rack from "../components/Rack";
 import ZoomableBoard from "../components/ZoomableBoard";
+import type { BonusRun } from "../utils/moveCard";
 import type { BoardTile, TilePlacement } from "../types/game";
 
 const START_RACK = ["Z", "A", "P", "S", "BLANK", "E", "T"];
@@ -30,9 +31,11 @@ const BOARD: Record<string, string | BoardTile> = {
   "9,9": "T",
   "9,10": { letter: "S", isBlank: true },
 };
-const BONUS = new Map<string, "bitcoin" | "nostr">([
-  ...["7,7", "7,8", "7,9", "7,10", "7,11"].map((c) => [c, "nostr"] as const),
-  ...["9,7", "9,8", "9,9", "9,10"].map((c) => [c, "bitcoin"] as const),
+const RELAY: BonusRun = { kind: "nostr", x0: 7, y0: 7, x1: 7, y1: 11 };
+const SATS: BonusRun = { kind: "bitcoin", x0: 9, y0: 7, x1: 9, y1: 10 };
+const BONUS = new Map<string, BonusRun>([
+  ...["7,7", "7,8", "7,9", "7,10", "7,11"].map((c) => [c, RELAY] as const),
+  ...["9,7", "9,8", "9,9", "9,10"].map((c) => [c, SATS] as const),
 ]);
 
 export default function DragDemo() {

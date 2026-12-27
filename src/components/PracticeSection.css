@@ -1,6 +1,17 @@
 /* The computer player, as one row like the game cards below it. */
 .practice-section {
     margin: 0 0 24px;
+}
+
+.practice-section h2 {
+    margin: 0 0 12px;
+    font-size: 16px;
+    font-weight: 600;
+    color: #fff;
+}
+
+.practice-card {
+    container-type: inline-size;
     border-radius: 10px;
     background: rgba(255, 255, 255, 0.04);
 }
@@ -148,14 +159,25 @@
     color: var(--success, #68d391);
 }
 
-@media (max-width: 389px) {
+/* Phones: the level still fits beside the longest name. */
+@container (max-width: 341px) {
     .practice-row {
         gap: 8px;
+        padding: 10px;
+    }
+
+    .practice-row .practice-avatar {
+        width: 32px;
+        height: 32px;
+    }
+
+    .practice-play-btn {
+        padding: 0 12px;
     }
 }
 
 /* Small phones: the name alone, so it stays on one line. */
-@media (max-width: 374px) {
+@container (max-width: 307px) {
     .practice-row-meta {
         display: none;
     }

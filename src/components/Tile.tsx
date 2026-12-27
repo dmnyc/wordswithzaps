@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useRef, type CSSProperties } from "react";
 import { LETTER_VALUES } from "../engine/constants";
 import {
   attachTouchDrag,
@@ -15,8 +15,13 @@ interface TileProps {
   isDragging?: boolean;
   isPlaced?: boolean;
   isHighlighted?: boolean;
-  /** A Bitcoin or Nostr bonus word: flat orange or purple. */
+  /** A Bitcoin or Nostr bonus word: orange or purple. */
   bonusWord?: "bitcoin" | "nostr";
+  /**
+   * "column,row,width,height": this tile's place in its bonus word, in tiles.
+   * The 2.0 metal's light falls across the whole word.
+   */
+  bonusLight?: string;
   onDragStart?: (event: React.DragEvent<HTMLDivElement>) => void;
   onDragEnd?: (event: React.DragEvent<HTMLDivElement>) => void;
   /** Lets a finger drag the tile on touch screens. */
@@ -30,6 +35,7 @@ export function Tile({
   isPlaced = false,
   isHighlighted = false,
   bonusWord,
+  bonusLight,
   onDragStart,
   onDragEnd,
   touchDrag,
@@ -72,9 +78,16 @@ export function Tile({
     onDragStart?.(event);
   };
 
+  const [col, row, cols, rows] = bonusLight?.split(",") ?? [];
+
   return (
     <div
       ref={ref}
+      style={
+        bonusLight
+          ? ({ "--col": col, "--row": row, "--cols": cols, "--rows": rows } as CSSProperties)
+          : undefined
+      }
       className={`tile ${isDragging ? "dragging" : ""} ${isPlaced ? "placed" : ""} ${isBlank ? "blank" : ""} ${isHighlighted ? "highlighted" : ""} ${bonusWord ? `bonus-word bonus-${bonusWord}` : ""}`}
       draggable={nativeDragEnabled && !!onDragStart}
       data-touch-drag={canTouchDrag || undefined}
