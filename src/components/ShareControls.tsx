@@ -122,6 +122,7 @@ export function NotePreview({
   authorPicture,
   mentionNames = {},
   image,
+  uploading = false,
   gameLink,
   meta = "now · via Words With Zaps",
 }: {
@@ -132,6 +133,8 @@ export function NotePreview({
   mentionNames?: Record<string, string>;
   /** Shown where MEDIA_SLOT is in the text. */
   image?: { src: string; alt: string } | null;
+  /** The image is on its way up: stripes move over it. */
+  uploading?: boolean;
   gameLink?: string;
   /** Subtitle line under the author name. */
   meta?: string;
@@ -166,7 +169,9 @@ export function NotePreview({
           }
           if (part.startsWith(MEDIA_SLOT)) {
             return image ? (
-              <img key={i} className="note-preview-image" src={image.src} alt={image.alt} />
+              <div key={i} className={`note-preview-image${uploading ? " t-uploading" : ""}`}>
+                <img src={image.src} alt={image.alt} />
+              </div>
             ) : null;
           }
           if (gameLink && part === gameLink) {

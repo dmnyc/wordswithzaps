@@ -415,6 +415,7 @@ export function ZapNudgeModal({
                 authorPicture={authorPicture}
                 mentionNames={mentionNames}
                 image={withImage ? moveImage : null}
+                uploading={isSubmitting}
                 gameLink={gameLink}
               />
               {moveImageStatus === "drawing" && (

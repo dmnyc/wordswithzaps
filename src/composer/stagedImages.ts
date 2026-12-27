@@ -6,16 +6,18 @@
  * else doesn't lose them; a reload does.
  */
 import type { MediaAttachment } from "../nostr/moveCardPost";
+import type { LinkedImage } from "./imageLinks";
 
 export const MAX_IMAGES = 4;
 export const ALT_MAX = 2000;
 
 export interface StagedImage {
   id: string;
-  blob: Blob;
+  /** The file to upload; a picture attached by its link has none. */
+  blob?: Blob;
   /** The file's name, shown in the list of attachments. */
   name: string;
-  /** Object URL for the thumbnail. */
+  /** The thumbnail: an object URL, or a link. */
   preview: string;
   width: number;
   height: number;
@@ -56,6 +58,16 @@ export function stageImage(
   return true;
 }
 
+/** Adds a picture that's already online: its link is the attachment. */
+export function stageLinkedImage(key: string, image: LinkedImage): boolean {
+  const images = getStagedImages(key);
+  if (images.length >= MAX_IMAGES) return false;
+  const { url, mime, ...shown } = image;
+  const uploaded = { url, mime, dim: `${image.width}x${image.height}` };
+  set(key, [...images, { ...shown, id: `img${++nextId}`, uploaded }]);
+  return true;
+}
+
 export function updateStagedImage(
   key: string,
   id: string,
@@ -67,7 +79,7 @@ export function updateStagedImage(
 export function removeStagedImages(key: string, ids: string[]): void {
   const gone = new Set(ids);
   const images = getStagedImages(key);
-  for (const i of images) if (gone.has(i.id)) URL.revokeObjectURL(i.preview);
+  for (const i of images) if (gone.has(i.id) && i.blob) URL.revokeObjectURL(i.preview);
   set(key, images.filter((i) => !gone.has(i.id)));
 }
 

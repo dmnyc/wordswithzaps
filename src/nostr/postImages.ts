@@ -87,19 +87,21 @@ function uploadOne(
   if (done) return Promise.resolve(done);
   const running = inFlight.get(image.id);
   if (running) return running;
+  const { blob: file } = image;
+  if (!file) return Promise.reject(new Error("That image couldn't be added."));
   const run = async () => {
     updateStagedImage(draftKey, image.id, { uploading: true });
     try {
-      const mime = image.blob.type;
+      const mime = file.type;
       const servers = await getServers();
       const [blob, blurhash] = await Promise.all([
-        uploadToBlossom(image.blob, { servers, description: "Words With Zaps image" }),
-        canvasReadbackWorks() ? imageBlurhash(image.blob) : undefined,
+        uploadToBlossom(file, { servers, description: "Words With Zaps image" }),
+        canvasReadbackWorks() ? imageBlurhash(file) : undefined,
       ]);
       const uploaded: Uploaded = {
         url: withImageExtension(blob.url, mime),
         sha256: blob.sha256,
-        size: blob.size || image.blob.size,
+        size: blob.size || file.size,
         mime,
         dim: `${image.width}x${image.height}`,
         blurhash,
