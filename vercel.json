@@ -1,5 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/nip05/primal.net",
+      "destination": "https://primal.net/.well-known/nostr.json"
+    }
+  ],
   "headers": [
     {
       "source": "/.well-known/nostr.json",

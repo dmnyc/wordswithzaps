@@ -30,6 +30,7 @@ import PracticeSection from "./PracticeSection";
 import PrizeTilesCard from "./PrizeTilesCard";
 import type { PracticeDifficulty } from "../prizes/ledger";
 import type { PracticeSessionData } from "../practice/practiceStore";
+import Nip05 from "./Nip05";
 import UserAvatar from "./UserAvatar";
 import {
   canDeclareAbandoned,
@@ -872,9 +873,11 @@ export function Lobby({
                   "Anonymous"}
               </div>
               {selectedOpponent.nip05 && (
-                <div className="selected-opponent-nip05">
-                  {selectedOpponent.nip05}
-                </div>
+                <Nip05
+                  address={selectedOpponent.nip05}
+                  pubkey={selectedOpponent.pubkey}
+                  className="selected-opponent-nip05"
+                />
               )}
             </div>
             <button
