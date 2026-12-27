@@ -4,9 +4,11 @@
  * go out is in window.__wwzNotes.
  */
 import { useState } from "react";
+import { nip19 } from "nostr-tools";
 import NoteComposer from "../components/NoteComposer";
 import { buildNote } from "../nostr/notePost";
 import { cacheProfile } from "../nostr/profiles";
+import { cacheQuotedPost } from "../nostr/quotedPost";
 
 const ME = "5469636f201f1e81f1f700000000000000000000000000000000000000000000";
 cacheProfile({ pubkey: ME, displayName: "Demo player" });
@@ -14,6 +16,16 @@ cacheProfile({
   pubkey: "6e616d6900000000000000000000000000000000000000000000000000000000",
   displayName: "Nami",
 });
+// Paste the address logged here to quote a post without looking for one.
+const POST = `nostr:${nip19.noteEncode("2".repeat(64))}`;
+cacheQuotedPost(POST, {
+  pubkey: "6e616d6900000000000000000000000000000000000000000000000000000000",
+  kind: 1,
+  content:
+    "Just played VORTEX on a triple word score for 57 points and I will be talking about it for the rest of the week, maybe longer.\n\nhttps://www.wordswithzaps.top/wwz_gamestr.png",
+  tags: [],
+});
+console.info(`Post to quote: ${POST}`);
 
 declare global {
   interface Window {

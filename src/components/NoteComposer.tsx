@@ -8,19 +8,20 @@
 import { useEffect, useState } from "react";
 import { nip19 } from "nostr-tools";
 import { TbCheck, TbDots } from "react-icons/tb";
-import type { NostrProfile } from "../types/nostr";
+import { splitQuotes, type AttachedQuote } from "../composer/quote";
 import {
   getStagedImages,
   removeStagedImages,
   type StagedImage,
 } from "../composer/stagedImages";
-import { fetchProfile, getCachedProfile } from "../nostr/profiles";
+import { nameOf, shortNpub, useProfile } from "../hooks/useProfile";
 import { linkBareRefs, publishNote, type PostedNote } from "../nostr/notePost";
 import { getDefaultNostrClient } from "../settings/appSettings";
 import { isBlockLink, splitNoteContent, trimAroundBlocks } from "../utils/noteContent";
 import { nostrClientById, noteLinkIn } from "../utils/nostrClients";
 import Modal from "./Modal";
 import NoteLink from "./NoteLink";
+import QuotedPost, { MentionName } from "./QuotedPost";
 import ThreadComposer from "./ThreadComposer";
 import UserAvatar from "./UserAvatar";
 import "./NoteComposer.css";
@@ -40,53 +41,41 @@ function readCountdown(): number {
   return DEFAULT_COUNTDOWN;
 }
 
-function shortNpub(pubkey: string): string {
-  const npub = nip19.npubEncode(pubkey);
-  return `${npub.slice(0, 14)}…${npub.slice(-6)}`;
-}
-
-const nameOf = (p: NostrProfile | null | undefined) => p?.displayName || p?.name;
-
-/** A profile from the cache, then from relays. */
-function useProfile(pubkey: string): NostrProfile | null {
-  const [profile, setProfile] = useState(() => getCachedProfile(pubkey) ?? null);
-  useEffect(() => {
-    let live = true;
-    fetchProfile(pubkey)
-      .then((p) => {
-        if (live && p) setProfile(p);
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [pubkey]);
-  return profile;
-}
-
-function MentionName({ pubkey }: { pubkey: string }) {
-  const profile = useProfile(pubkey);
-  return <span className="nc-mention">@{nameOf(profile) || shortNpub(pubkey)}</span>;
-}
-
-function NotePreview({ text, images }: { text: string; images: StagedImage[] }) {
-  if (!text && images.length === 0) {
+function NotePreview({
+  text,
+  images,
+  quote,
+}: {
+  text: string;
+  images: StagedImage[];
+  quote: AttachedQuote | null;
+}) {
+  if (!text && images.length === 0 && !quote) {
     return <p className="nc-empty">Nothing to preview yet.</p>;
   }
+  const attached = quote && <QuotedPost quoteRef={quote.ref} />;
   return (
     <>
-      {trimAroundBlocks(splitNoteContent(linkBareRefs(text)), isBlockLink).map((seg, i) =>
-        seg.type === "link" ? (
-          <NoteLink key={i} url={seg.url} />
-        ) : seg.type === "mention" ? (
-          <MentionName key={i} pubkey={seg.pubkey} />
+      {splitQuotes(linkBareRefs(text)).map((part, i) =>
+        part.type === "quote" ? (
+          <QuotedPost key={i} quoteRef={part.ref} />
         ) : (
-          <span key={i}>{seg.text}</span>
+          trimAroundBlocks(splitNoteContent(part.text), isBlockLink).map((seg, j) =>
+            seg.type === "link" ? (
+              <NoteLink key={`${i}-${j}`} url={seg.url} />
+            ) : seg.type === "mention" ? (
+              <MentionName key={`${i}-${j}`} pubkey={seg.pubkey} />
+            ) : (
+              <span key={`${i}-${j}`}>{seg.text}</span>
+            ),
+          )
         ),
       )}
+      {quote?.first && attached}
       {images.map((image) => (
         <img key={image.id} className="nc-preview-image" src={image.preview} alt={image.alt} />
       ))}
+      {!quote?.first && attached}
     </>
   );
 }
@@ -218,7 +207,10 @@ export default function NoteComposer({
             showCount
             onCancel={requestClose}
             onStatus={setStatus}
-            renderPreview={(text, images) => <NotePreview text={text} images={images} />}
+            quotes
+            renderPreview={(text, images, quote) => (
+              <NotePreview text={text} images={images} quote={quote} />
+            )}
             tools={
               <button
                 type="button"

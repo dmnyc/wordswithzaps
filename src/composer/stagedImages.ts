@@ -94,8 +94,3 @@ export function cleanAlt(text: string): string {
     .trim();
   return Array.from(tidy).slice(0, ALT_MAX).join("");
 }
-
-/** The note as published: the words, then each picture's link on its own line. */
-export function withImageLinks(text: string, urls: string[]): string {
-  return [text, urls.join("\n")].filter(Boolean).join("\n\n");
-}

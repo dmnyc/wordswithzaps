@@ -1,0 +1,119 @@
+.qp-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    box-sizing: border-box;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text, #f5f5f5);
+    font-size: 14px;
+    line-height: 1.4;
+}
+
+.tc-preview .qp-card {
+    margin-top: 8px;
+}
+
+.tc-preview .qp-card:first-child {
+    margin-top: 0;
+}
+
+.qp-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    min-height: 24px;
+}
+
+.qp-avatar {
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+.qp-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.qp-status {
+    flex: 1;
+    min-width: 0;
+    color: var(--text-muted, #9a9a9a);
+    text-wrap: balance;
+}
+
+.qp-title,
+.qp-text {
+    display: -webkit-box;
+    margin: 0;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 6;
+    line-clamp: 6;
+}
+
+.qp-text {
+    white-space: pre-line;
+}
+
+.qp-card.compact .qp-title,
+.qp-card.compact .qp-text {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+}
+
+.qp-image {
+    display: block;
+    align-self: flex-start;
+    max-width: 100%;
+    max-height: 220px;
+    border-radius: 8px;
+}
+
+.qp-card.compact .qp-image {
+    max-height: 72px;
+}
+
+.qp-controls {
+    display: flex;
+    flex-shrink: 0;
+    gap: 4px;
+    margin: -4px -6px -4px 0;
+}
+
+.qp-controls button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: none;
+    border-radius: 8px;
+    background: none;
+    color: var(--text-muted, #9a9a9a);
+    font-size: 20px;
+    cursor: pointer;
+}
+
+.qp-controls button:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.08);
+    color: #ffcc00;
+}
+
+.qp-controls button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}

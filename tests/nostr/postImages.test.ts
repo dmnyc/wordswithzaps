@@ -13,7 +13,8 @@ vi.mock("../../src/nostr/client", () => ({
   fetchOwnEvents: mocks.fetchOwnEvents,
 }));
 
-import { getStagedImages, removeStagedImages, stageImage, updateStagedImage, withImageLinks, cleanAlt } from "../../src/composer/stagedImages";
+import { getStagedImages, removeStagedImages, stageImage, updateStagedImage, cleanAlt } from "../../src/composer/stagedImages";
+import { withAttachments } from "../../src/composer/quote";
 import { serversFromList, uploadStagedImage, uploadStagedImages, withImageExtension } from "../../src/nostr/postImages";
 import { imetaTag } from "../../src/nostr/moveCardPost";
 import { imageAlts } from "../../src/utils/noteContent";
@@ -121,9 +122,9 @@ describe("images in a reply", () => {
   });
 
   it("puts links after the words, and works with no words", () => {
-    expect(withImageLinks("gg", ["https://a/1.png", "https://a/2.png"])).toBe("gg\n\nhttps://a/1.png\nhttps://a/2.png");
-    expect(withImageLinks("", ["https://a/1.png"])).toBe("https://a/1.png");
-    expect(withImageLinks("gg", [])).toBe("gg");
+    expect(withAttachments("gg", ["https://a/1.png", "https://a/2.png"], null)).toBe("gg\n\nhttps://a/1.png\nhttps://a/2.png");
+    expect(withAttachments("", ["https://a/1.png"], null)).toBe("https://a/1.png");
+    expect(withAttachments("gg", [], null)).toBe("gg");
   });
 
   it("only uses https servers, once each, and gives links an image ending", () => {
