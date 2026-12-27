@@ -9,6 +9,7 @@ import type { PracticeDifficulty } from "../prizes/ledger";
 import { getComputerLabel } from "../practice/practiceStore";
 import type { GameEndStats } from "../utils/gameStats";
 import { MEDIA_SLOT, withMediaLine, type MediaAttachment } from "../nostr/moveCardPost";
+import BrandArt from "./BrandArt";
 import AmountInput from "./AmountInput";
 import Modal from "./Modal";
 import { NotePreview } from "./ShareControls";
@@ -415,8 +416,8 @@ export function GameOverModal({
   return (
     <Modal open={open} title={title} onClose={onClose} footer={footerContent}>
       <div className="gameover-body">
-        <img
-          src={iWon ? "/assets/victory.svg" : "/assets/game_over.svg"}
+        <BrandArt
+          name={iWon ? "victory" : "game_over"}
           alt={iWon ? "Victory" : "Game over"}
           className={`gameover-graphic ${iWon ? "victory" : ""}`}
         />

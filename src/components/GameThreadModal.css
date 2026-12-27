@@ -3,6 +3,14 @@
     height: min(80vh, 720px);
 }
 
+/* Expanded, it takes the window's height too, like the note composer. */
+@media (min-width: 761px) {
+    .wwz-modal--wide.game-thread-modal {
+        height: calc(100vh - 48px);
+        height: calc(100dvh - 48px);
+    }
+}
+
 .game-thread-modal .wwz-modal-body {
     flex: 1;
     display: flex;
@@ -74,6 +82,7 @@
 .thread-empty {
     padding: 24px 8px;
     text-align: center;
+    text-wrap: balance;
     font-size: 14px;
 }
 

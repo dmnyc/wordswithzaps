@@ -42,7 +42,8 @@ on the "Style guide" page; when one changes, change the other.
 | `--danger` | `#ff5b5b` | Errors, destructive actions |
 
 Primary buttons are a vertical yellow gradient `#ffcc00 → #e6b800` with
-near-black text `#0b0b0b`. Cancel during a send countdown is red `#e5484d`
+near-black text `#0b0b0b`. In the 2.0 look they are brushed gold (`src/gold.css`);
+disabled buttons, switches, dots and badges stay flat yellow. Cancel during a send countdown is red `#e5484d`
 with white text.
 
 ### Board squares (`Board.css`)
@@ -136,6 +137,12 @@ top highlight `rgba(255,255,255,.35)`:
 
 Letters and values are white with a soft drop shadow `rgba(0,0,0,.3)`. The
 light's frame is the whole word, never one tile (principle 2).
+
+**Gold** (2.0; the yellow tiles in the logos and word art). One light across the
+whole word, 0% `#b88a00`, 14% `#ffd84a`, 27% `#fff6c2`, 40% `#ffd21f`, 62%
+`#d29e00`, 80% `#ffe27a`, 100% `#8a6400`, with a sheen at 27% and a thin top
+highlight. The files are `*_gold.svg` in `public/assets/`, shown by `BrandArt`.
+Buttons use a softer version without the dark ends, so labels stay readable.
 
 **Iridescent steel** (level I). Silver base with an iridescent tint; dark
 symbol; strip in the family color.

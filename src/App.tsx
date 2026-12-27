@@ -52,6 +52,7 @@ import { publishAnonymousAccount } from "./nostr/anonymousAccount";
 import { clearAnonymousAccount, useAnonymousAccount } from "./stores/anonymousStore";
 import { otherPlayer } from "./utils/otherPlayer";
 import "./index.css";
+import "./gold.css";
 
 /** Longest the lobby says "Looking for your wallet" before offering setup. */
 const WALLET_CHECK_MAX_MS = 15_000;
@@ -81,6 +82,7 @@ const ANONYMOUS_PUBLISH_RETRY_MS = 30_000;
 import { usePresence } from "./hooks/usePresence";
 import AppToast from "./components/motion/AppToast";
 import ComposeFab from "./components/ComposeFab";
+import { setNewLook } from "./settings/newLook";
 import { loadListedKeys, useListedKey, wasListed } from "./hooks/useListedKey";
 import { ANNOUNCER_PUBKEY, EARLY_ACCESS } from "./settings/earlyAccess";
 
@@ -192,11 +194,8 @@ function App() {
   // The 2.0 look: styles under :root[data-look="2"]. Everyone's at release.
   const hasNewLook = !EARLY_ACCESS || isTester;
   useLayoutEffect(() => {
-    if (!hasNewLook) return;
-    document.documentElement.dataset.look = "2";
-    return () => {
-      delete document.documentElement.dataset.look;
-    };
+    setNewLook(hasNewLook);
+    return () => setNewLook(false);
   }, [hasNewLook]);
 
   // Usually published before sign-in; this covers starting offline.

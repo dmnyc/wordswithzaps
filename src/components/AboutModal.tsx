@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import BrandArt from "./BrandArt";
 import Modal from "./Modal";
 import SlidingTabs from "./motion/SlidingTabs";
 import CreatorZapPanel from "./CreatorZapPanel";
@@ -56,8 +57,8 @@ export function AboutModal({
       <div className="about-tab-panel" role="tabpanel">
         {tab === "about" ? (
           <div className="about-modal">
-            <img
-              src="/assets/wwz_logo_stack.svg"
+            <BrandArt
+              name="wwz_logo_stack"
               alt="Words With Zaps"
               className="about-logo"
             />
