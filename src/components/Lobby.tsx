@@ -60,6 +60,8 @@ import { buildShareLink } from "../utils/shareUrl";
 
 interface LobbyProps {
   onGameStart: (gameId: string, opponentPubkey: string) => void;
+  /** Start another game with a finished game's opponent. */
+  onRematch?: (finishedGameId: string, opponentPubkey: string) => Promise<void>;
   onStartPractice?: (difficulty: PracticeDifficulty) => void;
   onResumePractice?: (session: PracticeSessionData) => void;
   onToast?: (message: string, tone?: "success" | "error" | "info") => void;
@@ -77,6 +79,7 @@ interface LobbyProps {
 
 export function Lobby({
   onGameStart,
+  onRematch,
   onStartPractice,
   onResumePractice,
   onToast,
@@ -115,6 +118,7 @@ export function Lobby({
   const [joinOpponent, setJoinOpponent] = useState("");
   const [showJoinForm, setShowJoinForm] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
+  const [rematchingId, setRematchingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showEndedGames, setShowEndedGames] = useState(false);
   const [showGameSearch, setShowGameSearch] = useState(false);
@@ -526,6 +530,23 @@ export function Lobby({
             </button>
           );
         })()}
+
+        {ended && game.status !== "deleted" && onRematch && opponentPubkey && (
+          <button
+            className="rematch-btn"
+            type="button"
+            disabled={rematchingId !== null}
+            onClick={(e) => {
+              e.stopPropagation();
+              setRematchingId(game.gameId);
+              void onRematch(game.gameId, opponentPubkey).finally(() =>
+                setRematchingId(null),
+              );
+            }}
+          >
+            {rematchingId === game.gameId ? "Starting…" : "Rematch"}
+          </button>
+        )}
 
         {ended && game.status === "completed" && (
           <div className="completed-icon-btn">

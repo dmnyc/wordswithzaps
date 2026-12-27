@@ -98,6 +98,7 @@ import { fetchProfile } from "../nostr/profiles";
 import { canDeclareAbandoned, getDecayTier } from "../utils/gameDecay";
 import {
   countOtherGamesWaitingOnMe,
+  findStartedRematch,
   normalizeTimestampSeconds,
   type GameScorePreview,
 } from "../utils/userGames";
@@ -125,6 +126,8 @@ interface GameViewProps {
   /** Set for local Practice games against the computer. */
   practiceDifficulty?: PracticeDifficulty;
   onStartPractice?: (difficulty: PracticeDifficulty) => void;
+  /** Start another game with this opponent, or open one they already started. */
+  onRematch?: (finishedGameId: string, opponentPubkey: string) => Promise<void>;
   /** Open the thread at this post, e.g. from a notification. */
   threadRequest?: ThreadRequest;
   onOpenPrizeTiles?: () => void;
@@ -159,6 +162,7 @@ export function GameView({
   opponentPubkey: openedOpponentPubkey,
   practiceDifficulty,
   onStartPractice,
+  onRematch,
   threadRequest,
   onOpenPrizeTiles,
   onShareGame: _onShareGame,
@@ -369,6 +373,28 @@ export function GameView({
   const isWalletConnected = walletState.connected || bitcoinConnectConnected;
   const { games: userGames } = useUserGames();
   const [showNudgeModal, setShowNudgeModal] = useState(false);
+
+  const [rematchBusy, setRematchBusy] = useState(false);
+  const handleRematch = useCallback(async () => {
+    if (!onRematch || !opponentPubkey) return;
+    setRematchBusy(true);
+    try {
+      await onRematch(gameId, opponentPubkey);
+    } finally {
+      setRematchBusy(false);
+    }
+  }, [onRematch, gameId, opponentPubkey]);
+  const rematchStarted = useMemo(
+    () =>
+      !isPractice &&
+      Boolean(opponentPubkey && findStartedRematch(userGames, gameId, opponentPubkey)),
+    [isPractice, userGames, gameId, opponentPubkey],
+  );
+  const rematchLabel = rematchBusy
+    ? "Starting…"
+    : rematchStarted
+      ? "Open Rematch"
+      : "Rematch";
 
   const otherWaitingGamesCount = useMemo(
     () => countOtherGamesWaitingOnMe(userGames, myPubkey, gameId),
@@ -2453,6 +2479,15 @@ export function GameView({
         isLoading={isLoading}
         isMyTurn={isMyTurn}
         gameOver={gameState.meta.status !== "active"}
+        playAgainLabel={isPractice ? "Play Again" : rematchLabel}
+        playAgainBusy={rematchBusy}
+        onPlayAgain={
+          isPractice
+            ? onStartPractice && (() => onStartPractice(activePracticeDifficulty))
+            : onRematch && opponentPubkey
+              ? handleRematch
+              : undefined
+        }
         canNudge={isPractice ? false : canNudgeOpponent}
         nudgeDisabled={isOpponentNudgeOnCooldown}
         nudgeLabel={
@@ -2607,6 +2642,13 @@ export function GameView({
           isPractice={isPractice}
           practiceDifficulty={isPractice ? activePracticeDifficulty : undefined}
           onPlayAgain={isPractice ? onStartPractice : undefined}
+          onRematch={
+            !isPractice && !devOverride && onRematch && opponentPubkey
+              ? handleRematch
+              : undefined
+          }
+          rematchLabel={rematchLabel}
+          rematchBusy={rematchBusy}
           onOpenPrizeTiles={onOpenPrizeTiles}
           opponentLabel={opponentLabel}
           walletConnected={isPractice ? false : isWalletConnected}

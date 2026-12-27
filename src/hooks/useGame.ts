@@ -181,10 +181,6 @@ export function useGame(): UseGameReturn {
         const { gameId, state, playerOneRack, eventId } =
           await NostrSync.createGame(myPubkey, opponentPubkey);
 
-        // Record that Player 1 already drew their initial rack so an immediate
-        // loadGame() never draws a second rack if relay rack propagation lags
-        localStorage.setItem(`wwz_drew_initial_${gameId}_${myPubkey}`, "true");
-
         // Set up sync for live updates
         syncRef.current = new NostrSync(gameId, opponentPubkey);
         gameIdRef.current = gameId;

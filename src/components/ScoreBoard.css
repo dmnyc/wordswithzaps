@@ -210,11 +210,7 @@
 .back-btn,
 .thread-btn,
 .history-btn,
-.rules-btn,
-.share-btn,
-.relay-btn,
-.refresh-btn,
-.forfeit-btn {
+.game-menu-btn {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -302,73 +298,6 @@
 
 .history-btn .action-icon {
     color: #ffb347;
-}
-
-.rules-btn {
-    background: rgba(255, 204, 0, 0.15);
-}
-
-.rules-btn:hover {
-    background: rgba(255, 204, 0, 0.25);
-}
-
-.rules-btn .action-icon {
-    color: #ffcc00;
-}
-
-.forfeit-btn {
-    background: rgba(255, 91, 91, 0.15);
-}
-
-.forfeit-btn:hover:not(:disabled) {
-    background: rgba(255, 91, 91, 0.25);
-}
-
-.forfeit-btn:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-}
-
-.forfeit-icon {
-    width: 16px;
-    height: 16px;
-    color: #ff9b9b;
-}
-
-.relay-btn {
-    background: rgba(180, 130, 255, 0.15);
-}
-
-.relay-btn:hover {
-    background: rgba(180, 130, 255, 0.25);
-}
-
-.relay-btn .action-icon {
-    color: #b482ff;
-}
-
-.refresh-btn {
-    background: rgba(100, 180, 255, 0.15);
-}
-
-.refresh-btn:hover {
-    background: rgba(100, 180, 255, 0.25);
-}
-
-.refresh-btn .action-icon {
-    color: #64b4ff;
-}
-
-.share-btn {
-    background: rgba(104, 211, 145, 0.15);
-}
-
-.share-btn:hover {
-    background: rgba(104, 211, 145, 0.25);
-}
-
-.share-btn .action-icon {
-    color: #68d391;
 }
 
 /* Mobile responsive breakpoints */

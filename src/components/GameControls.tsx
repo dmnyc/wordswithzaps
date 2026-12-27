@@ -16,6 +16,10 @@ interface GameControlsProps {
   waitingLabel?: string;
   pendingScore?: number;
   scorePop?: { id: number; points: number } | null;
+  /** Replaces the play button once the game is over. */
+  onPlayAgain?: () => void;
+  playAgainLabel?: string;
+  playAgainBusy?: boolean;
   onPlay: () => void;
   onNudge?: () => void;
   onPass: () => void;
@@ -38,6 +42,9 @@ export function GameControls({
   waitingLabel = "Waiting for opponent",
   pendingScore,
   scorePop = null,
+  onPlayAgain,
+  playAgainLabel = "Rematch",
+  playAgainBusy = false,
   onPlay,
   onNudge,
   onPass,
@@ -78,7 +85,15 @@ export function GameControls({
               +{scorePop.points}
             </span>
           )}
-          {showNudge ? (
+          {gameOver && onPlayAgain ? (
+            <button
+              className="control-btn primary play-btn"
+              onClick={onPlayAgain}
+              disabled={playAgainBusy}
+            >
+              <SwapText text={playAgainLabel} />
+            </button>
+          ) : showNudge ? (
             <button
               className="control-btn play-btn nudge-btn"
               onClick={onNudge}
