@@ -1,4 +1,5 @@
 import type { NspamNote } from "../nostr/spam";
+import { splitNoteContent } from "../utils/noteContent";
 import { isMutedNotification, type MuteSet } from "./mute";
 
 type ThreadPostLike = Pick<NspamNote, "id" | "pubkey" | "content" | "tags">;
@@ -25,4 +26,25 @@ export function withoutMuted<T extends ThreadPostLike>(
       eventId: post.id,
     });
   });
+}
+
+/**
+ * The post the thread's reply box answers until you pick one: the newest, when
+ * someone else wrote it. A stranger's post with a link in it is never picked,
+ * as spam that the model misses usually has one.
+ */
+export function postToAnswer<T extends ThreadPostLike & { pending?: boolean }>(
+  posts: T[],
+  myPubkey: string,
+  isStranger: (pubkey: string) => boolean,
+): T | null {
+  const newest = posts[posts.length - 1];
+  if (!newest || newest.pending || newest.pubkey === myPubkey) return null;
+  if (
+    isStranger(newest.pubkey) &&
+    splitNoteContent(newest.content).some((seg) => seg.type === "link")
+  ) {
+    return null;
+  }
+  return newest;
 }

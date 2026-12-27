@@ -17,6 +17,7 @@ export type PrizeFamilyId =
   | "orange-pilled"
   | "purple-pilled"
   | "get-good"
+  | "great-wordsmith"
   | "rack-star";
 
 export interface PrizeLevel {
@@ -26,6 +27,8 @@ export interface PrizeLevel {
   name: string;
   /** What earns it, one short sentence. */
   goal: string;
+  /** What a post says instead of the goal, to keep a secret. */
+  shareGoal?: string;
   /** The family's progress value needed (see `progressValue` in rules.ts). */
   target: number;
   /** Get Good draws a different symbol per level. */
@@ -43,6 +46,8 @@ export interface PrizeFamily {
   levels: PrizeLevel[];
   /** Earned only from Practice; never sent to Gamestr. */
   practiceOnly?: boolean;
+  /** Never mentioned until it's earned. */
+  hidden?: boolean;
 }
 
 function tiered(
@@ -219,6 +224,24 @@ export const PRIZE_FAMILIES: PrizeFamily[] = [
     ],
   },
   {
+    id: "great-wordsmith",
+    name: "The Great Wordsmith",
+    blurb: "Beat Wordtron 2100.",
+    symbol: "anvil",
+    color: { c: "#e5342b", a: "#ff8a70", b: "#ffcc00" },
+    practiceOnly: true,
+    hidden: true,
+    levels: [
+      {
+        id: "great-wordsmith",
+        name: "The Great Wordsmith",
+        goal: "Beat Wordtron 2100.",
+        shareGoal: "Some prize tiles you have to find.",
+        target: 1,
+      },
+    ],
+  },
+  {
     id: "rack-star",
     name: "Rack Star",
     blurb: "Win against people without passing or swapping.",
@@ -236,6 +259,18 @@ export const PRIZE_FAMILIES: PrizeFamily[] = [
 export const PRIZE_FAMILY_BY_ID = Object.fromEntries(
   PRIZE_FAMILIES.map((f) => [f.id, f]),
 ) as Record<PrizeFamilyId, PrizeFamily>;
+
+/** The families to show: hidden ones only once they're earned. */
+export function visibleFamilies(earned: Record<string, number>): PrizeFamily[] {
+  return PRIZE_FAMILIES.filter((f) => !f.hidden || f.levels.some((l) => l.id in earned));
+}
+
+/** One of a kind: no levels to count, and always the top material. */
+export const isSingleTile = (family: PrizeFamily) => family.levels.length === 1;
+
+/** Which level's material a tile is made of. */
+export const tileMaterial = (family: PrizeFamily, level: number) =>
+  level > 0 && isSingleTile(family) ? 4 : level;
 
 /** Every level ID, in catalog order. */
 export const ALL_PRIZE_IDS = PRIZE_FAMILIES.flatMap((f) => f.levels.map((l) => l.id));

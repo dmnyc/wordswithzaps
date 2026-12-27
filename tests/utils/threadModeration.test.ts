@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { collectMuteTags, emptyMuteSet } from "../../src/utils/mute";
-import { withoutMuted } from "../../src/utils/threadModeration";
+import { postToAnswer, withoutMuted } from "../../src/utils/threadModeration";
 
 const post = (id: string, pubkey: string, content = "I just played ZAP") => ({
   id,
@@ -31,5 +31,23 @@ describe("muting in a game thread", () => {
   });
   it("keeps the players' moves when a word or hashtag in them is muted", () => {
     expect(shown([["t", "wordswithzaps"], ["word", "zap"]])).toBe("12");
+  });
+});
+
+describe("postToAnswer", () => {
+  const note = (pubkey: string, content: string) => ({ id: content, pubkey, content, tags: [] });
+  const stranger = (pubkey: string) => pubkey === "stranger";
+
+  it("is the newest post, when someone else wrote it", () => {
+    const question = note("stranger", "What is a whirl ?");
+    expect(postToAnswer([note("me", "My move"), question], "me", stranger)).toBe(question);
+    expect(postToAnswer([question, note("me", "My move")], "me", stranger)).toBeNull();
+    expect(postToAnswer([], "me", stranger)).toBeNull();
+  });
+
+  it("is never a stranger's link", () => {
+    const text = "Win big https://example.com/x";
+    expect(postToAnswer([note("stranger", text)], "me", stranger)).toBeNull();
+    expect(postToAnswer([note("friend", text)], "me", stranger)?.pubkey).toBe("friend");
   });
 });

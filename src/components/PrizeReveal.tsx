@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
-import { PRIZE_FAMILIES, prizeById, type PrizeFamilyId } from "../prizes/catalog";
+import { PRIZE_FAMILIES, isSingleTile, prizeById, type PrizeFamilyId } from "../prizes/catalog";
 import { getPrizeLedger, markPrizesSeen, subscribePrizeLedger } from "../prizes/prizeStore";
 import { prizeShortName, type EarnedPrize } from "../utils/prizeCard";
 import PrizeShareModal from "./PrizeShareModal";
@@ -83,7 +83,9 @@ export function PrizeReveal({
           >
             <PrizeTile family={family.id} level={level} size={56} className="prize-reveal-tile" />
             <span className="prize-reveal-name">{prizeShortName(family, level)}</span>
-            <span className="prize-reveal-level">Level {level}</span>
+            <span className="prize-reveal-level">
+              {isSingleTile(family) ? "Secret prize tile" : `Level ${level}`}
+            </span>
             {/* Side by side the goals only wrap; the prize tiles page has them. */}
             {!several && <span className="prize-reveal-goal">{info.goal}</span>}
           </li>

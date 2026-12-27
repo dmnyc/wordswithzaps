@@ -1,5 +1,5 @@
 import { useId, type CSSProperties } from "react";
-import { PRIZE_FAMILY_BY_ID, type PrizeFamilyId } from "../prizes/catalog";
+import { PRIZE_FAMILY_BY_ID, isSingleTile, tileMaterial, type PrizeFamilyId } from "../prizes/catalog";
 import { PRIZE_SYMBOLS, type PrizeSymbolKey } from "../prizes/symbols";
 import "./PrizeTile.css";
 
@@ -31,7 +31,8 @@ export function PrizeTile({ family, level, size = 52, lockedLevel = 1, className
   const symbolKey: PrizeSymbolKey = fam.levels[shownLevel - 1].symbol ?? fam.symbol;
   const symbol = PRIZE_SYMBOLS[symbolKey];
   const gradientId = `prize-irid-${useId().replace(/:/g, "")}`;
-  const legendary = lvl === 4;
+  const material = tileMaterial(fam, lvl);
+  const legendary = material === 4;
   // Gradient in viewBox units: a bounding-box gradient vanishes on straight
   // lines (zero-height bounds), like the quill's.
   const [vx, vy, vw, vh] = symbol.viewBox.split(/\s+/).map(Number);
@@ -47,7 +48,7 @@ export function PrizeTile({ family, level, size = 52, lockedLevel = 1, className
 
   return (
     <span
-      className={`prize-tile prize-tile--${MATERIAL[lvl]}${className ? ` ${className}` : ""}`}
+      className={`prize-tile prize-tile--${MATERIAL[material]}${className ? ` ${className}` : ""}`}
       style={style}
       role="img"
       aria-label={name}
@@ -87,7 +88,7 @@ export function PrizeTile({ family, level, size = 52, lockedLevel = 1, className
         <g dangerouslySetInnerHTML={{ __html: symbol.body }} />
       </svg>
       <span className="prize-tile-strip" aria-hidden="true">
-        {Array.from({ length: lvl }, (_, i) => (
+        {Array.from({ length: isSingleTile(fam) ? 0 : lvl }, (_, i) => (
           <i key={i} />
         ))}
       </span>
