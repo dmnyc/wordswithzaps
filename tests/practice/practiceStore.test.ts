@@ -14,6 +14,7 @@ import {
   getDifficultyStatuses,
   isComputerPlayerId,
   isDifficultyUnlocked,
+  isUntouchedSession,
   loadPracticeSession,
   markPracticeInGame,
 } from "../../src/practice/practiceStore";
@@ -213,5 +214,15 @@ describe("practiceStore", () => {
     expect(toGamestr).not.toContain("shuffler");
     expect(toGamestr).not.toContain("word-nerd");
     expect(toGamestr).not.toContain("genius");
+  });
+});
+
+describe("a game nobody has played in", () => {
+  it("is untouched until the first turn", () => {
+    installMockStorage();
+    const session = createPracticeSession(ME, "easy");
+    expect(isUntouchedSession(session)).toBe(true);
+    session.state.turn.index = 1;
+    expect(isUntouchedSession(session)).toBe(false);
   });
 });

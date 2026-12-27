@@ -55,7 +55,7 @@ import {
   subscribeToNoteActions,
   syncZap,
 } from "../stores/noteActionsStore";
-import { withoutMuted } from "../utils/threadModeration";
+import { postToAnswer, withoutMuted } from "../utils/threadModeration";
 import { parentOf } from "../nostr/threadReply";
 import type { MediaAttachment } from "../nostr/moveCardPost";
 import { imageAlts, isBlockLink, splitNoteContent, trimAroundBlocks } from "../utils/noteContent";
@@ -144,6 +144,14 @@ export function GameThreadModal({
     {},
   );
   const [composeTarget, setComposeTarget] = useState<ComposeTarget | null>(null);
+  // What the box answers until you pick a post (see postToAnswer). Chosen when
+  // the thread opens or is refreshed, never while you may be typing.
+  const [newestTarget, setNewestTarget] = useState<ThreadPostView | null>(null);
+  const [loads, setLoads] = useState(0);
+  const loadsRef = useRef(loads);
+  loadsRef.current = loads;
+  // The load to choose after: the next one, once opened or refreshed.
+  const chooseAfterRef = useRef(Infinity);
   const [openTray, setOpenTray] = useState<OpenPostTray | null>(null);
   const [customEmojiFor, setCustomEmojiFor] = useState<string | null>(null);
   const [expandedZaps, setExpandedZaps] = useState<Set<string>>(() => new Set());
@@ -301,6 +309,7 @@ export function GameThreadModal({
       setLoadError(err instanceof Error ? err.message : "Couldn't load the thread");
     } finally {
       setLoading(false);
+      setLoads((n) => n + 1);
     }
   }, [gameContext, loadEngagement, myPubkey, onThreadUpdated]);
 
@@ -308,12 +317,28 @@ export function GameThreadModal({
     if (open) {
       void load();
     } else {
+      setNewestTarget(null);
       setOpenTray(null);
       setCustomEmojiFor(null);
       setActionError(null);
       setSpamToggled(null);
     }
   }, [open, load]);
+
+  useEffect(() => {
+    chooseAfterRef.current = open ? loadsRef.current + 1 : Infinity;
+  }, [open]);
+  useEffect(() => {
+    // Strangers' posts wait until they've been checked for spam.
+    if (!open || loads < chooseAfterRef.current || needsSpamModel) return;
+    chooseAfterRef.current = Infinity;
+    const strangers = new Set(strangerPosts.map((p) => p.pubkey));
+    const newest = postToAnswer(posts, myPubkey, (pk) => strangers.has(pk));
+    const unchecked = spamModel !== "ready" && !!newest && strangers.has(newest.pubkey);
+    setNewestTarget(unchecked ? null : newest);
+    // Only a finished load decides, not each change to the posts after it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, loads, needsSpamModel]);
 
   // Posts and the zaps that aren't on one, in the order they happened.
   const zapLines = useMemo(
@@ -576,6 +601,13 @@ export function GameThreadModal({
     [engagement, myPubkey, noteActions.reposts, onToast, repostingId],
   );
 
+  const target: ComposeTarget | null =
+    composeTarget ?? (newestTarget ? { kind: "reply", post: newestTarget } : null);
+  // The players' own chain also keeps the thread's record, so an answer to the
+  // opponent's newest post goes that way unless you picked the post yourself.
+  const chained =
+    !composeTarget && (!newestTarget || newestTarget.pubkey === opponentPubkey);
+
   const handlePost = useCallback(
     async (text: string, media: MediaAttachment[]) => {
       if (composeTarget?.kind === "quote") {
@@ -598,8 +630,8 @@ export function GameThreadModal({
       let eventId: string | undefined;
       let relays: string[] = [];
       let tags: string[][] = [];
-      if (composeTarget?.kind === "reply") {
-        const replyTo = composeTarget.post;
+      if (target && !chained) {
+        const replyTo = target.post;
         // Answer one post: it is the parent, its thread the root.
         const result = await publishThreadReply({
           text,
@@ -643,8 +675,13 @@ export function GameThreadModal({
       }
       return { relays };
     },
-    [composeTarget, gameAddress, gameContext, myPubkey, onThreadUpdated, onToast, opponentPubkey],
+    [composeTarget, target, chained, gameAddress, gameContext, myPubkey, onThreadUpdated, onToast, opponentPubkey],
   );
+
+  const clearTarget = () => {
+    setComposeTarget(null);
+    setNewestTarget(null);
+  };
 
   const rootId = gameThread?.rootEventId;
   const client = nostrClientById(nostrClientId);
@@ -664,8 +701,8 @@ export function GameThreadModal({
   const composerPlaceholder =
     composeTarget?.kind === "quote"
       ? `Add a comment to quote ${nameFor(composeTarget.post.pubkey)}…`
-      : composeTarget?.kind === "reply"
-        ? `Public reply to ${nameFor(composeTarget.post.pubkey)}…`
+      : target?.kind === "reply"
+        ? `Public reply to ${nameFor(target.post.pubkey)}…`
         : posts.length
           ? "Public reply in the thread…"
           : "Start the public game thread…";
@@ -887,6 +924,7 @@ export function GameThreadModal({
                   }}
                 >
                   {replyingHere ? <TbMessageCircleFilled /> : <TbMessageCircle />}
+                  <span className="thread-action-label">Reply</span>
                 </button>
               )}
 
@@ -1085,19 +1123,19 @@ export function GameThreadModal({
             draftKey={composerDraftKey}
             placeholder={composerPlaceholder}
             context={
-              composeTarget ? (
+              target ? (
                 <>
-                  {composeTarget.kind === "quote" ? "Quoting " : "Replying to "}
-                  <strong>{nameFor(composeTarget.post.pubkey)}</strong>:{" "}
-                  {composeTarget.post.content.slice(0, 80)}
+                  {target.kind === "quote" ? "Quoting " : "Replying to "}
+                  <strong>{nameFor(target.post.pubkey)}</strong>:{" "}
+                  {target.post.content.slice(0, 80)}
                 </>
               ) : undefined
             }
-            onCancelContext={composeTarget ? () => setComposeTarget(null) : undefined}
+            onCancelContext={target ? clearTarget : undefined}
             disabled={!gameContext && composeTarget?.kind !== "quote"}
             autoFocus={Boolean(composeTarget)}
             onPost={handlePost}
-            onPosted={() => setComposeTarget(null)}
+            onPosted={clearTarget}
           />
         )
       }
@@ -1119,7 +1157,10 @@ export function GameThreadModal({
           <button
             type="button"
             className="thread-refresh"
-            onClick={() => void load()}
+            onClick={() => {
+              chooseAfterRef.current = loads + 1;
+              void load();
+            }}
             disabled={loading}
           >
             {loading ? "Refreshing…" : "Refresh"}

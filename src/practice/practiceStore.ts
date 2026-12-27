@@ -255,6 +255,11 @@ export function clearPracticeSession(pubkey: string): void {
   emitSessionChange();
 }
 
+/** A game nobody has played in yet, so another can take its place. */
+export function isUntouchedSession(session: PracticeSessionData): boolean {
+  return session.state.meta.status === "active" && session.state.turn.index === 0;
+}
+
 /**
  * Start a brand-new Practice game against the computer at `difficulty`,
  * drawing both players' initial racks locally and saving to localStorage.

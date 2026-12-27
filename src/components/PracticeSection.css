@@ -61,32 +61,42 @@
     white-space: nowrap;
 }
 
-.practice-choose-btn {
+.practice-opponent {
+    flex: 1;
     display: flex;
     align-items: center;
-    justify-content: center;
-    width: 34px;
-    height: 34px;
-    flex-shrink: 0;
-    border: none;
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.06);
-    color: #bbb;
+    gap: 12px;
+    min-width: 0;
+}
+
+/* The opponent is the menu: tap anywhere on it to choose another. */
+.practice-choose-btn {
+    padding: 5px 12px 5px 6px;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.05);
+    color: #fff;
+    font: inherit;
+    text-align: left;
     cursor: pointer;
-    transition: background 0.15s;
+    transition: background 0.15s, border-color 0.15s;
 }
 
-.practice-choose-btn:hover {
-    background: rgba(255, 255, 255, 0.12);
+.practice-choose-btn:hover,
+.practice-choose-btn.open {
+    border-color: rgba(255, 204, 0, 0.7);
+    background: rgba(255, 255, 255, 0.09);
 }
 
-.practice-choose-btn svg {
-    width: 18px;
-    height: 18px;
+.practice-choose-btn svg:last-child {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    color: #ffcc00;
     transition: transform 0.15s;
 }
 
-.practice-choose-btn.open svg {
+.practice-choose-btn.open svg:last-child {
     transform: rotate(180deg);
 }
 
@@ -159,6 +169,22 @@
     color: var(--success, #68d391);
 }
 
+@container (max-width: 400px) {
+    .practice-row {
+        gap: 8px;
+        padding: 10px;
+    }
+
+    .practice-opponent,
+    .practice-row-info {
+        gap: 7px;
+    }
+
+    .practice-choose-btn {
+        padding-right: 10px;
+    }
+}
+
 /* Phones: the level still fits beside the longest name. */
 @container (max-width: 341px) {
     .practice-row {
@@ -184,7 +210,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .practice-choose-btn svg {
+    .practice-choose-btn svg:last-child {
         transition: none;
     }
 }

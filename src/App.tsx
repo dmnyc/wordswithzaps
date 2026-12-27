@@ -40,6 +40,7 @@ import { startPrizeLedger, stopPrizeLedger } from "./prizes/prizeStore";
 import type { PracticeDifficulty } from "./prizes/ledger";
 import {
   createPracticeSession,
+  isUntouchedSession,
   loadPracticeSession,
   markPracticeInGame,
   savePracticeSession,
@@ -770,7 +771,11 @@ function App() {
     if (!current?.pubkey) return;
     // One Practice game at a time (another tab may have started one).
     const saved = loadPracticeSession(current.pubkey);
-    if (saved?.state.meta.status === "active") {
+    // One nobody has played in gives way to a different opponent.
+    if (
+      saved?.state.meta.status === "active" &&
+      !(isUntouchedSession(saved) && saved.difficulty !== difficulty)
+    ) {
       handleResumePractice(saved);
       return;
     }

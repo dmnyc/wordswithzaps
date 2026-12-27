@@ -7,6 +7,7 @@ import {
   getComputerPicture,
   getDefaultPracticeDifficulty,
   getDifficultyStatuses,
+  isUntouchedSession,
   loadPracticeSession,
   subscribePracticeSession,
   type PracticeSessionData,
@@ -31,7 +32,12 @@ export function PracticeSection({
     () => getDefaultPracticeDifficulty(ledger),
     [ledger],
   );
-  const [selected, setSelected] = useState<PracticeDifficulty>(defaultDifficulty);
+  // Until you pick someone, it's the next one to beat, also once the prize
+  // tiles arrive a moment after the lobby does.
+  const [picked, setPicked] = useState<PracticeDifficulty | null>(null);
+  const selected =
+    statuses.find((s) => s.difficulty === picked && s.unlocked)?.difficulty ??
+    defaultDifficulty;
   const [chooserOpen, setChooserOpen] = useState(false);
   const [savedSession, setSavedSession] = useState<PracticeSessionData | null>(
     () => loadPracticeSession(pubkey),
@@ -44,16 +50,10 @@ export function PracticeSection({
     });
   }, [pubkey]);
 
-  // Keep selection valid if unlocked difficulties change (e.g. ledger finishes loading).
-  useEffect(() => {
-    const current = statuses.find((s) => s.difficulty === selected);
-    if (!current?.unlocked) {
-      setSelected(defaultDifficulty);
-    }
-  }, [statuses, selected, defaultDifficulty]);
-
   const activeSaved =
-    savedSession && savedSession.state.meta.status === "active"
+    savedSession &&
+    savedSession.state.meta.status === "active" &&
+    !isUntouchedSession(savedSession)
       ? savedSession
       : null;
 
@@ -74,33 +74,36 @@ export function PracticeSection({
   const rowLabel = statuses.find((s) => s.difficulty === rowDifficulty)?.label;
   // One Practice game at a time: pick an opponent once this one is over.
   const showChooser = chooserOpen && !activeSaved;
+  const opponent = (
+    <>
+      <UserAvatar src={getComputerPicture(rowDifficulty)} className="practice-avatar" />
+      <span className="practice-row-info">
+        <span className="practice-row-name">{getComputerName(rowDifficulty)}</span>
+        <span className="practice-row-meta">
+          {activeSaved && savedScores
+            ? `${savedScores.my} – ${savedScores.computer}`
+            : rowLabel}
+        </span>
+      </span>
+    </>
+  );
 
   return (
     <section className="practice-section" aria-labelledby="computer-play-heading">
       <h2 id="computer-play-heading">Computer Play</h2>
       <div className="practice-card">
         <div className="practice-row">
-          <UserAvatar
-            src={getComputerPicture(rowDifficulty)}
-            className="practice-avatar"
-          />
-          <div className="practice-row-info">
-            <span className="practice-row-name">{getComputerName(rowDifficulty)}</span>
-            <span className="practice-row-meta">
-              {activeSaved && savedScores
-                ? `${savedScores.my} – ${savedScores.computer}`
-                : rowLabel}
-            </span>
-          </div>
-          {!activeSaved && (
+          {activeSaved ? (
+            <div className="practice-opponent">{opponent}</div>
+          ) : (
             <button
               type="button"
-              className={`practice-choose-btn ${showChooser ? "open" : ""}`}
+              className={`practice-opponent practice-choose-btn ${showChooser ? "open" : ""}`}
               onClick={() => setChooserOpen((open) => !open)}
               aria-expanded={showChooser}
-              aria-label="Choose a computer player"
               title="Choose a computer player"
             >
+              {opponent}
               <TbChevronDown aria-hidden="true" />
             </button>
           )}
@@ -135,7 +138,7 @@ export function PracticeSection({
                     !item.unlocked ? "locked" : ""
                   }`}
                   onClick={() => {
-                    setSelected(item.difficulty);
+                    setPicked(item.difficulty);
                     setChooserOpen(false);
                   }}
                 >

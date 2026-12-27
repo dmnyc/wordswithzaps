@@ -502,6 +502,10 @@
     color: #ffd84d;
 }
 
+.thread-action-label {
+    font-size: 13px;
+}
+
 .thread-action-emoji {
     font-size: 13px;
 }
