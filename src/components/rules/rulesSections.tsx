@@ -178,6 +178,12 @@ export const RULES_SECTIONS: RulesSection[] = [
         </li>
         <li className="rules-card">
           <div className="rules-card-head">
+            <span className="rules-card-title">Suggest a square</span>
+          </div>
+          <p>Next turn, a square where a word fits will glow. This uses your turn.</p>
+        </li>
+        <li className="rules-card">
+          <div className="rules-card-head">
             <span className="rules-card-title">Blank tiles</span>
             <Tile letter="?" points={0} />
           </div>

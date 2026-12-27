@@ -16,8 +16,12 @@ export interface GameActionsProps {
   /** Posts you haven't seen; the badge. */
   threadUnreadCount?: number;
   onRefresh?: () => void;
-  /** Spend this turn on a hint; missing when it can't be used. */
+  /** Spend this turn on a hint. */
   onSuggestSquare?: () => void;
+  /** Not my turn, or nothing to suggest yet. The button stays, dimmed. */
+  suggestDisabled?: boolean;
+  /** Suggest a square gets its own button instead of a menu row. */
+  roomy?: boolean;
 }
 
 function Icon({ children }: { children: ReactNode }) {
@@ -54,6 +58,8 @@ export default function GameActions({
   threadUnreadCount = 0,
   onRefresh,
   onSuggestSquare,
+  suggestDisabled = false,
+  roomy = false,
 }: GameActionsProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = usePresence(menuOpen, 150);
@@ -84,7 +90,9 @@ export default function GameActions({
     action();
   };
 
-  const hasLinks = Boolean(onSuggestSquare || onShare || onRefresh || onShowRelays);
+  const hasLinks = Boolean(
+    onShare || onRefresh || onShowRelays || (!roomy && onSuggestSquare),
+  );
   const threadLabel =
     threadUnreadCount > 0
       ? `Game thread, ${threadUnreadCount} new`
@@ -143,6 +151,18 @@ export default function GameActions({
           </Icon>
         </button>
       )}
+      {roomy && onSuggestSquare && (
+        <button
+          className="hint-btn"
+          onClick={onSuggestSquare}
+          disabled={suggestDisabled}
+          title="Suggest a square"
+          aria-label="Suggest a square"
+          type="button"
+        >
+          <TbBulb className="action-icon" aria-hidden="true" />
+        </button>
+      )}
       {(hasLinks || onForfeit) && (
         <div className="game-menu-wrap" ref={menuRef}>
           <button
@@ -161,8 +181,13 @@ export default function GameActions({
               className={`game-menu t-dropdown ${presenceClass(menu.state)}`}
               data-origin="top-right"
             >
-              {onSuggestSquare && (
-                <button className="game-menu-item hint" onClick={choose(onSuggestSquare)} type="button">
+              {!roomy && onSuggestSquare && (
+                <button
+                  className="game-menu-item hint"
+                  onClick={choose(onSuggestSquare)}
+                  disabled={suggestDisabled}
+                  type="button"
+                >
                   <TbBulb className="action-icon" aria-hidden="true" />
                   Suggest a square
                 </button>

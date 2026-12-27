@@ -519,3 +519,26 @@
         inset: 7px 5px;
     }
 }
+
+/* Smallest phones: Back, the dots, and Next must share one row. */
+@media (max-width: 360px) {
+    .rules-pager {
+        gap: 4px;
+    }
+
+    .rules-pager-btn {
+        min-width: 64px;
+    }
+
+    .rules-pager-dots {
+        gap: 0;
+    }
+
+    .rules-pager-dot {
+        width: 14px;
+    }
+
+    .rules-pager-dot::after {
+        inset: 7px 4px;
+    }
+}
