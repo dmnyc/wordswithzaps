@@ -27,6 +27,7 @@ import {
 } from "react-icons/tb";
 import { NudgeModal } from "./NudgeModal";
 import PracticeSection from "./PracticeSection";
+import HandleOffer from "./HandleOffer";
 import PrizeTilesCard from "./PrizeTilesCard";
 import type { PracticeDifficulty } from "../prizes/ledger";
 import type { PracticeSessionData } from "../practice/practiceStore";
@@ -832,6 +833,8 @@ export function Lobby({
           </button>
         </div>
       )}
+
+      <HandleOffer place="lobby" onToast={onToast} />
 
       {/* New Game (top so it's not buried below long game lists) */}
       <div className="new-game-section">
