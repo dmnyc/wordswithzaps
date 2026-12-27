@@ -2,12 +2,15 @@ import { useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { LETTER_VALUES } from "../engine/constants";
 import { bonusKind, OSTRICH_PATH, type BonusKind } from "../utils/moveCard";
 import { presenceClass, usePresence } from "../hooks/usePresence";
+import { CelebrationKicker } from "./CelebrationKicker";
 import "./BonusWordCelebration.css";
 
 interface BonusWordCelebrationProps {
   open: boolean;
   words: string[];
   points?: number;
+  /** Names the opponent when it was their move. */
+  player?: string;
   /** Triggered after the hold timer completes or when the user taps/presses Escape. */
   onRequestClose: () => void;
   /** Triggered after the exit animation finishes and the overlay unmounts. */
@@ -55,6 +58,7 @@ export function BonusWordCelebration({
   open,
   words,
   points,
+  player,
   onRequestClose,
   onExited,
 }: BonusWordCelebrationProps) {
@@ -149,6 +153,7 @@ export function BonusWordCelebration({
       <div className="bonus-2-halo" aria-hidden="true" />
 
       <div className="bonus-2-stage">
+        {player && <CelebrationKicker player={player} action="found a" />}
         {!mixedFamilies && (
           <div className={`bonus-2-chip kind-${primaryKind}`}>
             <FamilySymbol kind={primaryKind} />

@@ -1,7 +1,7 @@
 import { useState, useSyncExternalStore } from "react";
 import { getDevToolsVisible, subscribeAppSettings } from "../settings/appSettings";
 import { ANIMATION_TOOLS } from "../utils/animationTools";
-import type { Achievement } from "../utils/achievements";
+import type { MoveHighlights } from "../utils/achievements";
 import type { CreditedBonusWord } from "../utils/moveHistory";
 import "./DevTools.css";
 
@@ -20,57 +20,78 @@ interface DevToolsProps {
   onTriggerZapathon: () => void;
   onTriggerZapSquare: () => void;
   onTriggerBonusCelebration: () => void;
-  onTriggerAchievement: (achievement: Achievement) => void;
+  onTriggerOpponentMove: (highlights: MoveHighlights) => void;
   onRepairRack?: () => Promise<string[]>;
   onRepairBonusWords?: () => Promise<CreditedBonusWord[]>;
   onPlaceBonusWord?: () => void;
   onClearBonusWord?: () => void;
 }
 
-const SAMPLE_ACHIEVEMENTS: { label: string; achievement: Achievement }[] = [
+export const SAMPLE_OPPONENT_MOVES: { label: string; highlights: MoveHighlights }[] = [
   {
     label: "High Score",
-    achievement: {
-      type: "high-score",
+    highlights: {
       word: "QUARTZ",
       score: 68,
-      message: "played an awesome word!",
-    },
-  },
-  {
-    label: "Zapathon",
-    achievement: {
-      type: "bingo",
-      word: "JUKEBOX",
-      score: 92,
-      message: "played a ZAPATHON!",
-    },
-  },
-  {
-    label: "Bonus Word",
-    achievement: {
-      type: "bonus-word",
-      word: "BITCOIN",
-      score: 44,
-      message: "2x score for BITCOIN!",
-    },
-  },
-  {
-    label: "Zap Bonus",
-    achievement: {
-      type: "zap-bonus",
-      word: "ZIGZAG",
-      score: 38,
-      message: "landed on a Zap Square!",
+      zapathon: false,
+      zapSquarePoints: 0,
+      bonusWords: [],
+      doubleWord: false,
     },
   },
   {
     label: "Double Word",
-    achievement: {
-      type: "double-word",
+    highlights: {
       word: "SPHINX",
-      score: 42,
-      message: "hit a Double Word!",
+      score: 32,
+      zapathon: false,
+      zapSquarePoints: 0,
+      bonusWords: [],
+      doubleWord: true,
+    },
+  },
+  {
+    label: "Zap Square",
+    highlights: {
+      word: "ZIGZAG",
+      score: 38,
+      zapathon: false,
+      zapSquarePoints: 21,
+      bonusWords: [],
+      doubleWord: false,
+    },
+  },
+  {
+    label: "Zapathon",
+    highlights: {
+      word: "JUKEBOX",
+      score: 92,
+      zapathon: true,
+      zapSquarePoints: 0,
+      bonusWords: [],
+      doubleWord: false,
+    },
+  },
+  {
+    label: "Bonus Word",
+    highlights: {
+      word: "BITCOIN",
+      score: 44,
+      zapathon: false,
+      zapSquarePoints: 0,
+      bonusWords: ["BITCOIN"],
+      doubleWord: false,
+    },
+  },
+  {
+    label: "Everything",
+    highlights: {
+      word: "NOSTRICHES",
+      score: 148,
+      zapathon: true,
+      zapSquarePoints: 21,
+      bonusWords: ["NOSTRICHES"],
+      doubleWord: true,
     },
   },
 ];
@@ -82,7 +103,7 @@ export function DevTools({
   onTriggerZapathon,
   onTriggerZapSquare,
   onTriggerBonusCelebration,
-  onTriggerAchievement,
+  onTriggerOpponentMove,
   onRepairRack,
   onRepairBonusWords,
   onPlaceBonusWord,
@@ -164,14 +185,14 @@ export function DevTools({
               </div>
 
               <div className="dev-tools-section">
-                <div className="dev-tools-section-title">Achievements</div>
-                {SAMPLE_ACHIEVEMENTS.map((sa) => (
+                <div className="dev-tools-section-title">Opponent moves</div>
+                {SAMPLE_OPPONENT_MOVES.map((sample) => (
                   <button
-                    key={sa.label}
+                    key={sample.label}
                     type="button"
-                    onClick={() => onTriggerAchievement(sa.achievement)}
+                    onClick={() => onTriggerOpponentMove(sample.highlights)}
                   >
-                    {sa.label}
+                    {sample.label}
                   </button>
                 ))}
               </div>
