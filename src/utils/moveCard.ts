@@ -118,20 +118,6 @@ export function bonusRunsOnBoard(
   return runsMap;
 }
 
-/**
- * Which family each bonus tile on the board belongs to, for the game board.
- */
-export function bonusKindsOnBoard(
-  board: MoveCardData["board"],
-  moves: BoardBonusMove[],
-): Map<string, BonusKind> {
-  const kinds = new Map<string, BonusKind>();
-  for (const [coord, run] of bonusRunsOnBoard(board, moves)) {
-    kinds.set(coord, run.kind);
-  }
-  return kinds;
-}
-
 /** Where a bonus word lies on the board, in cells (inclusive). */
 export interface BonusRun {
   kind: BonusKind;

@@ -10,7 +10,7 @@ import {
   normalizeMoveTimestamp,
   repairUncreditedBonusWords,
 } from "../../src/utils/moveHistory";
-import { bonusKindsOnBoard } from "../../src/utils/moveCard";
+import { bonusRunsOnBoard } from "../../src/utils/moveCard";
 import type { GameState } from "../../src/types/game";
 
 const P1 = "p1_pubkey_hex";
@@ -301,14 +301,14 @@ describe("repairUncreditedBonusWords", () => {
     ]);
 
     // Board bonus highlighting now marks all 4 HODL tiles as Bitcoin bonus tiles
-    const kinds = bonusKindsOnBoard(
+    const runs = bonusRunsOnBoard(
       first.state.board,
       first.state.scoring.history,
     );
-    expect(kinds.get("8,6")).toBe("bitcoin");
-    expect(kinds.get("8,7")).toBe("bitcoin");
-    expect(kinds.get("8,8")).toBe("bitcoin");
-    expect(kinds.get("8,9")).toBe("bitcoin");
+    expect(runs.get("8,6")).toEqual({ kind: "bitcoin", x0: 8, y0: 6, x1: 8, y1: 9 });
+    expect(runs.get("8,7")).toEqual({ kind: "bitcoin", x0: 8, y0: 6, x1: 8, y1: 9 });
+    expect(runs.get("8,8")).toEqual({ kind: "bitcoin", x0: 8, y0: 6, x1: 8, y1: 9 });
+    expect(runs.get("8,9")).toEqual({ kind: "bitcoin", x0: 8, y0: 6, x1: 8, y1: 9 });
 
     // History report shows Bitcoin 2x badge
     const report = buildGameHistoryReport(first.state);

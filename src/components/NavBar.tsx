@@ -28,6 +28,7 @@ import {
   TbArrowLeft,
   TbBolt,
   TbBook,
+  TbChevronRight,
   TbCode,
   TbExternalLink,
   TbInfoCircle,
@@ -35,6 +36,7 @@ import {
   TbLink,
   TbLogout,
   TbPhoto,
+  TbSettings,
   TbShare,
   TbShieldLock,
   TbSparkles,
@@ -149,6 +151,18 @@ export function NavBar({
     </>
   );
   const [menuOpen, setMenuOpen] = useState(false);
+  /** The menu's second page, in place of the first. */
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsRowRef = useRef<HTMLButtonElement>(null);
+  const settingsBackRef = useRef<HTMLButtonElement>(null);
+  const wasSettingsOpen = useRef(false);
+
+  // The row just used is gone after a page change; keep the keyboard's place.
+  useEffect(() => {
+    if (settingsOpen) settingsBackRef.current?.focus({ preventScroll: true });
+    else if (wasSettingsOpen.current) settingsRowRef.current?.focus({ preventScroll: true });
+    wasSettingsOpen.current = settingsOpen;
+  }, [settingsOpen]);
   const [zapAnimationOn, setZapAnimationOn] = useState(getZapAnimationEnabled);
   const [devToolsOn, setDevToolsOn] = useState(getDevToolsVisible);
   const [moveCardsOn, setMoveCardsOn] = useState(getMoveCardsEnabled);
@@ -322,6 +336,7 @@ export function NavBar({
         <button
           className="user-button"
           onClick={() => {
+            if (!menuOpen) setSettingsOpen(false);
             setMenuOpen((prev) => !prev);
           }}
         >
@@ -349,245 +364,277 @@ export function NavBar({
             className={`user-menu t-dropdown ${presenceClass(userMenu.state)}`}
             data-origin="top-right"
           >
-            {(onShareGame || onBackToLobby) && (
-              <div className="menu-group">
-                {onShareGame && (
+            {settingsOpen ? (
+              <>
+                <div className="menu-group">
                   <button
-                    className="menu-item icon-row"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onShareGame();
-                    }}
-                  >
-                    <TbLink className="menu-icon" aria-hidden="true" />
-                    Copy Game Link
-                  </button>
-                )}
-                {onBackToLobby && (
-                  <button
-                    className="menu-item icon-row"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onBackToLobby();
-                    }}
+                    ref={settingsBackRef}
+                    className="menu-item icon-row menu-back"
+                    onClick={() => setSettingsOpen(false)}
+                    aria-label="Settings, back to the menu"
                   >
                     <TbArrowLeft className="menu-icon" aria-hidden="true" />
-                    All games
+                    Settings
                   </button>
-                )}
-              </div>
-            )}
-
-            <div className="menu-group">
-              {anonymousName && onKeepAccount && (
-                <button
-                  className="menu-item icon-row support"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onKeepAccount();
-                  }}
-                >
-                  <TbUserCheck className="menu-icon" aria-hidden="true" />
-                  Keep this account
-                </button>
-              )}
-              {onOpenProfileSettings && (
-                <button
-                  className="menu-item icon-row"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onOpenProfileSettings();
-                  }}
-                >
-                  <TbUserEdit className="menu-icon" aria-hidden="true" />
-                  Edit Profile
-                </button>
-              )}
-              {onBackUpKey && (
-                <button
-                  className="menu-item icon-row"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onBackUpKey();
-                  }}
-                >
-                  <TbShieldLock className="menu-icon" aria-hidden="true" />
-                  Back up your key
-                </button>
-              )}
-              {onOpenRelayList ? (
-                <button
-                  className="menu-item icon-row"
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onOpenRelayList();
-                  }}
-                  title={relayCountTitle}
-                >
-                  <TbAccessPoint className="menu-icon" aria-hidden="true" />
-                  Relays
-                  <span className="menu-item-value">{relayCountLabel}</span>
-                </button>
-              ) : (
-                <div className="menu-item icon-row static" title={relayCountTitle}>
-                  <TbAccessPoint className="menu-icon" aria-hidden="true" />
-                  Relays
-                  <span className="menu-item-value">{relayCountLabel}</span>
                 </div>
-              )}
-              <div className="menu-item icon-row static">
-                <TbKey className="menu-icon" aria-hidden="true" />
-                Signer
-                <span className="menu-item-value muted">
-                  {anonymousName ? "This browser" : getSignerDisplayLabel(connectionMethod)}
-                </span>
-              </div>
-            </div>
 
-            <div className="menu-group">
-              <div className="menu-section-title">Preferences</div>
-              <label className="menu-item icon-row menu-switch">
-                <TbSparkles className="menu-icon" aria-hidden="true" />
-                Zap animation
-                <input
-                  type="checkbox"
-                  role="switch"
-                  checked={zapAnimationOn}
-                  onChange={(e) => {
-                    setZapAnimationOn(e.target.checked);
-                    setZapAnimationEnabled(e.target.checked);
-                  }}
-                />
-              </label>
-              <label
-                className="menu-item icon-row menu-switch"
-                title="Offer to share your move and zap your opponent after each turn"
-              >
-                <TbShare className="menu-icon" aria-hidden="true" />
-                Share &amp; zap prompt
-                <input
-                  type="checkbox"
-                  role="switch"
-                  checked={turnScreenOn}
-                  onChange={(e) => {
-                    setTurnScreenOn(e.target.checked);
-                    setTurnScreenEnabled(e.target.checked);
-                  }}
-                />
-              </label>
-              <label
-                className="menu-item icon-row menu-switch"
-                title="Attach a snapshot of your word, score and the board to your move posts"
-              >
-                <TbPhoto className="menu-icon" aria-hidden="true" />
-                Post snapshots
-                <input
-                  type="checkbox"
-                  role="switch"
-                  checked={moveCardsOn}
-                  onChange={(e) => {
-                    setMoveCardsOn(e.target.checked);
-                    setMoveCardsEnabled(e.target.checked);
-                  }}
-                />
-              </label>
-              {ANIMATION_TOOLS && (
-                <label className="menu-item icon-row menu-switch">
-                  <TbCode className="menu-icon" aria-hidden="true" />
-                  Dev tools
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    checked={devToolsOn}
-                    onChange={(e) => {
-                      setDevToolsOn(e.target.checked);
-                      setDevToolsVisible(e.target.checked);
+                <div className="menu-group">
+                  {onBackUpKey && (
+                    <button
+                      className="menu-item icon-row"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onBackUpKey();
+                      }}
+                    >
+                      <TbShieldLock className="menu-icon" aria-hidden="true" />
+                      Back up your key
+                    </button>
+                  )}
+                  {onOpenRelayList ? (
+                    <button
+                      className="menu-item icon-row"
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenRelayList();
+                      }}
+                      title={relayCountTitle}
+                    >
+                      <TbAccessPoint className="menu-icon" aria-hidden="true" />
+                      Relays
+                      <span className="menu-item-value">{relayCountLabel}</span>
+                    </button>
+                  ) : (
+                    <div className="menu-item icon-row static" title={relayCountTitle}>
+                      <TbAccessPoint className="menu-icon" aria-hidden="true" />
+                      Relays
+                      <span className="menu-item-value">{relayCountLabel}</span>
+                    </div>
+                  )}
+                  <div className="menu-item icon-row static">
+                    <TbKey className="menu-icon" aria-hidden="true" />
+                    Signer
+                    <span className="menu-item-value muted">
+                      {anonymousName ? "This browser" : getSignerDisplayLabel(connectionMethod)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="menu-group">
+                  <label className="menu-item icon-row menu-switch">
+                    <TbSparkles className="menu-icon" aria-hidden="true" />
+                    Zap animation
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={zapAnimationOn}
+                      onChange={(e) => {
+                        setZapAnimationOn(e.target.checked);
+                        setZapAnimationEnabled(e.target.checked);
+                      }}
+                    />
+                  </label>
+                  <label
+                    className="menu-item icon-row menu-switch"
+                    title="Offer to share your move and zap your opponent after each turn"
+                  >
+                    <TbShare className="menu-icon" aria-hidden="true" />
+                    Share &amp; zap prompt
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={turnScreenOn}
+                      onChange={(e) => {
+                        setTurnScreenOn(e.target.checked);
+                        setTurnScreenEnabled(e.target.checked);
+                      }}
+                    />
+                  </label>
+                  <label
+                    className="menu-item icon-row menu-switch"
+                    title="Attach a snapshot of your word, score and the board to your move posts"
+                  >
+                    <TbPhoto className="menu-icon" aria-hidden="true" />
+                    Post snapshots
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={moveCardsOn}
+                      onChange={(e) => {
+                        setMoveCardsOn(e.target.checked);
+                        setMoveCardsEnabled(e.target.checked);
+                      }}
+                    />
+                  </label>
+                  {ANIMATION_TOOLS && (
+                    <label className="menu-item icon-row menu-switch">
+                      <TbCode className="menu-icon" aria-hidden="true" />
+                      Dev tools
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        checked={devToolsOn}
+                        onChange={(e) => {
+                          setDevToolsOn(e.target.checked);
+                          setDevToolsVisible(e.target.checked);
+                        }}
+                      />
+                    </label>
+                  )}
+                  <label className="menu-select">
+                    <span className="menu-select-label">
+                      <TbExternalLink className="menu-icon" aria-hidden="true" />
+                      Open posts in
+                    </span>
+                    <select
+                      value={nostrClient}
+                      onChange={(e) => {
+                        setNostrClient(e.target.value);
+                        setDefaultNostrClient(e.target.value);
+                      }}
+                    >
+                      {NOSTR_CLIENTS.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                {onOpenAbout && (
+                  <div className="menu-group">
+                    <button
+                      className="menu-item icon-row"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenAbout();
+                      }}
+                    >
+                      <TbInfoCircle className="menu-icon" aria-hidden="true" />
+                      About
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                {(onShareGame || onBackToLobby) && (
+                  <div className="menu-group">
+                    {onShareGame && (
+                      <button
+                        className="menu-item icon-row"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onShareGame();
+                        }}
+                      >
+                        <TbLink className="menu-icon" aria-hidden="true" />
+                        Copy Game Link
+                      </button>
+                    )}
+                    {onBackToLobby && (
+                      <button
+                        className="menu-item icon-row"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onBackToLobby();
+                        }}
+                      >
+                        <TbArrowLeft className="menu-icon" aria-hidden="true" />
+                        All games
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <div className="menu-group">
+                  {anonymousName && onKeepAccount && (
+                    <button
+                      className="menu-item icon-row support"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onKeepAccount();
+                      }}
+                    >
+                      <TbUserCheck className="menu-icon" aria-hidden="true" />
+                      Keep this account
+                    </button>
+                  )}
+                  {onOpenProfileSettings && (
+                    <button
+                      className="menu-item icon-row"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenProfileSettings();
+                      }}
+                    >
+                      <TbUserEdit className="menu-icon" aria-hidden="true" />
+                      Edit Profile
+                    </button>
+                  )}
+                  {onOpenPrizeTiles && (
+                    <button
+                      className="menu-item icon-row"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenPrizeTiles();
+                      }}
+                    >
+                      <PrizeTileOutlineIcon className="menu-icon" />
+                      Prize tiles
+                    </button>
+                  )}
+                  {onOpenRules && (
+                    <button
+                      className="menu-item icon-row"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenRules();
+                      }}
+                    >
+                      <TbBook className="menu-icon" aria-hidden="true" />
+                      How to play
+                    </button>
+                  )}
+                  <button
+                    ref={settingsRowRef}
+                    className="menu-item icon-row"
+                    onClick={() => setSettingsOpen(true)}
+                  >
+                    <TbSettings className="menu-icon" aria-hidden="true" />
+                    Settings
+                    <TbChevronRight className="menu-icon menu-more" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <div className="menu-group">
+                  {onOpenSupportZap && (
+                    <button
+                      className="menu-item icon-row support"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenSupportZap();
+                      }}
+                    >
+                      <TbBolt className="menu-icon" aria-hidden="true" />
+                      Zap to support!
+                    </button>
+                  )}
+                  <button
+                    className="menu-item icon-row danger"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onDisconnect();
                     }}
-                  />
-                </label>
-              )}
-              <label className="menu-select">
-                <span className="menu-select-label">
-                  <TbExternalLink className="menu-icon" aria-hidden="true" />
-                  Open posts in
-                </span>
-                <select
-                  value={nostrClient}
-                  onChange={(e) => {
-                    setNostrClient(e.target.value);
-                    setDefaultNostrClient(e.target.value);
-                  }}
-                >
-                  {NOSTR_CLIENTS.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            <div className="menu-group">
-              {onOpenPrizeTiles && (
-                <button
-                  className="menu-item icon-row"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onOpenPrizeTiles();
-                  }}
-                >
-                  <PrizeTileOutlineIcon className="menu-icon" />
-                  Prize tiles
-                </button>
-              )}
-              {onOpenRules && (
-                <button
-                  className="menu-item icon-row"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onOpenRules();
-                  }}
-                >
-                  <TbBook className="menu-icon" aria-hidden="true" />
-                  How to play
-                </button>
-              )}
-              {onOpenAbout && (
-                <button
-                  className="menu-item icon-row"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onOpenAbout();
-                  }}
-                >
-                  <TbInfoCircle className="menu-icon" aria-hidden="true" />
-                  About
-                </button>
-              )}
-              {onOpenSupportZap && (
-                <button
-                  className="menu-item icon-row support"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onOpenSupportZap();
-                  }}
-                >
-                  <TbBolt className="menu-icon" aria-hidden="true" />
-                  Zap to support!
-                </button>
-              )}
-              <button
-                className="menu-item icon-row danger"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onDisconnect();
-                }}
-              >
-                <TbLogout className="menu-icon" aria-hidden="true" />
-                {anonymousName ? "Leave account" : "Disconnect"}
-              </button>
-            </div>
+                  >
+                    <TbLogout className="menu-icon" aria-hidden="true" />
+                    {anonymousName ? "Leave account" : "Disconnect"}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         )}
       </div>

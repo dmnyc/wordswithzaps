@@ -1,8 +1,5 @@
 .lobby {
-    /* Wide on desktop; on narrower windows the old 480px column, always with
-       room on both sides. */
-    width: calc(100% - 32px);
-    max-width: 640px;
+    max-width: 480px;
     margin: 24px auto;
     padding: 24px;
     background: rgba(30, 30, 30, 0.95);
@@ -10,8 +7,17 @@
     box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
 }
 
+/* The 2.0 look: wide on desktop; on narrower windows the 480px column with
+   room on both sides. Small phones keep the full width so headings fit. */
+@media (min-width: 375px) {
+    :root[data-look="2"] .lobby {
+        width: calc(100% - 32px);
+        max-width: 640px;
+    }
+}
+
 @media (max-width: 720px) {
-    .lobby {
+    :root[data-look="2"] .lobby {
         max-width: 480px;
     }
 }
