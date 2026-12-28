@@ -1,5 +1,5 @@
 /**
- * Link previews for game links (`/?gameId=…`).
+ * Link previews for game links (`/g/<code>`, or `/?gameId=…` in older posts).
  *
  * Social sites and chat apps read Open Graph tags without running the app,
  * so every game link would otherwise show the default site image. Game
@@ -9,6 +9,8 @@
  *
  * Everything here is pure so it can be tested without relays or a server.
  */
+
+import { codeOfGame, gameOfUrl } from "../../src/utils/gameCode.js";
 
 export const GAME_KIND = 30078;
 export const GAME_D_TAG_PREFIX = "wordswithzaps_v1_";
@@ -52,7 +54,6 @@ export interface GamePreview {
   description?: string;
 }
 
-const GAME_ID_RE = /^[0-9a-f-]{8,64}$/i;
 const HEX_64_RE = /^[0-9a-f]{64}$/i;
 const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif)(\?.*)?$/i;
 
@@ -70,11 +71,17 @@ export function isPreviewBot(userAgent: string | null | undefined): boolean {
 /** The game a link opens, or null when there is none or it looks malformed. */
 export function gameIdFromUrl(url: string | URL): string | null {
   try {
-    const gameId = new URL(url).searchParams.get("gameId");
-    return gameId && GAME_ID_RE.test(gameId) ? gameId : null;
+    return gameOfUrl(new URL(url));
   } catch {
     return null;
   }
+}
+
+/** The address a preview points at. */
+export function gamePageUrl(gameId: string | null): string {
+  const code = gameId && codeOfGame(gameId);
+  if (code) return `${SITE_ORIGIN}/g/${code}`;
+  return gameId ? `${SITE_ORIGIN}/?gameId=${gameId}` : `${SITE_ORIGIN}/`;
 }
 
 export function gameDTag(gameId: string): string {

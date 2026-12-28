@@ -8,6 +8,8 @@ import {
   Suspense,
   useLayoutEffect,
 } from "react";
+import { gameOfUrl, isGamePath } from "./utils/gameCode";
+import { addressFor } from "./utils/shareUrl";
 import { nip19 } from "nostr-tools";
 import { useNostr } from "./hooks/useNostr";
 import { useWallet } from "./hooks/useWallet";
@@ -508,13 +510,17 @@ function App() {
     return () => window.clearTimeout(timer);
   }, [walletChecking, user?.pubkey]);
 
-  // Read gameId (and optional inviter pubkey hint `p`) from URL on first load
+  // Read the game from the address on first load. Older links also carry the
+  // inviter's pubkey (`p`), to look on their relays too.
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const gameId = params.get("gameId");
-    const rawHint = params.get("p");
+    const url = new URL(window.location.href);
+    const gameId = gameOfUrl(url);
+    const rawHint = url.searchParams.get("p");
     if (gameId) {
-      setPrefillGameId(gameId.trim());
+      setPrefillGameId(gameId);
+    } else if (isGamePath(url.pathname)) {
+      setPrefillError("That game link isn't complete.");
+      window.history.replaceState({}, "", addressFor(null, url.href));
     }
     if (rawHint) {
       const normalizedHint = normalizePubkey(rawHint.trim());
@@ -578,10 +584,7 @@ function App() {
           setPrefillError(
             buildMismatchMessage(initialLabels, truncateNpub(user.pubkey)),
           );
-          const url = new URL(window.location.href);
-          url.searchParams.delete("gameId");
-          url.searchParams.delete("p");
-          window.history.replaceState({}, "", url.toString());
+          window.history.replaceState({}, "", addressFor(null, window.location.href));
           setScreen("lobby");
           setPendingEnrichment({
             players: meta.players,
@@ -819,11 +822,7 @@ function App() {
     setGameSession(null);
     setPrefillGameId(null); // Clear so we don't auto-rejoin
     setPrefillHintPubkey(null);
-    // Clear gameId and inviter hint from URL
-    const url = new URL(window.location.href);
-    url.searchParams.delete("gameId");
-    url.searchParams.delete("p");
-    window.history.replaceState({}, "", url.toString());
+    window.history.replaceState({}, "", addressFor(null, window.location.href));
     setScreen("lobby");
   }, []);
 
