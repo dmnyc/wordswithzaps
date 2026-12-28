@@ -83,6 +83,7 @@ import { usePresence } from "./hooks/usePresence";
 import AppToast from "./components/motion/AppToast";
 import ComposeFab from "./components/ComposeFab";
 import { checkHandleOffer } from "./stores/handleOfferStore";
+import { startUpdateChecks } from "./stores/updateStore";
 import { setNewLook } from "./settings/newLook";
 import { loadListedKeys, useListedKey, wasListed } from "./hooks/useListedKey";
 import { ANNOUNCER_PUBKEY, EARLY_ACCESS } from "./settings/earlyAccess";
@@ -322,6 +323,8 @@ function App() {
     },
     [],
   );
+
+  useEffect(() => startUpdateChecks(), []);
 
   // Load dictionary on mount
   useEffect(() => {

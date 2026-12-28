@@ -101,6 +101,7 @@ import { fetchProfile } from "../nostr/profiles";
 import { canDeclareAbandoned, getDecayTier } from "../utils/gameDecay";
 import {
   countOtherGamesWaitingOnMe,
+  countOtherOpenGames,
   findStartedRematch,
   normalizeTimestampSeconds,
   type GameScorePreview,
@@ -423,6 +424,13 @@ export function GameView({
     () => countOtherGamesWaitingOnMe(userGames, myPubkey, gameId),
     [userGames, myPubkey, gameId],
   );
+
+  // All open games, this one included. Left out when there are no others.
+  const currentIsOpen = !isPractice && gameState?.meta.status === "active";
+  const openGamesCount = useMemo(() => {
+    const others = countOtherOpenGames(userGames, gameId);
+    return others > 0 && currentIsOpen ? others + 1 : others;
+  }, [userGames, gameId, currentIsOpen]);
 
   const currentGameSummary = useMemo(
     () => userGames.find((g) => g.gameId === gameId) ?? null,
@@ -2457,6 +2465,7 @@ export function GameView({
           forfeitDisabled={isLoading}
           onBackToLobby={onBackToLobby}
           otherWaitingGamesCount={otherWaitingGamesCount}
+          openGamesCount={openGamesCount}
           onZapUser={
             isPractice
               ? undefined

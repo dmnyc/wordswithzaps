@@ -256,6 +256,20 @@ export function countOtherGamesWaitingOnMe(
   return count;
 }
 
+/** Count unfinished, non-idle games besides the one that's open. */
+export function countOtherOpenGames(
+  games: GameSummary[],
+  currentGameId?: string | null,
+  now?: number,
+): number {
+  return games.filter(
+    (game) =>
+      !(currentGameId && game.gameId === currentGameId) &&
+      !isGameEnded(game) &&
+      !isIdleGame(game.updatedAt, now),
+  ).length;
+}
+
 /**
  * Filter a list of games locally by opponent name / NIP-05 / npub / pubkey,
  * last move word, or game ID.

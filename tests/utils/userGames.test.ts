@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { nip19 } from "nostr-tools";
 import {
   countOtherGamesWaitingOnMe,
+  countOtherOpenGames,
   filterLobbyGames,
   findStartedRematch,
   formatLobbyGameMeta,
@@ -68,6 +69,20 @@ describe("countOtherGamesWaitingOnMe", () => {
 
   it("returns 0 when pubkey is missing", () => {
     expect(countOtherGamesWaitingOnMe([makeGame({})], null, null, NOW)).toBe(0);
+  });
+});
+
+describe("countOtherOpenGames", () => {
+  it("counts either player's turn, but not this, finished or idle games", () => {
+    const games = [
+      makeGame({ gameId: "current-game", activePlayer: ME }),
+      makeGame({ gameId: "mine", activePlayer: ME }),
+      makeGame({ gameId: "theirs", activePlayer: ALICE }),
+      makeGame({ gameId: "abandoned", status: "abandoned" }),
+      makeGame({ gameId: "idle-35d", updatedAt: NOW - 35 * 86400 }),
+    ];
+    expect(countOtherOpenGames(games, "current-game", NOW)).toBe(2);
+    expect(countOtherOpenGames(games, null, NOW)).toBe(3);
   });
 });
 
