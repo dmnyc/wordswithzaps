@@ -53,8 +53,6 @@ export interface DifficultyBandConfig {
   minPercentile: number;
   /** Inclusive upper percentile of moves sorted ascending by score (0..1). */
   maxPercentile: number;
-  /** When true, strongly weight selection toward shorter primary words inside the band. */
-  favorShortWords?: boolean;
   /** Optional cap on how many top moves inside the band to sample from. */
   maxTopCandidates?: number;
   /** Optional floor relative to the highest-scoring move (e.g. 0.90 = within 90% of best). */
@@ -68,16 +66,16 @@ export type BandDifficulty = Exclude<PracticeDifficulty, "max">;
  * Practice difficulty tuning — kept in one place for easy adjustment.
  *
  * Moves are sorted ascending by score (ties broken by shorter word length).
- * - Easy: bottom 35% of valid moves, weighted toward shorter words.
+ * - Easy: 40%–75% of valid moves: about 10 points a turn, and real words. (The
+ *   lowest moves are nearly all two letters long.)
  * - Medium: 92%–99% of valid moves. Most legal moves are tiny, so this is still
  *   only about 60% of the best score (19 points a turn, against Hard's 34).
  * - Hard: top 5% (at most top 3 moves) within 90% of the best available score.
  */
 export const DIFFICULTY_CONFIG: Record<BandDifficulty, DifficultyBandConfig> = {
   easy: {
-    minPercentile: 0,
-    maxPercentile: 0.35,
-    favorShortWords: true,
+    minPercentile: 0.4,
+    maxPercentile: 0.75,
   },
   medium: {
     minPercentile: 0.92,
@@ -624,22 +622,6 @@ export function pickMoveForDifficulty(
   const band = getDifficultyBand(sortedMoves, difficulty);
   if (band.length === 0) return null;
   if (band.length === 1) return band[0];
-
-  const cfg = DIFFICULTY_CONFIG[difficulty];
-  if (cfg.favorShortWords) {
-    // Strongly favor shorter words (e.g. 2-4 letters) inside Easy's lower band.
-    const weights = band.map((m) => {
-      const effectiveLen = Math.max(2, m.mainWordLength);
-      return 1 / Math.pow(effectiveLen - 1, 2);
-    });
-    const totalWeight = weights.reduce((sum, w) => sum + w, 0);
-    let target = rng() * totalWeight;
-    for (let i = 0; i < band.length; i++) {
-      target -= weights[i];
-      if (target <= 0) return band[i];
-    }
-    return band[band.length - 1];
-  }
 
   const idx = Math.min(band.length - 1, Math.floor(rng() * band.length));
   return band[idx];
