@@ -170,13 +170,6 @@
     overflow: hidden;
 }
 
-/* Stripes along the bottom while it uploads; the snapshot stays readable. */
-.note-preview-image.t-uploading::after {
-    top: auto;
-    height: 33.4%;
-    border-radius: 0;
-}
-
 .note-preview-image img {
     display: block;
     width: 100%;

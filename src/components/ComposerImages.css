@@ -37,7 +37,9 @@
     cursor: pointer;
 }
 
+/* Above the upload stripes. */
 .ci-chip {
+    z-index: 1;
     left: 3px;
     bottom: 3px;
     padding: 0 7px;
