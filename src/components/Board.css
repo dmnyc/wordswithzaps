@@ -1,18 +1,23 @@
-.board {
-    /* Fill the height that's free: about 340px goes to the header, rack,
+/* The scoreboard is as wide as the board, so it needs the same sizes. */
+.board,
+.scoreboard {
+    /* Fill the height that's free: about 380px goes to the header, rack,
        controls, and the toast area under them, plus the menu bar when it's in
        the page flow (--nav-space). Also capped by width; 24px to 60px (phones
        use 19-32px, see below). */
     --cell-size: clamp(
         24px,
         min(
-            calc((100dvh - var(--nav-space, 58px) - 340px) / 15),
+            calc((100dvh - var(--nav-space, 58px) - 380px) / 15),
             calc((100vw - 48px) / 15.6)
         ),
         60px
     );
     --cell-gap: 2px;
     --cell-pad: 6px;
+}
+
+.board {
     display: grid;
     grid-template-columns: repeat(var(--board-size, 13), var(--cell-size));
     grid-template-rows: repeat(var(--board-size, 13), var(--cell-size));
