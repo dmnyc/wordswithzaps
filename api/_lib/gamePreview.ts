@@ -205,8 +205,9 @@ function escapeAttr(value: string): string {
 function setMeta(html: string, attr: "property" | "name", key: string, value: string): string {
   const tag = `<meta ${attr}="${key}" content="${escapeAttr(value)}" />`;
   const re = new RegExp(`<meta\\s+${attr}="${key.replace(/[.:]/g, "\\$&")}"[^>]*>`, "i");
-  if (re.test(html)) return html.replace(re, tag);
-  return html.replace(/<\/head>/i, `    ${tag}\n    </head>`);
+  // Functions, so a "$" in someone's text is just a "$".
+  if (re.test(html)) return html.replace(re, () => tag);
+  return html.replace(/<\/head>/i, () => `    ${tag}\n    </head>`);
 }
 
 /** Swap the default social tags in index.html for the game's card. */
@@ -228,6 +229,31 @@ export function injectGamePreview(html: string, preview: GamePreview, pageUrl: s
     out = setMeta(out, "name", "twitter:description", preview.description);
   }
   return out;
+}
+
+/** The name in the newest of an inviter's profiles, on one line, or null. */
+export function inviterName(profiles: PreviewEvent[], pubkey: string): string | null {
+  const newest = profiles
+    .filter((ev) => ev.kind === 0 && ev.pubkey.toLowerCase() === pubkey)
+    .sort((a, b) => b.created_at - a.created_at)[0];
+  if (!newest) return null;
+  try {
+    const { display_name, displayName, name } = JSON.parse(newest.content) as Record<string, unknown>;
+    const found = [display_name, displayName, name].find(
+      (n): n is string => typeof n === "string" && n.trim() !== "",
+    );
+    return found ? previewDescription(found, 50) || null : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Swap the default social tags in index.html for an invitation. */
+export function injectInvitePreview(html: string, name: string, pageUrl: string): string {
+  const title = `${name} invited you to play Words With Zaps`;
+  let out = setMeta(html, "property", "og:url", pageUrl);
+  out = setMeta(out, "property", "og:title", title);
+  return setMeta(out, "name", "twitter:title", title);
 }
 
 /** Bare page for when index.html can't be loaded; previewers only need the tags. */

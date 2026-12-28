@@ -1,4 +1,5 @@
 import { codeOfGame, gameOfUrl, isGamePath } from "./gameCode";
+import { inviteCodeFor, isInvitePath } from "./invite";
 
 /** The public address every shared link should point to. */
 export const PUBLIC_APP_ORIGIN = "https://wordswithzaps.top";
@@ -38,6 +39,11 @@ export function buildGameLink(gameId: string): string {
   return code ? `${PUBLIC_APP_ORIGIN}/g/${code}` : buildShareLink({ gameId });
 }
 
+/** The link that starts a game with this player. */
+export function buildInviteLink(pubkey: string, handle: string | null): string {
+  return `${PUBLIC_APP_ORIGIN}/with/${inviteCodeFor(pubkey, handle)}`;
+}
+
 /**
  * The address bar for an open game, or for the lobby (null). Copying it gives
  * the short link. Other query params stay.
@@ -48,7 +54,7 @@ export function addressFor(gameId: string | null, href: string): string {
   url.searchParams.delete("p");
   const code = gameId && codeOfGame(gameId);
   if (code) url.pathname = `/g/${code}`;
-  else if (isGamePath(url.pathname)) url.pathname = "/";
+  else if (isGamePath(url.pathname) || isInvitePath(url.pathname)) url.pathname = "/";
   if (gameId && !code) url.searchParams.set("gameId", gameId);
   return url.toString();
 }

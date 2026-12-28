@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Sidecar">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a1257"/>
+      <stop offset="1" stop-color="#13072a"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" fill="url(#bg)"/>
+  <!-- cocktail-glass mark, inset with balanced margins inside the borderless square -->
+  <svg x="24" y="19" width="80" height="90" viewBox="0 0 201 226">
+    <path d="M0.5 0C0.5 55.2285 45.2715 100 100.5 100C155.7285 100 200.5 55.2285 200.5 0Z" fill="white"/>
+    <path d="M100.5 0V100C155.7285 100 200.5 55.2285 200.5 0Z" fill="#D0D1D3"/>
+    <path d="M194.7809 33.3333H6.2191C19.5535 71.0487 54.0815 97.1883 94 99.7885V213H57C53.4101 213 50.5 215.9101 50.5 219.5C50.5 223.0899 53.4101 226 57 226H144C147.5899 226 150.5 223.0899 150.5 219.5C150.5 215.9101 147.5899 213 144 213H107V99.7885C146.9185 97.1883 181.4465 71.0487 194.7809 33.3333Z" fill="#FFA01B"/>
+    <path d="M194.7809 33.3333H100.5V226H144C147.5899 226 150.5 223.0899 150.5 219.5C150.5 215.9101 147.5899 213 144 213H107V99.7885C146.9185 97.1883 181.4465 71.0487 194.7809 33.3333Z" fill="#EA772F"/>
+  </svg>
+</svg>

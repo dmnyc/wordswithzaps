@@ -51,6 +51,23 @@ export function findStartedRematch(
   );
 }
 
+/** The newest unfinished game with this player, if there is one. */
+export function findOpenGameWith(
+  games: GameSummary[],
+  opponentPubkey: string,
+): GameSummary | undefined {
+  return games
+    .filter(
+      (game) =>
+        !isGameEnded(game) &&
+        (game.opponentPubkey === opponentPubkey || game.players.includes(opponentPubkey)),
+    )
+    .sort(
+      (a, b) =>
+        normalizeTimestampSeconds(b.updatedAt) - normalizeTimestampSeconds(a.updatedAt),
+    )[0];
+}
+
 export interface GameScorePreview {
   myScore: number;
   opponentScore: number;
