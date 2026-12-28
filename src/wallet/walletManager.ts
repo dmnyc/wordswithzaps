@@ -5,6 +5,7 @@
  * Routes operations to Spark (embedded) or Bitcoin Connect (external).
  */
 
+import { PaymentUnconfirmedError } from "./paymentOutcome";
 import { gameAddressOf, gameIdFromAddress } from "../nostr/threadReply";
 import { fetchLnurl } from "./lnurlFetch";
 import {
@@ -772,7 +773,23 @@ export async function refreshBalance(
 /**
  * Send a payment via the active wallet
  */
+let paymentsInFlight = 0;
+
+/** Whether a payment is on its way. Its result shouldn't be closed out of sight. */
+export const isPaymentInFlight = (): boolean => paymentsInFlight > 0;
+
 export async function sendPayment(
+  ...args: Parameters<typeof sendWithWallet>
+): ReturnType<typeof sendWithWallet> {
+  paymentsInFlight++;
+  try {
+    return await sendWithWallet(...args);
+  } finally {
+    paymentsInFlight--;
+  }
+}
+
+async function sendWithWallet(
   invoice: string,
   metadata?: {
     amount?: number;
@@ -781,7 +798,13 @@ export async function sendPayment(
     /** Optional USDB decimal amount (e.g. "5.00") when sending USDB to a Spark address */
     usdbAmount?: string;
   },
-): Promise<{ success: boolean; preimage?: string; error?: string }> {
+): Promise<{
+  success: boolean;
+  preimage?: string;
+  error?: string;
+  /** It may still go through: not a failure, so don't invite another try. */
+  unconfirmed?: boolean;
+}> {
   const wallet = getActiveWallet();
 
   // Try BitcoinConnect if no embedded wallet
@@ -809,7 +832,7 @@ export async function sendPayment(
         return { success: true, preimage: result.preimage };
       } catch (e) {
         const error = e instanceof Error ? e.message : "Payment failed";
-        return { success: false, error };
+        return { success: false, error, ...(e instanceof PaymentUnconfirmedError && { unconfirmed: true }) };
       }
     }
     return { success: false, error: "No wallet connected" };
@@ -880,7 +903,7 @@ export async function sendPayment(
   } catch (e) {
     const error = e instanceof Error ? e.message : "Payment failed";
     console.error("[WalletManager] Payment failed:", e);
-    return { success: false, error };
+    return { success: false, error, ...(e instanceof PaymentUnconfirmedError && { unconfirmed: true }) };
   } finally {
     setWalletLoading(false);
   }
@@ -1110,6 +1133,7 @@ export async function zapUser(params: ZapParams): Promise<string> {
   });
 
   if (!result.success) {
+    if (result.unconfirmed) throw new PaymentUnconfirmedError();
     throw new Error(result.error || "Payment failed");
   }
 

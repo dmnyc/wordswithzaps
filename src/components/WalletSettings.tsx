@@ -94,6 +94,7 @@ import {
 } from "react-icons/tb";
 import {
   sendPayment,
+  isPaymentInFlight,
   createInvoice,
   createUsdbInvoice,
   getSparkReceiveAddress,
@@ -266,6 +267,13 @@ function FundsView({
   onToast,
 }: FundsViewProps) {
   const [subView, setSubView] = useState<FundsSubView>(initialSubView);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -513,9 +521,12 @@ function FundsView({
       if (result.success) {
         onToast?.("Payment sent!", "success");
         onBalanceChange?.();
-        onBack();
+        if (mounted.current) onBack();
       } else {
-        setError(result.error || "Payment failed");
+        const message = result.error || "Payment failed";
+        // Said here if the screen is still open, otherwise as a toast.
+        if (mounted.current) setError(message);
+        else onToast?.(message, result.unconfirmed ? "info" : "error");
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : "Payment failed";
@@ -1678,6 +1689,8 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       if (document.querySelector("[data-wwz-overlay]")) return;
+      // Closing now would hide how the payment went.
+      if (isPaymentInFlight()) return;
       if (walletToRemove || backupToDelete) return;
       if (ownAddressAsk) {
         setOwnAddressAsk(null);
@@ -2461,7 +2474,8 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       onClick={(e) => {
         if (
           e.target === e.currentTarget &&
-          !document.querySelector("[data-wwz-overlay]")
+          !document.querySelector("[data-wwz-overlay]") &&
+          !isPaymentInFlight()
         ) {
           onClose();
         }

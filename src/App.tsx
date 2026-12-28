@@ -311,7 +311,7 @@ function App() {
       });
       if (!result.success) {
         const message = result.error || "Zap failed";
-        showToast(message, "error");
+        showToast(message, result.unconfirmed ? "info" : "error");
         throw new Error(message);
       }
       if (zapAnimationAllowed()) setShowZapAnimation(true);
