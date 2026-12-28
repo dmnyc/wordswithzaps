@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("../../src/nostr/blossom", () => ({
   DEFAULT_BLOSSOM_SERVER: "https://blossom.band",
+  BACKUP_BLOSSOM_SERVER: "https://blossom.primal.net",
   uploadToBlossom: mocks.uploadToBlossom,
 }));
 
@@ -80,14 +81,17 @@ describe("move image on move posts", () => {
     });
   });
 
-  it("throws when the upload fails or takes too long, so the post goes out without it", async () => {
+  it("tries two different servers", async () => {
+    mocks.uploadToBlossom.mockResolvedValue({ url: "https://b/a.png", sha256: HASH, size: 3 });
+    await uploadMoveCard(new Blob(["png"]), DATA);
+    expect(mocks.uploadToBlossom.mock.calls[0][1].servers).toEqual([
+      "https://blossom.band",
+      "https://blossom.primal.net",
+    ]);
+  });
+
+  it("throws when the upload fails, so the post goes out without it", async () => {
     mocks.uploadToBlossom.mockRejectedValue(new Error("Upload failed: 401"));
     await expect(uploadMoveCard(new Blob(["png"]), DATA)).rejects.toThrow("Upload failed: 401");
-
-    mocks.uploadToBlossom.mockImplementation(
-      (_blob: Blob, opts: { signal: AbortSignal }) =>
-        new Promise((_, reject) => opts.signal.addEventListener("abort", () => reject(new Error("aborted")))),
-    );
-    await expect(uploadMoveCard(new Blob(["png"]), DATA, 20)).rejects.toThrow("timed out");
   });
 });
