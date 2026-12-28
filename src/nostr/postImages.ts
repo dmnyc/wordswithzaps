@@ -1,6 +1,6 @@
 /**
  * Uploading the pictures in a reply, at Post or one at a time before it: to your own Blossom servers
- * (the kind 10063 list, BUD-03) in order, then blossom.band.
+ * (the kind 10063 list, BUD-03) in order, then ours.
  */
 import { extensionFor } from "../composer/imagePrep";
 import {
@@ -11,7 +11,7 @@ import {
 } from "../composer/stagedImages";
 import { canvasReadbackWorks } from "../utils/canvasReadback";
 import { mediaKind } from "../utils/noteContent";
-import { DEFAULT_BLOSSOM_SERVER, uploadToBlossom } from "./blossom";
+import { BACKUP_BLOSSOM_SERVER, DEFAULT_BLOSSOM_SERVER, uploadToBlossom } from "./blossom";
 import { fetchOwnEvents, getCurrentUser } from "./client";
 import { imageBlurhash, type MediaAttachment } from "./moveCardPost";
 
@@ -71,7 +71,7 @@ export function withImageExtension(url: string, mime: string): string {
 
 async function uploadServers(): Promise<string[]> {
   const own = await ownBlossomServers();
-  return [...own.filter((s) => s !== DEFAULT_BLOSSOM_SERVER), DEFAULT_BLOSSOM_SERVER];
+  return [...new Set([...own, DEFAULT_BLOSSOM_SERVER, BACKUP_BLOSSOM_SERVER])];
 }
 
 type Uploaded = NonNullable<StagedImage["uploaded"]>;

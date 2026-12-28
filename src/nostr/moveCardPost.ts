@@ -11,7 +11,7 @@ import {
   type MoveCardData,
 } from "../utils/moveCard";
 import { encode as encodeBlurhash } from "blurhash";
-import { DEFAULT_BLOSSOM_SERVER, uploadToBlossom } from "./blossom";
+import { BACKUP_BLOSSOM_SERVER, DEFAULT_BLOSSOM_SERVER, uploadToBlossom } from "./blossom";
 
 export interface MediaAttachment {
   url: string;
@@ -25,7 +25,8 @@ export interface MediaAttachment {
   blurhash?: string;
 }
 
-const UPLOAD_TIMEOUT_MS = 30000;
+/** How long each server gets. */
+const UPLOAD_TIMEOUT_MS = 20000;
 
 /**
  * Upload the move image the player already saw in the preview. Throws if the
@@ -42,40 +43,31 @@ export function uploadMoveCard(
 
 /**
  * Upload any snapshot (move, challenge or result card, all 1200×630) the
- * player already saw. A failed upload is tried once more with the same
- * signature. Throws if that fails too or it times out, like uploadMoveCard.
+ * player already saw. If the first server fails, a second one is tried with
+ * the same signature. Throws if that fails too, like uploadMoveCard.
  */
 export async function uploadSnapshot(
   png: Blob,
   info: { description: string; alt: string },
   timeoutMs: number = UPLOAD_TIMEOUT_MS,
 ): Promise<MediaAttachment> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const [blob, blurhash] = await Promise.all([
-      uploadToBlossom(png, {
-        servers: [DEFAULT_BLOSSOM_SERVER, DEFAULT_BLOSSOM_SERVER],
-        description: info.description,
-        signal: controller.signal,
-      }),
-      imageBlurhash(png),
-    ]);
-    return {
-      url: blob.url,
-      sha256: blob.sha256,
-      size: blob.size || png.size,
-      mime: "image/png",
-      dim: `${MOVE_CARD_WIDTH}x${MOVE_CARD_HEIGHT}`,
-      alt: info.alt,
-      blurhash,
-    };
-  } catch (err) {
-    if (controller.signal.aborted) throw new Error("the upload timed out");
-    throw err;
-  } finally {
-    clearTimeout(timer);
-  }
+  const [blob, blurhash] = await Promise.all([
+    uploadToBlossom(png, {
+      servers: [DEFAULT_BLOSSOM_SERVER, BACKUP_BLOSSOM_SERVER],
+      description: info.description,
+      serverMs: timeoutMs,
+    }),
+    imageBlurhash(png),
+  ]);
+  return {
+    url: blob.url,
+    sha256: blob.sha256,
+    size: blob.size || png.size,
+    mime: "image/png",
+    dim: `${MOVE_CARD_WIDTH}x${MOVE_CARD_HEIGHT}`,
+    alt: info.alt,
+    blurhash,
+  };
 }
 
 /** Width of the image the blurhash is computed from (height keeps the ratio). */

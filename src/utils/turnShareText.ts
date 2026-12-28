@@ -26,7 +26,7 @@ export interface TurnShareSummary {
  */
 function announceAchievement(summary: TurnShareSummary): { before: string; after: string } {
   if (summary.bingo) {
-    return { before: "⚡️ ZAPATHON! ", after: `, using all 7 tiles for a +${BINGO_BONUS} bonus` };
+    return { before: "⚡️ #ZAPATHON! ", after: `, using all 7 tiles for a +${BINGO_BONUS} bonus` };
   }
   const bonusWords = (summary.bonusWords ?? []).map((w) => w.toUpperCase());
   if (bonusWords.includes(summary.word.toUpperCase())) {

@@ -9,6 +9,8 @@ import { NDKEvent } from "@nostr-dev-kit/ndk";
 import { getNDK } from "./client";
 
 export const DEFAULT_BLOSSOM_SERVER = "https://blossom.band";
+/** Tried when the default server refuses an image or can't be reached. */
+export const BACKUP_BLOSSOM_SERVER = "https://blossom.primal.net";
 const BLOSSOM_AUTH_KIND = 24242;
 const AUTH_LIFETIME_S = 5 * 60;
 
@@ -92,11 +94,18 @@ const serverTimeoutMs = (bytes: number) => Math.min(120_000, 30_000 + bytes / 50
 
 /**
  * Upload a blob with the signed-in user's key. One signature covers every
- * server: they're tried in order until one takes it.
+ * server: they're tried in order until one takes it. If none does, the error
+ * says what each one answered.
  */
 export async function uploadToBlossom(
   blob: Blob,
-  options: { servers?: string[]; description?: string; signal?: AbortSignal } = {},
+  options: {
+    servers?: string[];
+    description?: string;
+    signal?: AbortSignal;
+    /** How long each server gets, instead of a limit that grows with the file. */
+    serverMs?: number;
+  } = {},
 ): Promise<BlobDescriptor> {
   const servers = options.servers?.length ? options.servers : [DEFAULT_BLOSSOM_SERVER];
   const bytes = await blob.arrayBuffer();
@@ -104,11 +113,14 @@ export async function uploadToBlossom(
   const authorization = await signAuth(
     blossomUploadAuth(sha256, options.description ?? "Upload image"),
   );
-  let failure: unknown;
+  const failures: string[] = [];
   for (const server of servers) {
     // Only a list needs a limit per server; a caller's own signal still applies.
     const timer = new AbortController();
-    const timeout = setTimeout(() => timer.abort(), serverTimeoutMs(blob.size));
+    const timeout = setTimeout(
+      () => timer.abort(),
+      options.serverMs ?? serverTimeoutMs(blob.size),
+    );
     const stop = () => timer.abort();
     options.signal?.addEventListener("abort", stop);
     try {
@@ -123,17 +135,23 @@ export async function uploadToBlossom(
         signal: timer.signal,
       });
       if (!response.ok) {
-        const reason = response.headers.get("x-reason");
-        throw new Error(`Upload failed: ${response.status}${reason ? ` (${reason})` : ""}`);
+        const reason = response.headers.get("x-reason")?.slice(0, 60);
+        throw new Error(`${response.status}${reason ? ` (${reason})` : ""}`);
       }
       return checkDescriptor(await response.json(), sha256);
     } catch (err) {
       if (options.signal?.aborted) throw err;
-      failure = timer.signal.aborted ? new Error("Upload failed: it took too long") : err;
+      const reason = timer.signal.aborted
+        ? "it took too long"
+        : err instanceof TypeError
+          ? "no connection" // what fetch throws when it gets no answer
+          : String(err instanceof Error ? err.message : err).replace(/^Upload failed: /, "");
+      console.warn(`[Blossom] ${server} didn't take the upload:`, err);
+      failures.push(servers.length > 1 ? `${new URL(server).host}: ${reason}` : reason);
     } finally {
       clearTimeout(timeout);
       options.signal?.removeEventListener("abort", stop);
     }
   }
-  throw failure;
+  throw new Error(`Upload failed: ${failures.join(", ")}`);
 }
