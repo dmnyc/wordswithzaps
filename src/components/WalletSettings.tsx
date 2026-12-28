@@ -65,8 +65,8 @@ import { getCurrentUser } from "../nostr/client";
 import {
   fetchProfile,
   getCachedProfile,
-  updateProfileLightningAddress,
 } from "../nostr/profiles";
+import { updateProfileLightningAddress } from "../nostr/profileEdit";
 import {
   getBalanceHidden,
   setBalanceHidden,

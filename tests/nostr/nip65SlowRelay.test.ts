@@ -2,8 +2,9 @@ import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import { DummyNostrRelay } from "../helpers/dummyRelay";
 
-const { dummyRelays } = vi.hoisted(() => ({
+const { dummyRelays, directories } = vi.hoisted(() => ({
   dummyRelays: [] as string[],
+  directories: [] as string[],
 }));
 
 vi.mock("../../src/types/nostr", async (importOriginal) => {
@@ -11,7 +12,7 @@ vi.mock("../../src/types/nostr", async (importOriginal) => {
   return {
     ...actual,
     DEFAULT_RELAYS: dummyRelays,
-    METADATA_RELAYS: dummyRelays,
+    METADATA_RELAYS: directories,
   };
 });
 
@@ -40,6 +41,7 @@ describe("NIP-65 status check waits for every connected relay", () => {
     const urls = await Promise.all([fastA.start(), fastB.start(), slow.start()]);
     slow.reqDelayMs = 1500;
     dummyRelays.splice(0, dummyRelays.length, ...urls);
+    directories.splice(0, directories.length, urls[2]);
     await initializeNDK({ relays: urls, autoConnect: true });
     await ensureNDK();
   }, 15000);
@@ -111,6 +113,15 @@ describe("NIP-65 status check waits for every connected relay", () => {
       timeoutMs: 5000,
     });
     expect(result.status).toBe("none");
+  }, 10000);
+
+  it("doesn't take the big relays' word that there's no list when no directory answered", async () => {
+    clearRelayCache();
+    const pubkey = getPublicKey(generateSecretKey());
+    directories.splice(0, directories.length, "ws://127.0.0.1:9");
+    const result = await checkNip65RelayListStatus(pubkey, { force: true, timeoutMs: 5000 });
+    directories.splice(0, directories.length, dummyRelays[2]);
+    expect(result.status).toBe("unreachable");
   }, 10000);
 });
 

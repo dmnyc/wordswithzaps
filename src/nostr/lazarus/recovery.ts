@@ -48,20 +48,34 @@ export interface RecoveryScan extends LazarusRanking {
   olderCursors: Record<string, number>;
 }
 
-function relayConfig(): LazarusRelayConfig {
+function relayConfig(graceMs?: number): LazarusRelayConfig {
   return {
+    graceMs,
     defaultRelays: DEFAULT_RELAYS,
     archivalRelays: [...LAZARUS_ARCHIVAL_RELAYS, ...METADATA_RELAYS],
   };
 }
 
+export interface ScanOptions {
+  /** Don't wait out dead relays: once one of yours answered, the rest get this long. */
+  graceMs?: number;
+}
+
 export async function scanVersions(
   kind: LazarusKind,
   pubkey: string,
+  { graceMs }: ScanOptions = {},
 ): Promise<RecoveryScan> {
-  const config = relayConfig();
+  const config = relayConfig(graceMs);
   const plan = await getLazarusScanPlan(pubkey, config);
-  const found = await fetchLazarusVersionsFrom(kind, pubkey, plan.relays, config);
+  const found = await fetchLazarusVersionsFrom(
+    kind,
+    pubkey,
+    plan.relays,
+    config,
+    undefined,
+    plan.write,
+  );
   const outcomes = Object.values(found.outcomes);
   const answered = outcomes.filter((outcome) => outcome === "answered").length;
   // No answer at all is a failed scan, not an empty history.
@@ -139,6 +153,7 @@ export function restoreVersion(
   chosen: Event,
   reviewed: Event | undefined,
   onStep?: (step: string) => void,
+  { graceMs }: ScanOptions = {},
 ): Promise<RestoreResult> {
   // In the same queue as follow and mute, so neither overwrites the other.
   return serialized(async () => {
@@ -162,7 +177,7 @@ export function restoreVersion(
     if (writeRelays.length === 0) {
       writeRelays = (await getLazarusScanPlan(pubkey, relayConfig())).write;
     }
-    const answers = await readLazarusCurrent(kind, pubkey, writeRelays);
+    const answers = await readLazarusCurrent(kind, pubkey, writeRelays, { graceMs });
     const check = checkLazarusCurrent(reviewed, undefined, answers);
     if (check.status !== "proceed") return check;
 
@@ -192,12 +207,12 @@ export function restoreVersion(
       ...scan.respondingRelays,
       ...DEFAULT_RELAYS,
       ...METADATA_RELAYS,
-    ]);
+    ], undefined, graceMs);
     if (!outcome.accepted) {
       throw new Error("None of your relays accepted it, so nothing changed.");
     }
     if (kind === 3) {
-      applyFollowList(pubkey, signed.tags);
+      applyFollowList(pubkey, signed.tags, signed.created_at);
     } else {
       const profile = parseProfile(pubkey, signed.content);
       if (profile) cacheProfile(profile);

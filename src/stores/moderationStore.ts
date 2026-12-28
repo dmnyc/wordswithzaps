@@ -28,6 +28,9 @@ interface StoredModeration {
   /** Decrypted from the list's content. */
   privateTags: string[][];
   follows?: string[];
+  /** When each held list was made; an older one from a relay is ignored. */
+  mutesAt?: number;
+  followsAt?: number;
 }
 
 const muteOf = (s: StoredModeration | null) =>
@@ -109,11 +112,15 @@ export async function loadModeration(pubkey: string): Promise<void> {
 
   // Loaded lazily so the store itself stays free of NDK (and testable).
   const { fetchLatestList, decryptOwnList } = await import("../nostr/moderation");
-  const [muteEvent, followEvent] = await Promise.all([
+  const [latestMutes, latestFollows] = await Promise.all([
     fetchLatestList(pubkey, 10000).catch(() => null),
     fetchLatestList(pubkey, 3).catch(() => null),
   ]);
   if (token !== loadToken) return;
+  // A relay that's behind mustn't bring back a list this device has replaced.
+  const muteEvent = latestMutes && latestMutes.createdAt >= (stored?.mutesAt ?? 0) ? latestMutes : null;
+  const followEvent =
+    latestFollows && latestFollows.createdAt >= (stored?.followsAt ?? 0) ? latestFollows : null;
 
   const next: StoredModeration = { publicTags: [], privateTags: [], ...stored };
   if (muteEvent) {
@@ -141,8 +148,10 @@ export async function loadModeration(pubkey: string): Promise<void> {
     next.muteListId = current ? muteEvent.id : stored?.muteListId;
     next.publicTags = muteEvent.tags;
     next.privateTags = privateTags;
+    next.mutesAt = muteEvent.createdAt;
   }
   if (followEvent) {
+    next.followsAt = followEvent.createdAt;
     next.follows = followEvent.tags
       .filter((t) => t[0] === "p" && /^[0-9a-f]{64}$/.test(t[1] ?? ""))
       .map((t) => t[1]);
@@ -157,11 +166,18 @@ export async function loadModeration(pubkey: string): Promise<void> {
 }
 
 /** Entries this device holds for your lists, for the fail-closed check before a write. */
-export function heldListEntries(pubkey: string): { follows: number; mutes: number } {
+export function heldListEntries(pubkey: string): {
+  follows: number;
+  mutes: number;
+  followsAt?: number;
+  mutesAt?: number;
+} {
   const stored = readStored(pubkey);
   return {
     follows: stored?.follows?.length ?? 0,
     mutes: (stored?.publicTags.length ?? 0) + (stored?.privateTags.length ?? 0),
+    followsAt: stored?.followsAt,
+    mutesAt: stored?.mutesAt,
   };
 }
 
@@ -181,10 +197,11 @@ function applyStored(pubkey: string, update: (s: StoredModeration) => StoredMode
   }
 }
 
-export function applyFollowList(pubkey: string, tags: string[][]) {
+export function applyFollowList(pubkey: string, tags: string[][], createdAt?: number) {
   applyStored(pubkey, (s) => ({
     ...s,
     follows: tags.filter((t) => t[0] === "p" && /^[0-9a-f]{64}$/.test(t[1] ?? "")).map((t) => t[1]),
+    followsAt: createdAt ?? s.followsAt,
   }));
 }
 
@@ -193,6 +210,13 @@ export function applyMuteList(
   listId: string,
   publicTags: string[][],
   privateTags: string[][],
+  createdAt?: number,
 ) {
-  applyStored(pubkey, (s) => ({ ...s, muteListId: listId, publicTags, privateTags }));
+  applyStored(pubkey, (s) => ({
+    ...s,
+    muteListId: listId,
+    publicTags,
+    privateTags,
+    mutesAt: createdAt ?? s.mutesAt,
+  }));
 }

@@ -47,14 +47,22 @@ describe("mute list edits", () => {
 
 describe("fail-closed reads", () => {
   it("trusts a missing list only for a profile with nothing held on this device", () => {
-    expect(readLooksSafe({ found: false, entries: 0, hasProfile: true, heldEntries: 0 })).toBe(true);
-    expect(readLooksSafe({ found: false, entries: 0, hasProfile: false, heldEntries: 0 })).toBe(false);
-    expect(readLooksSafe({ found: false, entries: 0, hasProfile: true, heldEntries: 12 })).toBe(false);
+    expect(readLooksSafe({ ownRelayAnswered: true, found: false, entries: 0, hasProfile: true, heldEntries: 0 })).toBe(true);
+    expect(readLooksSafe({ ownRelayAnswered: true, found: false, entries: 0, hasProfile: false, heldEntries: 0 })).toBe(false);
+    expect(readLooksSafe({ ownRelayAnswered: true, found: false, entries: 0, hasProfile: true, heldEntries: 12 })).toBe(false);
   });
 
   it("refuses a list that reads as empty when this device holds entries", () => {
-    expect(readLooksSafe({ found: true, entries: 0, hasProfile: true, heldEntries: 5 })).toBe(false);
-    expect(readLooksSafe({ found: true, entries: 3, hasProfile: false, heldEntries: 5 })).toBe(true);
+    expect(readLooksSafe({ ownRelayAnswered: true, found: true, entries: 0, hasProfile: true, heldEntries: 5 })).toBe(false);
+    expect(readLooksSafe({ ownRelayAnswered: true, found: true, entries: 3, hasProfile: false, heldEntries: 5 })).toBe(true);
+  });
+
+  it("refuses a list older than the one this device holds, or that none of your relays confirmed", () => {
+    const read = { found: true, entries: 40, hasProfile: true, heldEntries: 50, createdAt: 100, ownRelayAnswered: true };
+    expect(readLooksSafe({ ...read, heldAt: 101 })).toBe(false);
+    expect(readLooksSafe({ ...read, heldAt: 100 })).toBe(true);
+    expect(readLooksSafe(read)).toBe(true);
+    expect(readLooksSafe({ ...read, ownRelayAnswered: false })).toBe(false);
   });
 
   it("dates the new list after the one it replaces", () => {

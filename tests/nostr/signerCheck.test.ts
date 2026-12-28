@@ -15,7 +15,7 @@ const { decryptOwnList } = vi.hoisted(() => ({ decryptOwnList: vi.fn() }));
 vi.mock("../../src/nostr/moderation", () => ({
   decryptOwnList,
   fetchLatestList: async (_pk: string, kind: number) =>
-    kind === 10000 ? { id: "list1", tags: [["p", "c".repeat(64)]], content: "cipher" } : null,
+    kind === 10000 ? { id: "list1", tags: [["p", "c".repeat(64)]], content: "cipher", createdAt: 1 } : null,
 }));
 
 import {
