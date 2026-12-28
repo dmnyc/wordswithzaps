@@ -82,12 +82,12 @@ import {
   TbArrowDownLeft,
   TbArrowLeft,
   TbArrowUpRight,
+  TbBoltFilled,
   TbCheck,
   TbChevronDown,
   TbCopy,
   TbEye,
   TbEyeOff,
-  TbPuzzle,
   TbRefresh,
   TbSettings,
   TbShieldCheck,
@@ -113,6 +113,26 @@ import { opponentsOf, zapKindOf } from "../utils/zapKind";
 const HISTORY_POLL_MS = 3000;
 const readSparkHistorySync = () => getSparkState().historySync;
 const readSparkHistoryVersion = () => getSparkState().historyVersion;
+
+/** The extension's own logo, or a bolt when it can't be shown. */
+function ExtensionLogo({ name }: { name: string }) {
+  const [missing, setMissing] = useState(false);
+  if (missing) {
+    return (
+      <div className="wallet-extension-logo bolt">
+        <TbBoltFilled aria-hidden="true" />
+      </div>
+    );
+  }
+  return (
+    <img
+      src={`/assets/${name.toLowerCase()}.svg`}
+      alt=""
+      className="wallet-extension-logo"
+      onError={() => setMissing(true)}
+    />
+  );
+}
 
 interface WalletSettingsProps {
   onClose: () => void;
@@ -2446,6 +2466,9 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
     );
   }
 
+  // Sidecar or Coaster pays: its balance looks like any other wallet's.
+  const showExtensionFrame = view === "main" && !hasConnectedWallet && Boolean(extensionName);
+  const extensionBalanceMasked = hideBalance || state.balance === undefined;
   const showPinnedBalanceFrame =
     hasConnectedWallet &&
     (view === "main" ||
@@ -2508,10 +2531,10 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       }}
     >
       <div
-        className={`wallet-settings-modal t-overlay-panel-in${showPinnedBalanceFrame ? " wallet-home-modal" : ""}`}
+        className={`wallet-settings-modal t-overlay-panel-in${showPinnedBalanceFrame ? " wallet-home-modal" : showExtensionFrame ? " wallet-home-modal extension" : ""}`}
       >
         {/* Top bar when disconnected */}
-        {!showPinnedBalanceFrame && (
+        {!showPinnedBalanceFrame && !showExtensionFrame && (
           <div className="wallet-subview-header">
             {view !== "main" ? (
               <button
@@ -2754,10 +2777,75 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
           </div>
         )}
 
+        {showExtensionFrame && extensionName && (
+          <div className="wallet-balance-frame">
+            <div className="wallet-frame-top">
+              <div className="wallet-hero-balance">
+                <div className="wallet-hero-primary">
+                  {!extensionBalanceMasked && (
+                    <img src="/assets/bolt-yellow.svg" alt="" className="wallet-hero-bolt" />
+                  )}
+                  <span className={`wallet-hero-amount${extensionBalanceMasked ? " masked" : ""}`}>
+                    {extensionBalanceMasked
+                      ? "\u2022\u2022\u2022\u2022"
+                      : (state.balance ?? 0).toLocaleString()}
+                  </span>
+                  <span className="wallet-hero-unit">sats</span>
+                </div>
+              </div>
+              <div className="wallet-frame-actions">
+                <button
+                  type="button"
+                  className="wallet-icon-btn"
+                  onClick={() => {
+                    setBalanceHidden(!extensionBalanceMasked);
+                    // Not shared yet: the extension asks.
+                    if (state.balance === undefined) void readExtensionBalance("player");
+                  }}
+                  aria-label={extensionBalanceMasked ? "Show balance" : "Hide balance"}
+                  title={extensionBalanceMasked ? "Show balance" : "Hide balance"}
+                >
+                  {extensionBalanceMasked ? <TbEyeOff /> : <TbEye />}
+                </button>
+                {state.balance !== undefined && (
+                  <button
+                    type="button"
+                    className={`wallet-icon-btn${refreshingWallet ? " is-spinning" : ""}`}
+                    onClick={handleRefreshAll}
+                    disabled={refreshingWallet}
+                    aria-label="Refresh balance"
+                    title="Refresh balance"
+                  >
+                    <TbRefresh />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="wallet-icon-btn"
+                  onClick={onClose}
+                  aria-label="Close wallet"
+                  title="Close"
+                >
+                  <TbX />
+                </button>
+              </div>
+            </div>
+            <div className="wallet-extension-bar">
+              <ExtensionLogo key={extensionName} name={extensionName} />
+              <div>
+                <span className="wallet-extension-name">{extensionName}</span>
+                <span className="wallet-extension-how">Auto-connected via WebLN</span>
+              </div>
+            </div>
+          </div>
+        )}
+
         <div
           ref={scrollContainerRef}
           className={
-            showPinnedBalanceFrame ? "wallet-scroll" : "wallet-disconnected-body"
+            showPinnedBalanceFrame || showExtensionFrame
+              ? "wallet-scroll"
+              : "wallet-disconnected-body"
           }
           onScroll={
             showPinnedBalanceFrame
@@ -3149,42 +3237,11 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
         {/* Disconnected Home: Connect a Wallet */}
         {view === "main" && !hasConnectedWallet && (
           <>
-            <h2>{extensionName ? "Your Wallet" : "Connect a Wallet"}</h2>
+            {!extensionName && <h2>Connect a Wallet</h2>}
 
             {error && <div className="wallet-error">{error}</div>}
             {backupStatus && (
               <div className="wallet-success">{backupStatus}</div>
-            )}
-
-            {extensionName && (
-              <div className="wallet-section">
-                <div className="wallet-item active">
-                  <div className="wallet-item-icon nwc">
-                    <TbPuzzle aria-hidden="true" />
-                  </div>
-                  <div className="wallet-item-info">
-                    <div className="wallet-item-title-row">
-                      <span className="wallet-item-name">{extensionName}</span>
-                    </div>
-                    <span className="wallet-item-type">
-                      {state.balance === undefined
-                        ? "Ready to zap"
-                        : `${state.balance.toLocaleString()} sats`}
-                    </span>
-                  </div>
-                  {state.balance === undefined && (
-                    <div className="wallet-item-actions">
-                      <button
-                        type="button"
-                        className="wallet-btn-small primary"
-                        onClick={() => void readExtensionBalance("player")}
-                      >
-                        Show balance
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
             )}
 
             <div className="wallet-section">

@@ -6,6 +6,8 @@ import {
   gamePageUrl,
   gamePlayers,
   injectGamePreview,
+  injectInvitePreview,
+  inviterName,
   isPreviewBot,
   pickGamePreview,
   previewDescription,
@@ -199,5 +201,29 @@ describe("injectGamePreview", () => {
 
   it("escapes the page link in the fallback page", () => {
     expect(fallbackHtml('https://x/?a="<b>')).toContain('href="https://x/?a=&quot;&lt;b&gt;"');
+  });
+});
+
+describe("invite previews", () => {
+  const profile = (created_at: number, content: string) =>
+    ev({ kind: 0, pubkey: A, created_at, content });
+
+  it("uses the newest profile's name", () => {
+    const profiles = [
+      profile(2, JSON.stringify({ name: "theo", display_name: " Theo\nS " })),
+      profile(1, JSON.stringify({ name: "old" })),
+    ];
+    expect(inviterName(profiles, A)).toBe("Theo S");
+    expect(inviterName([profile(1, "not json")], A)).toBeNull();
+    expect(inviterName([profile(1, "{}")], A)).toBeNull();
+    expect(inviterName([], A)).toBeNull();
+  });
+
+  it("names the inviter in the title, as plain text", () => {
+    const out = injectInvitePreview(INDEX, `$'"<b>`, "https://wordswithzaps.top/with/theo");
+    const title = "$'&quot;&lt;b&gt; invited you to play Words With Zaps";
+    expect(out).toContain(`<meta property="og:title" content="${title}" />`);
+    expect(out).toContain(`<meta name="twitter:title" content="${title}" />`);
+    expect(out).toContain("wwz_social_image.png");
   });
 });

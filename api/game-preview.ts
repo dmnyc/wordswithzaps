@@ -12,6 +12,9 @@ import {
   gameAddresses,
   gameDTag,
   gameIdFromUrl,
+  SITE_ORIGIN,
+  injectInvitePreview,
+  inviterName,
   gamePageUrl,
   gamePlayers,
   injectGamePreview,
@@ -20,6 +23,7 @@ import {
   type GamePreview,
   type PreviewEvent,
 } from "./_lib/gamePreview.js";
+import { keyOfName, keyOfNpub } from "../src/utils/invite.js";
 
 export const config = { runtime: "nodejs", maxDuration: 15 };
 
@@ -146,6 +150,29 @@ async function loadIndexHtml(origin: string): Promise<string | null> {
   }
 }
 
+async function loadNames(origin: string): Promise<unknown> {
+  try {
+    const res = await fetch(new URL("/.well-known/nostr.json", origin), {
+      signal: AbortSignal.timeout(STEP_TIMEOUT_MS),
+    });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Who an invite link is from, or null when it names no one. */
+async function findInviter(who: string, origin: string): Promise<string | null> {
+  const npubKey = keyOfNpub(who);
+  const pubkey = npubKey ?? keyOfName(await loadNames(origin), who);
+  if (!pubkey) return null;
+  const profiles = await query([...PREVIEW_METADATA_RELAYS, ...PREVIEW_RELAYS.slice(0, 3)], {
+    kinds: [0],
+    authors: [pubkey],
+  });
+  return inviterName(profiles, pubkey) ?? (npubKey ? "A friend" : who);
+}
+
 function html(body: string, cache: string): Response {
   return new Response(body, {
     headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": cache },
@@ -154,6 +181,18 @@ function html(body: string, cache: string): Response {
 
 export async function GET(request: Request): Promise<Response> {
   const url = new URL(request.url);
+  const who = url.searchParams.get("with");
+  if (who) {
+    const pageUrl = `${SITE_ORIGIN}/with/${encodeURIComponent(who)}`;
+    const [index, name] = await Promise.all([
+      loadIndexHtml(url.origin),
+      findInviter(who, url.origin).catch(() => null),
+    ]);
+    const page = index ?? fallbackHtml(pageUrl);
+    if (!name) return html(page, DEFAULT_CACHE);
+    return html(injectInvitePreview(page, name, pageUrl), FOUND_CACHE);
+  }
+
   const gameId = gameIdFromUrl(url);
   const pageUrl = gamePageUrl(gameId);
 
