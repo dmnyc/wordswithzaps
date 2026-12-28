@@ -62,6 +62,8 @@ interface ZapNudgeModalProps {
   /** The move image, drawn on this device and not uploaded until confirm. */
   moveImage?: { src: string; alt: string } | null;
   moveImageStatus: ImageStatus;
+  /** Draws the image when its status is "off". */
+  onDrawMoveImage?: () => void;
   gameThread?: GameThreadState | null;
   /** Rejects with a message to show. */
   onConfirm: (options: {
@@ -140,6 +142,7 @@ export function ZapNudgeModal({
   mentionNames,
   moveImage,
   moveImageStatus,
+  onDrawMoveImage,
   gameThread,
   onConfirm,
   onClose,
@@ -240,6 +243,11 @@ export function ZapNudgeModal({
   const imageReady = moveImageStatus === "ready" && Boolean(moveImage);
   const withImage = hasShare && imageReady && includeImage;
   const waitingForImage = hasShare && includeImage && moveImageStatus === "drawing";
+  const canChooseImage = imageReady || (moveImageStatus === "off" && Boolean(onDrawMoveImage));
+  const chooseImage = (include: boolean) => {
+    setIncludeImage(include);
+    if (include && moveImageStatus === "off") onDrawMoveImage?.();
+  };
   const previewText = withImage ? withMediaLine(shareText, MEDIA_SLOT, gameLink) : shareText;
   const hasAction = hasShare || (zapOn && canZap && walletConnected);
   const confirmLabel = hasZap
@@ -418,7 +426,7 @@ export function ZapNudgeModal({
                 authorPicture={authorPicture}
                 mentionNames={mentionNames}
                 image={withImage ? moveImage : null}
-                onImageToggle={imageReady ? setIncludeImage : undefined}
+                onImageToggle={canChooseImage ? chooseImage : undefined}
                 uploading={isSubmitting}
                 gameLink={gameLink}
               />

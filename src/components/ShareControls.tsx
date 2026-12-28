@@ -150,15 +150,16 @@ export function NotePreview({
   /** Subtitle line under the author name. */
   meta?: string;
 }) {
-  // Each button replaces the other, so keep keyboard focus on the one shown.
-  const toggled = useRef(false);
-  const keepFocus = (button: HTMLButtonElement | null) => {
-    if (!button || !toggled.current) return;
-    toggled.current = false;
+  // Each button replaces the other, so keyboard focus moves to the new one,
+  // even if the image takes a moment to be drawn.
+  const chosen = useRef<boolean | null>(null);
+  const keepFocus = (button: HTMLButtonElement | null, included: boolean) => {
+    if (!button || chosen.current !== included) return;
+    chosen.current = null;
     button.focus({ preventScroll: true });
   };
   const toggleImage = (include: boolean) => {
-    toggled.current = true;
+    chosen.current = include;
     onImageToggle?.(include);
   };
   const parts = text.split(NOTE_PART);
@@ -196,7 +197,7 @@ export function NotePreview({
                   <img src={image.src} alt={image.alt} />
                   {onImageToggle && !uploading && (
                     <button
-                      ref={keepFocus}
+                      ref={(button) => keepFocus(button, true)}
                       type="button"
                       className="note-preview-remove"
                       aria-label={`Remove ${imageName}`}
@@ -244,7 +245,7 @@ export function NotePreview({
       </div>
       {onImageToggle && !image && !uploading && (
         <button
-          ref={keepFocus}
+          ref={(button) => keepFocus(button, false)}
           type="button"
           className="note-preview-add"
           onClick={() => toggleImage(true)}

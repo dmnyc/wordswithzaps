@@ -5,6 +5,7 @@ import { getCurrentUser } from "../nostr/client";
 import { MEDIA_SLOT, uploadSnapshot, withMediaLine } from "../nostr/moveCardPost";
 import { publishPrizePost } from "../nostr/prizeShare";
 import { fetchProfile } from "../nostr/profiles";
+import { getMoveCardsEnabled } from "../settings/appSettings";
 import { CanvasBlockedError, type ImageStatus } from "../utils/canvasReadback";
 import {
   prizeFullName,
@@ -36,7 +37,9 @@ export function PrizeShareModal({ open, tiles, onClose }: PrizeShareModalProps) 
   const [author, setAuthor] = useState<{ name: string; picture: string | null }>({ name: "", picture: null });
   const [image, setImage] = useState<{ png: Blob; src: string; alt: string } | null>(null);
   const [imageStatus, setImageStatus] = useState<ImageStatus>("none");
-  const [includeImage, setIncludeImage] = useState(true);
+  const [includeImage, setIncludeImage] = useState(getMoveCardsEnabled);
+  // Drawn only once it's wanted.
+  const [drawImage, setDrawImage] = useState(includeImage);
   const [posting, setPosting] = useState(false);
   const [posted, setPosted] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,7 +48,8 @@ export function PrizeShareModal({ open, tiles, onClose }: PrizeShareModalProps) 
   useEffect(() => {
     if (!open) return;
     setText(prizesShareText(tiles, link));
-    setIncludeImage(true);
+    setIncludeImage(getMoveCardsEnabled());
+    setDrawImage(getMoveCardsEnabled());
     setPosted(false);
     setError(null);
   }, [open, tiles, link]);
@@ -66,6 +70,11 @@ export function PrizeShareModal({ open, tiles, onClose }: PrizeShareModalProps) 
 
   useEffect(() => {
     if (!open) return;
+    if (!drawImage) {
+      setImage(null);
+      setImageStatus("off");
+      return;
+    }
     let canceled = false;
     let src: string | null = null;
     const playerName = author.name || "A player";
@@ -86,10 +95,14 @@ export function PrizeShareModal({ open, tiles, onClose }: PrizeShareModalProps) 
       canceled = true;
       if (src) URL.revokeObjectURL(src);
     };
-  }, [open, tiles, author.name]);
+  }, [open, tiles, author.name, drawImage]);
 
   const imageReady = imageStatus === "ready" && Boolean(image);
   const withImage = imageReady && includeImage;
+  const chooseImage = (include: boolean) => {
+    setIncludeImage(include);
+    if (include) setDrawImage(true);
+  };
   const empty = text.trim().length === 0;
 
   const handlePost = async () => {
@@ -171,7 +184,7 @@ export function PrizeShareModal({ open, tiles, onClose }: PrizeShareModalProps) 
               authorPicture={author.picture}
               image={withImage ? image : null}
               imageName="image"
-              onImageToggle={imageReady ? setIncludeImage : undefined}
+              onImageToggle={imageReady || imageStatus === "off" ? chooseImage : undefined}
               uploading={posting}
             />
             {imageStatus === "drawing" && <p className="prize-share-note">Drawing the image…</p>}
