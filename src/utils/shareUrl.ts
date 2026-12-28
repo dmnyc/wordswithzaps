@@ -1,3 +1,5 @@
+import { codeOfGame, gameOfUrl, isGamePath } from "./gameCode";
+
 /** The public address every shared link should point to. */
 export const PUBLIC_APP_ORIGIN = "https://wordswithzaps.top";
 
@@ -30,13 +32,33 @@ export function buildShareLink(
   return url.toString();
 }
 
-/** The game a Words With Zaps link opens (`?gameId=`), or null for any other link. */
+/** The public link to a game, as short as it gets. */
+export function buildGameLink(gameId: string): string {
+  const code = codeOfGame(gameId);
+  return code ? `${PUBLIC_APP_ORIGIN}/g/${code}` : buildShareLink({ gameId });
+}
+
+/**
+ * The address bar for an open game, or for the lobby (null). Copying it gives
+ * the short link. Other query params stay.
+ */
+export function addressFor(gameId: string | null, href: string): string {
+  const url = new URL(href);
+  url.searchParams.delete("gameId");
+  url.searchParams.delete("p");
+  const code = gameId && codeOfGame(gameId);
+  if (code) url.pathname = `/g/${code}`;
+  else if (isGamePath(url.pathname)) url.pathname = "/";
+  if (gameId && !code) url.searchParams.set("gameId", gameId);
+  return url.toString();
+}
+
+/** The game a Words With Zaps link opens, or null for any other link. */
 export function gameIdOfLink(url: string): string | null {
   try {
     const u = new URL(url);
     if (!PUBLIC_HOSTS.has(u.hostname.toLowerCase())) return null;
-    const gameId = u.searchParams.get("gameId");
-    return gameId && /^[0-9a-f-]{8,64}$/i.test(gameId) ? gameId : null;
+    return gameOfUrl(u);
   } catch {
     return null;
   }

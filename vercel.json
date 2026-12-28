@@ -4,6 +4,10 @@
     {
       "source": "/nip05/primal.net",
       "destination": "https://primal.net/.well-known/nostr.json"
+    },
+    {
+      "source": "/g/:code",
+      "destination": "/index.html"
     }
   ],
   "redirects": [
