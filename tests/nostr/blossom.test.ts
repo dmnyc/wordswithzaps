@@ -106,6 +106,39 @@ describe("Blossom uploads", () => {
       expect(second).toBe(first);
     });
 
+    it("goes to the next server, and says what each one answered if none takes it", async () => {
+      const servers = ["https://a.example", "https://b.example"];
+      fetchMock
+        .mockResolvedValueOnce(new Response("", { status: 403, headers: { "X-Reason": "Not allowed" } }))
+        .mockImplementationOnce(async (_url: string, init: { headers: Record<string, string> }) =>
+          new Response(JSON.stringify({ url: "https://b.example/x.png", sha256: init.headers["X-SHA-256"], size: 3 })),
+        );
+      expect((await uploadToBlossom(new Blob(["abc"]), { servers })).url).toBe("https://b.example/x.png");
+
+      fetchMock
+        .mockResolvedValueOnce(new Response("", { status: 403, headers: { "X-Reason": "Not allowed" } }))
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      await expect(uploadToBlossom(new Blob(["abc"]), { servers })).rejects.toThrow(
+        "Upload failed: a.example: 403 (Not allowed), b.example: no connection",
+      );
+    });
+
+    it("moves on from a server that never answers", async () => {
+      fetchMock
+        .mockImplementationOnce(
+          (_url: string, init: { signal: AbortSignal }) =>
+            new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(new Error("aborted")))),
+        )
+        .mockImplementationOnce(async (_url: string, init: { headers: Record<string, string> }) =>
+          new Response(JSON.stringify({ url: "https://b.example/x.png", sha256: init.headers["X-SHA-256"], size: 3 })),
+        );
+      const blob = await uploadToBlossom(new Blob(["abc"]), {
+        servers: ["https://a.example", "https://b.example"],
+        serverMs: 20,
+      });
+      expect(blob.url).toBe("https://b.example/x.png");
+    });
+
     it("reports the server's reason when it refuses", async () => {
       fetchMock.mockResolvedValue(
         new Response("no", { status: 413, headers: { "X-Reason": "File too large" } }),

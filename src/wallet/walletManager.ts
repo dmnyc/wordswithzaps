@@ -9,6 +9,7 @@ import { gameAddressOf, gameIdFromAddress } from "../nostr/threadReply";
 import { fetchLnurl } from "./lnurlFetch";
 import {
   applyLocalZapMetadata,
+  extractBolt11AmountMsats,
   recordOutgoingZap,
   sanitizeDescription,
 } from "./zapHistory";
@@ -1001,6 +1002,20 @@ interface LnurlPayInfo {
 }
 
 /**
+ * The recipient's service writes the invoice, and the wallet pays whatever it
+ * says, so only one for exactly the amount asked for is used.
+ */
+function checkInvoiceAmount(invoice: string, amountSats: number): string {
+  const msats = extractBolt11AmountMsats(invoice);
+  if (msats === amountSats * 1000) return invoice;
+  throw new Error(
+    msats === undefined
+      ? "Their wallet's invoice has no amount. No sats were sent."
+      : `Their wallet asked for ${msats / 1000} ${msats === 1000 ? "sat" : "sats"}, not ${amountSats}. No sats were sent.`,
+  );
+}
+
+/**
  * Zap a user (game move notification)
  */
 export async function zapUser(params: ZapParams): Promise<string> {
@@ -1069,7 +1084,7 @@ export async function zapUser(params: ZapParams): Promise<string> {
       );
     }
 
-    invoice = invoiceData.pr;
+    invoice = checkInvoiceAmount(invoiceData.pr, amountSats);
   } else {
     // Regular payment without zap
     const callbackUrl = new URL(lnurlData.callback);
@@ -1084,7 +1099,7 @@ export async function zapUser(params: ZapParams): Promise<string> {
       );
     }
 
-    invoice = invoiceData.pr;
+    invoice = checkInvoiceAmount(invoiceData.pr, amountSats);
   }
 
   // Pay the invoice
@@ -1732,7 +1747,7 @@ async function getInvoiceFromLightningAddress(
     throw new Error("No invoice returned from Lightning address");
   }
 
-  return invoiceData.pr;
+  return checkInvoiceAmount(invoiceData.pr, amountSats);
 }
 
 /**
