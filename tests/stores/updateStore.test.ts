@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   dismissUpdate,
+  getReadyUpdate,
   isNewerVersion,
-  isUpdateReady,
   startUpdateChecks,
 } from "../../src/stores/updateStore";
 
@@ -61,7 +61,7 @@ describe("update checks", () => {
     page.back();
     expect(fetchMock).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(30 * MINUTE);
-    expect(isUpdateReady()).toBe(true);
+    expect(getReadyUpdate()).toBe("2.0.0");
   });
 
   it("checks when you come back to the page, not while it's hidden", async () => {
@@ -71,7 +71,7 @@ describe("update checks", () => {
     page.hidden = false;
     page.back();
     await vi.advanceTimersByTimeAsync(0);
-    expect(isUpdateReady()).toBe(true);
+    expect(getReadyUpdate()).toBe("2.0.0");
     page.back();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -79,11 +79,11 @@ describe("update checks", () => {
   it("stays quiet for a day after it's dismissed", async () => {
     await vi.advanceTimersByTimeAsync(30 * MINUTE);
     dismissUpdate();
-    expect(isUpdateReady()).toBe(false);
+    expect(getReadyUpdate()).toBeNull();
     await vi.advanceTimersByTimeAsync(23 * HOUR);
-    expect(isUpdateReady()).toBe(false);
+    expect(getReadyUpdate()).toBeNull();
     await vi.advanceTimersByTimeAsync(2 * HOUR);
-    expect(isUpdateReady()).toBe(true);
+    expect(getReadyUpdate()).toBe("2.0.0");
   });
 
   it("says nothing when it's current, offline, or gets something else", async () => {
@@ -92,6 +92,6 @@ describe("update checks", () => {
     fetchMock.mockImplementationOnce(async () => new Response("<html>"));
     await vi.advanceTimersByTimeAsync(90 * MINUTE);
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(isUpdateReady()).toBe(false);
+    expect(getReadyUpdate()).toBeNull();
   });
 });

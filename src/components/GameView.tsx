@@ -88,6 +88,11 @@ import {
   ZapathonCelebration,
 } from "./Celebrations";
 import GameOverModal, { type GameZapExchange, type ResultPostTarget } from "./GameOverModal";
+import {
+  PaymentUnconfirmedError,
+  paymentErrorText,
+  paymentErrorTone,
+} from "../wallet/paymentOutcome";
 import { isStealth, useStealth } from "../settings/theme";
 import OpponentMoveCelebration from "./OpponentMoveCelebration";
 import GameRulesModal from "./GameRulesModal";
@@ -1589,8 +1594,7 @@ export function GameView({
             }
             return sendZap().catch((err) => {
               console.warn("Zap failed:", err);
-              const errorMsg = err instanceof Error ? err.message : String(err);
-              onToast?.(`Zap failed: ${errorMsg}`, "error");
+              onToast?.(paymentErrorText(err), paymentErrorTone(err));
             });
           })
         : null;
@@ -1739,8 +1743,7 @@ export function GameView({
         triggerZapAnimation();
         onToast?.(`Sent ${amount} sat${amount === 1 ? "" : "s"}!`, "success");
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Zap failed";
-        onToast?.(`GG zap failed: ${message}`, "error");
+        onToast?.(paymentErrorText(err, "GG zap failed"), paymentErrorTone(err));
         throw err;
       }
     },
@@ -1952,8 +1955,7 @@ export function GameView({
           return true;
         })
         .catch((err) => {
-          const msg = err instanceof Error ? err.message : "Zap failed";
-          onToast?.(`Zap failed: ${msg}`, "error");
+          onToast?.(paymentErrorText(err), paymentErrorTone(err));
           return false;
         });
     },
@@ -2026,8 +2028,9 @@ export function GameView({
             );
           })
           .catch((err) => {
-            const msg = err instanceof Error ? err.message : String(err);
-            onToast?.(`Zap failed: ${msg}`, "error");
+            // It may still arrive: the wait before the next nudge stays.
+            if (err instanceof PaymentUnconfirmedError) anySucceeded = true;
+            onToast?.(paymentErrorText(err), paymentErrorTone(err));
           });
 
       const hadExistingThread = Boolean(gameThread);
@@ -2502,8 +2505,7 @@ export function GameView({
                       );
                     })
                     .catch((err) => {
-                      const msg = err instanceof Error ? err.message : "Zap failed";
-                      onToast?.(`Zap failed: ${msg}`, "error");
+                      onToast?.(paymentErrorText(err), paymentErrorTone(err));
                     });
                 }
           }

@@ -28,6 +28,7 @@ import {
   setBackupConfirmed,
 } from "./storage";
 import type { SparkPayment } from "../../types/wallet";
+import { PAYMENT_FAILED, PaymentUnconfirmedError, paymentInHistory } from "../paymentOutcome";
 
 // --- USDB Stable Balance Constants (Spark Mainnet) ---
 export const USDB_TOKEN_IDENTIFIER =
@@ -426,6 +427,8 @@ async function initWasm(): Promise<void> {
 /**
  * Helper to add timeout to promises
  */
+class SparkTimeoutError extends Error {}
+
 function withTimeout<T>(
   promise: Promise<T>,
   timeoutMs: number,
@@ -437,7 +440,7 @@ function withTimeout<T>(
       setTimeout(
         () =>
           reject(
-            new Error(`${operation} timed out after ${timeoutMs / 1000}s`),
+            new SparkTimeoutError(`${operation} timed out after ${timeoutMs / 1000}s`),
           ),
         timeoutMs,
       ),
@@ -1068,6 +1071,51 @@ export async function parseSparkPaymentInput(
   }
 }
 
+/** How long to wait for a Lightning payment that's on its way. */
+const PENDING_WAIT_MS = 15000;
+const PENDING_CHECK_MS = 1000;
+
+/**
+ * Send a prepared payment and wait to learn how it went. The SDK returns
+ * Lightning payments while they're still pending, and one that times out here
+ * keeps going, so neither is reported as sent or failed until it is.
+ */
+async function sendAndSettle(
+  send: () => Promise<{ payment: Payment }>,
+  invoice: string | undefined,
+  timeoutMs: number,
+): Promise<{ preimage: string }> {
+  const sdk = _sdkInstance;
+  if (!sdk) throw new Error("Spark SDK not initialized");
+
+  let payment: Payment;
+  try {
+    payment = (await withTimeout(send(), timeoutMs, "Payment")).payment;
+  } catch (err) {
+    const outcome = await paymentInHistory(invoice, async () =>
+      (await sdk.listPayments({ typeFilter: ["send"], limit: 20 })).payments.map(mapSdkPayment),
+    );
+    if (outcome.status === "succeeded") return { preimage: outcome.preimage };
+    if (outcome.status === "pending") throw new PaymentUnconfirmedError();
+    if (!(err instanceof SparkTimeoutError)) throw err;
+    throw outcome.status === "failed" ? new Error(PAYMENT_FAILED) : new PaymentUnconfirmedError();
+  }
+
+  // On-chain and token payments stay pending long after they're sent.
+  const giveUpAt = Date.now() + PENDING_WAIT_MS;
+  while (payment?.status === "pending" && payment.method === "lightning") {
+    if (Date.now() >= giveUpAt) throw new PaymentUnconfirmedError();
+    await new Promise((next) => setTimeout(next, PENDING_CHECK_MS));
+    const paymentId = payment.id;
+    const latest = await withTimeout(sdk.getPayment({ paymentId }), 5000, "Payment check").catch(
+      () => null,
+    );
+    if (latest) payment = latest.payment;
+  }
+  if (payment?.status === "failed") throw new Error(PAYMENT_FAILED);
+  return { preimage: extractPaymentPreimage(payment) };
+}
+
 /**
  * Send payment to BOLT11 invoice, LNURL, Lightning address, Spark address,
  * Spark invoice (BTC or USDB), or Bitcoin address.
@@ -1174,14 +1222,15 @@ export async function sendSparkPayment(
         "Prepare LNURL payment",
       );
 
-      const result = await withTimeout(
-        _sdkInstance.lnurlPay({ prepareResponse }),
+      const sdk = _sdkInstance;
+      const result = await sendAndSettle(
+        () => sdk.lnurlPay({ prepareResponse }),
+        prepareResponse.invoiceDetails?.invoice?.bolt11,
         paymentTimeoutMs,
-        "LNURL payment",
       );
 
       await refreshBalanceInternal();
-      return { preimage: extractPaymentPreimage(result.payment) };
+      return result;
     }
 
     // Handle BOLT11 invoice, Spark address, Spark invoice (BTC or USDB), Bitcoin address
@@ -1239,14 +1288,15 @@ export async function sendSparkPayment(
       "Prepare payment",
     );
 
-    const result = await withTimeout(
-      _sdkInstance.sendPayment({ prepareResponse }),
+    const sdk = _sdkInstance;
+    const result = await sendAndSettle(
+      () => sdk.sendPayment({ prepareResponse }),
+      trimmed,
       paymentTimeoutMs,
-      "Send payment",
     );
 
     await refreshBalanceInternal();
-    return { preimage: extractPaymentPreimage(result.payment) };
+    return result;
   } catch (error) {
     console.error("[Spark] Payment failed:", error);
     throw error;

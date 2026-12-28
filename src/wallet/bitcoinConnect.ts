@@ -11,6 +11,7 @@
  * extension, etc.) which don't implement these.
  */
 
+import { settleUnanswered } from "./paymentOutcome";
 import type {
   BitcoinConnectInfo,
   Transaction as WwzTransaction,
@@ -642,6 +643,13 @@ export function getBitcoinConnectBalance(): number | null {
   return _balance;
 }
 
+class BcPaymentTimeoutError extends Error {}
+
+/** Our own timeout, or one from the wallet library ("reply timeout: …"). */
+const isTimeout = (err: unknown): boolean =>
+  err instanceof BcPaymentTimeoutError ||
+  (err instanceof Error && /timeout|timed out/i.test(err.message));
+
 // Timeout for NWC payments — requests hang indefinitely if the provider has
 // revoked the connection on their side, causing silent failures with no error.
 const BC_PAYMENT_TIMEOUT_MS = 30000;
@@ -760,15 +768,14 @@ export async function payWithBitcoinConnect(
 
     // Pay the invoice, with a timeout to catch the case where the NWC
     // provider has been removed/revoked — in that case the relay request
-    // hangs indefinitely and the user would never see an error.
+    // hangs indefinitely and the user would never see an error. A wallet that's
+    // only slow may still pay, so its history has the last word.
     let timeoutId: ReturnType<typeof setTimeout>;
     const timeoutPromise = new Promise<never>((_, reject) => {
       timeoutId = setTimeout(
         () =>
           reject(
-            new Error(
-              "Payment timed out. Your wallet connection may have been removed by the provider.",
-            ),
+            new BcPaymentTimeoutError(),
           ),
         BC_PAYMENT_TIMEOUT_MS,
       );
@@ -777,7 +784,15 @@ export async function payWithBitcoinConnect(
     const result = await Promise.race([
       provider.sendPayment(invoice),
       timeoutPromise,
-    ]).finally(() => clearTimeout(timeoutId));
+    ])
+      .catch((err) => {
+        if (!isTimeout(err)) throw err;
+        return settleUnanswered(
+          invoice,
+          async () => (await listBitcoinConnectTransactions({ limit: 20 })).transactions,
+        );
+      })
+      .finally(() => clearTimeout(timeoutId));
 
     // Refresh balance after payment
     fetchBitcoinConnectBalance();

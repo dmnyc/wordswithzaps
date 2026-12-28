@@ -21,6 +21,7 @@ import {
 } from "nostr-tools";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
 import type { Transaction } from "../../types/wallet";
+import { settleUnanswered } from "../paymentOutcome";
 
 const HEX_64_RE = /^[0-9a-f]{64}$/i;
 const NWC_SCHEME_RE = /^nostr\+?walletconnect:\/\//i;
@@ -685,12 +686,20 @@ export class NwcSessionClient {
 
   async payInvoice(invoice: string): Promise<{ preimage: string }> {
     const cleaned = invoice.trim().replace(/^lightning:/i, "");
-    const result = await this.sendRequest<{ preimage?: string }>(
-      "pay_invoice",
-      { invoice: cleaned },
-      DEFAULT_RPC_TIMEOUT_MS,
-    );
-    return { preimage: result.preimage || "" };
+    try {
+      const result = await this.sendRequest<{ preimage?: string }>(
+        "pay_invoice",
+        { invoice: cleaned },
+        DEFAULT_RPC_TIMEOUT_MS,
+      );
+      return { preimage: result.preimage || "" };
+    } catch (err) {
+      if (!(err instanceof NwcTimeoutError)) throw err;
+      return settleUnanswered(
+        cleaned,
+        async () => (await this.listTransactions({ limit: 20 })).transactions,
+      );
+    }
   }
 
   async makeInvoice(

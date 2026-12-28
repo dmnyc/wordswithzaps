@@ -59,6 +59,11 @@ import {
   subscribeToNudgeCooldowns,
 } from "../stores/nudgeCooldownStore";
 import "./Lobby.css";
+import {
+  PaymentUnconfirmedError,
+  paymentErrorText,
+  paymentErrorTone,
+} from "../wallet/paymentOutcome";
 import { gameOfCode } from "../utils/gameCode";
 import { buildGameLink, gameIdOfLink } from "../utils/shareUrl";
 
@@ -685,8 +690,9 @@ export function Lobby({
             );
           })
           .catch((err) => {
-            const msg = err instanceof Error ? err.message : String(err);
-            onToast?.(`Zap failed: ${msg}`, "error");
+            // It may still arrive: the wait before the next nudge stays.
+            if (err instanceof PaymentUnconfirmedError) anySucceeded = true;
+            onToast?.(paymentErrorText(err), paymentErrorTone(err));
           });
 
       const hadExistingThread = Boolean(nudgeGameThread);
