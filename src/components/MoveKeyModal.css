@@ -1,0 +1,103 @@
+.move-key-steps {
+    list-style: none;
+    margin: 0 0 14px;
+    padding: 0;
+    counter-reset: step;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.move-key-steps > li {
+    counter-increment: step;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.move-key-steps h3 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.move-key-steps h3::before {
+    content: counter(step);
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    background: #ffcc00;
+    color: #000;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.move-key-steps p {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--text-muted);
+}
+
+.move-key-signer,
+.move-key-copy {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+    padding: 10px 14px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.move-key-copy {
+    justify-content: center;
+    font-weight: 600;
+}
+
+.move-key-signer:hover,
+.move-key-copy:hover {
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.move-key-signer strong,
+.move-key-signer small {
+    display: block;
+}
+
+.move-key-signer small {
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+.move-key-signer svg {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    color: var(--text-muted);
+}
+
+.move-key-link {
+    align-self: center;
+    padding: 6px;
+    border: none;
+    background: none;
+    color: #ffcc00;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}

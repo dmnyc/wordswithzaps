@@ -424,6 +424,16 @@ export async function connectWithNip07(
 }
 
 /**
+ * Swap the key this browser holds for the extension, same account, without
+ * signing out. Check the extension with `assertExtensionHolds` first.
+ */
+export function attachExtensionSigner(): void {
+  const ndk = getNDK();
+  ndk.signer = new NDKNip07Signer();
+  ndk.relayAuthDefaultPolicy = NDKRelayAuthPolicies.signIn({ ndk });
+}
+
+/**
  * Generate a new Nostr keypair
  */
 export function generateKeypair(): {

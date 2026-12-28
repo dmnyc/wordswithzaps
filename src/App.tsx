@@ -53,6 +53,8 @@ import { getLateSignerAnswers, subscribeToLateSignerAnswers } from "./nostr/sign
 import { getZapAnimationEnabled } from "./settings/appSettings";
 import { getSignerDisplayLabel } from "./utils/signerEnvironment";
 import { publishAnonymousAccount } from "./nostr/anonymousAccount";
+import { detectSignerEnvironment } from "./utils/signerEnvironment";
+import { takeMoveKeyReload } from "./utils/moveKeyReload";
 import { clearAnonymousAccount, useAnonymousAccount } from "./stores/anonymousStore";
 import { prefersCalm } from "./utils/calm";
 import { otherPlayer } from "./utils/otherPlayer";
@@ -71,6 +73,7 @@ function zapAnimationAllowed(): boolean {
 const WalletSettings = lazy(() => import("./components/WalletSettings"));
 const ProfileSettings = lazy(() => import("./components/ProfileSettings"));
 const KeyBackupModal = lazy(() => import("./components/KeyBackupModal"));
+const MoveKeyModal = lazy(() => import("./components/MoveKeyModal"));
 const DisconnectModal = lazy(() => import("./components/DisconnectModal"));
 const KeepAccountModal = lazy(() =>
   import("./components/AnonymousModals").then((m) => ({ default: m.KeepAccountModal })),
@@ -164,6 +167,7 @@ function App() {
     startNostrConnect,
     waitForNostrConnect,
     cancelNostrConnect,
+    moveKeyToExtension,
     isConnecting,
     error,
     authMethod,
@@ -189,6 +193,14 @@ function App() {
   const [showKeyBackup, setShowKeyBackup] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const handleBackUpKey = useCallback(() => setShowKeyBackup(true), []);
+  // Extensions are for computers, and only a key held here needs moving.
+  const canMoveKey =
+    Boolean(user) &&
+    !isAnonymous &&
+    authMethod === "private-key" &&
+    !detectSignerEnvironment().isMobile;
+  const [showMoveKey, setShowMoveKey] = useState(takeMoveKeyReload);
+  const handleMoveKey = useCallback(() => setShowMoveKey(true), []);
   const handleKeepAccount = useCallback(() => setAnonymousDialog("keep"), []);
   const [showNoteComposer, setShowNoteComposer] = useState(false);
   const isOwner = !isAnonymous && user?.pubkey === ANNOUNCER_PUBKEY;
@@ -890,6 +902,7 @@ function App() {
             anonymousName={anonymousAccount?.name}
             onKeepAccount={handleKeepAccount}
             onBackUpKey={handleBackUpKey}
+            onMoveKey={canMoveKey ? handleMoveKey : undefined}
             onOpenSupportZap={isAnonymous ? undefined : handleOpenCreatorZap}
             walletConnected={walletReady}
             walletBalance={walletState.balance}
@@ -943,6 +956,7 @@ function App() {
             anonymousName={anonymousAccount?.name}
             onKeepAccount={handleKeepAccount}
             onBackUpKey={handleBackUpKey}
+            onMoveKey={canMoveKey ? handleMoveKey : undefined}
             onBackToLobby={handleBackToLobby}
             onOpenSupportZap={isAnonymous ? undefined : handleOpenCreatorZap}
             collapsible
@@ -1017,6 +1031,22 @@ function App() {
             pubkey={user.pubkey}
             signerName={getSignerDisplayLabel(authMethod)}
             onClose={() => setShowKeyBackup(false)}
+          />
+        )}
+
+        {showMoveKey && canMoveKey && user && (
+          <MoveKeyModal
+            pubkey={user.pubkey}
+            onMove={moveKeyToExtension}
+            onMoved={() => {
+              setShowMoveKey(false);
+              showToast("You're signed in with your signer now.", "success");
+            }}
+            onBackUp={() => {
+              setShowMoveKey(false);
+              handleBackUpKey();
+            }}
+            onClose={() => setShowMoveKey(false)}
           />
         )}
 
