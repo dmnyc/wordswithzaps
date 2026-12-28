@@ -79,6 +79,12 @@ export const PRIZE_SYMBOLS = {
     style: "fill",
     body: '<path d="M13 1l1.3 3.2L17.5 5.500l-3.200 1.300L13 10l-1.300-3.200L8.500 5.500l3.200-1.300z"/><path d="M1.500 11.500H7V11h15v2.200c-3.400.2-5.600 1.500-6.100 3.500.4 1.500 1.700 2.400 3.600 2.800V22H7v-2.500c1.900-.4 3.200-1.300 3.600-2.800-.2-.7-.6-1.200-1.200-1.600C5.400 15.100 2.400 14 1.500 11.500z"/>',
   },
+  // Over 9000: a power meter with the needle past its end. Words With Zaps.
+  gauge: {
+    viewBox: "0 2 25 20",
+    style: "fill",
+    body: '<path d="M2.52 18.80A10 10 0 0 1 7.91 3.99L8.84 6.84A7 7 0 0 0 5.06 17.21zM8.92 3.72A10 10 0 0 1 15.69 4.67L14.29 7.32A7 7 0 0 0 9.54 6.65zM16.59 5.21A10 10 0 0 1 19.48 8.20L16.94 9.79A7 7 0 0 0 14.91 7.70zM10.93 11.50L24.19 13.04L11.07 15.50A2 2 0 0 1 10.93 11.50z"/>',
+  },
   // Rack Star: the "rock on" hand. https://www.svgrepo.com/svg/268341/heavy-metal-concert ("Music Icons 2" collection, no author listed). SVG Repo License, not MIT.
   metal: {
     viewBox: "0 0 512 512",

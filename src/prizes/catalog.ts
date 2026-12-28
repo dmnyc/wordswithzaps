@@ -17,7 +17,6 @@ export type PrizeFamilyId =
   | "orange-pilled"
   | "purple-pilled"
   | "get-good"
-  | "great-wordsmith"
   | "rack-star";
 
 export interface PrizeLevel {
@@ -31,8 +30,10 @@ export interface PrizeLevel {
   shareGoal?: string;
   /** The family's progress value needed (see `progressValue` in rules.ts). */
   target: number;
-  /** Get Good draws a different symbol per level. */
+  /** Drawn instead of the family's symbol. */
   symbol?: PrizeSymbolKey;
+  /** Never mentioned until it's earned. */
+  hidden?: boolean;
 }
 
 export interface PrizeFamily {
@@ -46,8 +47,6 @@ export interface PrizeFamily {
   levels: PrizeLevel[];
   /** Earned only from Practice; never sent to Gamestr. */
   practiceOnly?: boolean;
-  /** Never mentioned until it's earned. */
-  hidden?: boolean;
 }
 
 function tiered(
@@ -122,12 +121,20 @@ export const PRIZE_FAMILIES: PrizeFamily[] = [
     blurb: "Finish games.",
     symbol: "quill",
     color: { c: "#3b82f6", a: "#79b4ff", b: "#8a6cff" },
-    levels: tiered("wordsmith", "Wordsmith", [
-      [1, "Finish 1 game."],
-      [10, "Finish 10 games."],
-      [25, "Finish 25 games."],
-      [100, "Finish 100 games."],
-    ]),
+    levels: [
+      ...tiered("wordsmith", "Wordsmith", [
+        [1, "Finish 1 game."],
+        [10, "Finish 10 games."],
+        [25, "Finish 25 games."],
+      ]),
+      {
+        id: "wordsmith-4",
+        name: "The Great Wordsmith",
+        goal: "Finish 100 games.",
+        target: 100,
+        symbol: "anvil",
+      },
+    ],
   },
   {
     id: "challenger",
@@ -221,23 +228,14 @@ export const PRIZE_FAMILIES: PrizeFamily[] = [
       { id: "shuffler", name: "Shuffler", goal: "Beat the computer on Easy.", target: 1, symbol: "sneaker" },
       { id: "word-nerd", name: "Word Nerd", goal: "Beat the computer on Medium.", target: 2, symbol: "glasses" },
       { id: "genius", name: "Genius", goal: "Beat the computer on Hard.", target: 3, symbol: "brain" },
-    ],
-  },
-  {
-    id: "great-wordsmith",
-    name: "The Great Wordsmith",
-    blurb: "Beat Wordtron 9000.",
-    symbol: "anvil",
-    color: { c: "#e5342b", a: "#ff8a70", b: "#ffcc00" },
-    practiceOnly: true,
-    hidden: true,
-    levels: [
       {
-        id: "great-wordsmith",
-        name: "The Great Wordsmith",
+        id: "over-9000",
+        name: "Over 9000",
         goal: "Beat Wordtron 9000.",
         shareGoal: "Some prize tiles you have to find.",
-        target: 1,
+        target: 4,
+        symbol: "gauge",
+        hidden: true,
       },
     ],
   },
@@ -260,17 +258,13 @@ export const PRIZE_FAMILY_BY_ID = Object.fromEntries(
   PRIZE_FAMILIES.map((f) => [f.id, f]),
 ) as Record<PrizeFamilyId, PrizeFamily>;
 
-/** The families to show: hidden ones only once they're earned. */
+/** The families to show, without the hidden levels that aren't earned yet. */
 export function visibleFamilies(earned: Record<string, number>): PrizeFamily[] {
-  return PRIZE_FAMILIES.filter((f) => !f.hidden || f.levels.some((l) => l.id in earned));
+  return PRIZE_FAMILIES.map((f) => ({
+    ...f,
+    levels: f.levels.filter((l) => !l.hidden || l.id in earned),
+  }));
 }
-
-/** One of a kind: no levels to count, and always the top material. */
-export const isSingleTile = (family: PrizeFamily) => family.levels.length === 1;
-
-/** Which level's material a tile is made of. */
-export const tileMaterial = (family: PrizeFamily, level: number) =>
-  level > 0 && isSingleTile(family) ? 4 : level;
 
 /** Every level ID, in catalog order. */
 export const ALL_PRIZE_IDS = PRIZE_FAMILIES.flatMap((f) => f.levels.map((l) => l.id));
