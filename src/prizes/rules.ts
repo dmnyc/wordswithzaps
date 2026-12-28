@@ -102,9 +102,8 @@ export function computeProgress(
     cornered: totals.reduce((sum, t) => sum + t.corners, 0),
     "orange-pilled": btc.size,
     "purple-pilled": nostr.size,
-    // 1 = beat Easy, 2 = beat Medium, 3 = beat Hard.
-    "get-good": practiceWins.has("hard") ? 3 : practiceWins.has("medium") ? 2 : practiceWins.has("easy") ? 1 : 0,
-    "great-wordsmith": practiceWins.has("max") ? 1 : 0,
+    // 1 = beat Easy, 2 = beat Medium, 3 = beat Hard, 4 = beat Wordtron.
+    "get-good": practiceWins.has("max") ? 4 : practiceWins.has("hard") ? 3 : practiceWins.has("medium") ? 2 : practiceWins.has("easy") ? 1 : 0,
     "rack-star": rackStarWins,
   };
 
@@ -185,11 +184,12 @@ export function earnedLevels(earned: Record<string, number>): Record<PrizeFamily
 
 /**
  * Prize IDs to attach to a Gamestr score: everything earned and not sent
- * yet, except Practice-only prize tiles, which never go to Gamestr.
+ * yet, except Practice-only prize tiles, which never go to Gamestr, and IDs
+ * from older versions that are no longer in the catalog.
  */
 export function gamestrPrizeIds(ledger: PrizeLedger): string[] {
-  const practiceOnly = new Set(
-    PRIZE_FAMILIES.filter((f) => f.practiceOnly).flatMap((f) => f.levels.map((l) => l.id)),
+  const sendable = new Set(
+    PRIZE_FAMILIES.filter((f) => !f.practiceOnly).flatMap((f) => f.levels.map((l) => l.id)),
   );
-  return Object.keys(ledger.earned).filter((id) => !practiceOnly.has(id) && !ledger.sent.includes(id));
+  return Object.keys(ledger.earned).filter((id) => sendable.has(id) && !ledger.sent.includes(id));
 }

@@ -215,7 +215,7 @@ describe("practiceStore", () => {
       "max",
     );
     ledger = beatMax.ledger;
-    expect(beatMax.awarded).toContain("great-wordsmith");
+    expect(beatMax.awarded).toContain("over-9000");
     expect(getDifficultyStatuses(ledger).every((s) => s.beaten)).toBe(true);
 
     // Practice games must NEVER count toward Challenger or Rack Star
@@ -224,14 +224,14 @@ describe("practiceStore", () => {
     expect(progress.challenger.level).toBe(0);
     expect(progress["rack-star"].value).toBe(0);
     expect(progress["rack-star"].level).toBe(0);
-    expect(progress["get-good"].level).toBe(3);
+    expect(progress["get-good"].level).toBe(4);
 
     // Get Good prize IDs must NEVER go to Gamestr
     const toGamestr = gamestrPrizeIds(ledger);
     expect(toGamestr).not.toContain("shuffler");
     expect(toGamestr).not.toContain("word-nerd");
     expect(toGamestr).not.toContain("genius");
-    expect(toGamestr).not.toContain("great-wordsmith");
+    expect(toGamestr).not.toContain("over-9000");
   });
 });
 
