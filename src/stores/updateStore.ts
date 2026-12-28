@@ -1,0 +1,77 @@
+/**
+ * Notices when a newer version of the game is live than the one on screen, for
+ * pages left open for days. Every build has a version.json (vite.config.ts).
+ */
+import { APP_VERSION } from "../version";
+
+const CHECK_EVERY_MS = 30 * 60_000;
+/** Coming back to the page checks too, but not more often than this. */
+const MIN_GAP_MS = 10 * 60_000;
+/** After "not now", however many versions come out. */
+const QUIET_MS = 24 * 60 * 60_000;
+
+/** "1.13.0+78" as numbers, or null when it isn't a version. */
+function parts(version: string): number[] | null {
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:\+(\d+))?$/.exec(version);
+  return match && match.slice(1).map((n) => Number(n ?? 0));
+}
+
+/** Whether `live` came out after `current`. Build numbers (+N) count. */
+export function isNewerVersion(live: string, current: string): boolean {
+  const a = parts(live);
+  const b = parts(current);
+  if (!a || !b) return false;
+  const i = a.findIndex((n, at) => n !== b[at]);
+  return i >= 0 && a[i] > b[i];
+}
+
+let ready = false;
+let checkedAt = 0;
+let quietUntil = 0;
+const listeners = new Set<() => void>();
+
+function setReady(value: boolean): void {
+  if (ready === value) return;
+  ready = value;
+  listeners.forEach((listener) => listener());
+}
+
+export const isUpdateReady = (): boolean => ready;
+
+export function subscribeUpdate(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function dismissUpdate(): void {
+  quietUntil = Date.now() + QUIET_MS;
+  setReady(false);
+}
+
+async function check(current: string): Promise<void> {
+  const now = Date.now();
+  if (document.hidden || now < quietUntil || now - checkedAt < MIN_GAP_MS) return;
+  checkedAt = now;
+  try {
+    const response = await fetch("/version.json", { cache: "no-store" });
+    if (!response.ok) return;
+    const { version } = (await response.json()) as { version?: unknown };
+    if (Date.now() < quietUntil) return; // dismissed while this was on its way
+    setReady(typeof version === "string" && isNewerVersion(version, current));
+  } catch {
+    // Offline, or no version.json (the dev server). Try again next time.
+  }
+}
+
+/** Check now and then while the page is open. Returns a function that stops. */
+export function startUpdateChecks(current: string = APP_VERSION): () => void {
+  // The page has only just loaded, so it's the newest there is.
+  checkedAt = Date.now();
+  const run = () => void check(current);
+  const timer = setInterval(run, CHECK_EVERY_MS);
+  document.addEventListener("visibilitychange", run);
+  return () => {
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange", run);
+  };
+}

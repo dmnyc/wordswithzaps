@@ -233,6 +233,18 @@
     color: #fff;
 }
 
+.back-btn.with-count {
+    width: auto;
+    gap: 7px;
+    padding: 0 12px 0 9px;
+}
+
+.back-games {
+    color: #fff;
+    font-size: 15px;
+    font-weight: 600;
+}
+
 .back-turn-badge {
     position: absolute;
     top: -5px;

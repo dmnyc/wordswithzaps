@@ -49,8 +49,23 @@ function ndkWithoutLookbehind(): Plugin {
   };
 }
 
+/** The live version, for pages left open to compare with (updateStore.ts). */
+function versionFile(): Plugin {
+  return {
+    name: "version-file",
+    apply: "build",
+    generateBundle() {
+      this.emitFile({
+        type: "asset",
+        fileName: "version.json",
+        source: JSON.stringify({ version: appVersion }),
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), ndkWithoutLookbehind()],
+  plugins: [react(), ndkWithoutLookbehind(), versionFile()],
   define: {
     "import.meta.env.VITE_COMMIT_SHA": JSON.stringify(commitHash),
     "import.meta.env.VITE_APP_VERSION": JSON.stringify(appVersion),

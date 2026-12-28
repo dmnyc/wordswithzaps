@@ -26,6 +26,8 @@ interface ScoreBoardProps extends GameActionsProps {
   onBackToLobby?: () => void;
   /** Number of other active games waiting on your turn. */
   otherWaitingGamesCount?: number;
+  /** All open games; 0 shows just the arrow. */
+  openGamesCount?: number;
   onZapUser?: (pubkey: string, amount: number, message: string) => void;
   onOpenWalletSettings?: () => void;
 }
@@ -45,6 +47,7 @@ export function ScoreBoard({
   practiceOpponentPicture,
   onBackToLobby,
   otherWaitingGamesCount = 0,
+  openGamesCount = 0,
   onZapUser,
   onOpenWalletSettings,
   ...actions
@@ -127,10 +130,11 @@ export function ScoreBoard({
     );
   };
 
-  const backLabel =
-    otherWaitingGamesCount > 0
-      ? `All games (${otherWaitingGamesCount} waiting on your turn)`
-      : "All games";
+  const backDetails = [
+    openGamesCount > 0 && `${openGamesCount} open`,
+    otherWaitingGamesCount > 0 && `${otherWaitingGamesCount} waiting on your turn`,
+  ].filter(Boolean);
+  const backLabel = backDetails.length > 0 ? `All games (${backDetails.join(", ")})` : "All games";
   const backBadgeText =
     otherWaitingGamesCount > 99 ? "99+" : String(otherWaitingGamesCount);
 
@@ -171,7 +175,7 @@ export function ScoreBoard({
       <div className="scoreboard-status-row">
         {onBackToLobby && (
           <button
-            className="back-btn"
+            className={`back-btn${openGamesCount > 0 ? " with-count" : ""}`}
             onClick={onBackToLobby}
             title={backLabel}
             aria-label={backLabel}
@@ -190,6 +194,11 @@ export function ScoreBoard({
               <line x1="19" y1="12" x2="5" y2="12" />
               <polyline points="12 19 5 12 12 5" />
             </svg>
+            {openGamesCount > 0 && (
+              <span className="back-games" aria-hidden="true">
+                {openGamesCount > 99 ? "99+" : openGamesCount}
+              </span>
+            )}
             {otherWaitingGamesCount > 0 && (
               <span className="back-turn-badge" aria-hidden="true">
                 {backBadgeText}
