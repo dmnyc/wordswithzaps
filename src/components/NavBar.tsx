@@ -65,6 +65,8 @@ interface NavBarProps {
   /** The wallet couldn't be reached, so its balance is unknown. */
   walletUnreachable?: boolean;
   walletType?: WalletProviderType;
+  /** Shown in place of a balance: the extension that pays. */
+  walletName?: string | null;
   onOpenWalletSettings?: () => void;
   onOpenProfileSettings?: () => void;
   /** Set while playing anonymously: the generated name. */
@@ -116,6 +118,7 @@ export function NavBar({
   walletLoading,
   walletUnreachable,
   walletType,
+  walletName,
   onOpenWalletSettings,
   onOpenProfileSettings,
   anonymousName,
@@ -269,11 +272,13 @@ export function NavBar({
     ? `$${walletUsdbBalance}`
     : balanceKnown
       ? walletBalance.toLocaleString()
-      : hasWallet && walletUnreachable
-        ? "Offline"
-        : hasWallet || walletLoading
-          ? "..."
-          : "Set up";
+      : walletName && !walletLoading
+        ? walletName
+        : hasWallet && walletUnreachable
+          ? "Offline"
+          : hasWallet || walletLoading
+            ? "..."
+            : "Set up";
 
   return (
     <nav className={`main-nav${collapsed ? " collapsed" : ""}`}>

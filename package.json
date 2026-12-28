@@ -1,6 +1,6 @@
 {
   "name": "wordswithzaps",
-  "version": "1.13.0+86",
+  "version": "1.13.0+87",
   "description": "P2P crossword game on Nostr with Lightning payments",
   "type": "module",
   "scripts": {

@@ -4,7 +4,7 @@ export enum WalletKind {
   SPARK = 4, // Breez SDK Spark
 }
 
-export type WalletProviderType = "spark" | "nwc" | "bitcoin-connect" | "none";
+export type WalletProviderType = "spark" | "nwc" | "bitcoin-connect" | "extension" | "none";
 
 // Wallet instance stored in wallet store
 export interface Wallet {
@@ -103,6 +103,8 @@ export interface WalletState {
   loading?: boolean;
   /** The active wallet couldn't be reached and its balance is unknown. */
   unreachable?: boolean;
+  /** The extension that pays when no wallet is connected here. */
+  extensionName?: "Sidecar" | "Coaster" | null;
   activeWallet?: Wallet | null;
   wallets?: Wallet[];
 }
