@@ -1,3 +1,4 @@
+import { prefersCalm } from "../utils/calm";
 import {
   useCallback,
   useEffect,
@@ -191,7 +192,7 @@ export function ZoomableBoard({ children, gameId, placing = false }: ZoomableBoa
       const cx = aimAt.x - rect.left;
       const cy = aimAt.y - rect.top;
       const started = performance.now();
-      const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const still = prefersCalm();
       autoZoomedRef.current = true;
       setAnimating(false);
       cancelAnimationFrame(frame);

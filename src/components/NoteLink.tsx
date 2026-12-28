@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore } from "react";
-import { mediaKind } from "../utils/noteContent";
+import { isGifUrl, mediaKind } from "../utils/noteContent";
+import { useStealth } from "../settings/theme";
 import ImageLightbox from "./ImageLightbox";
 import { gameIdOfLink, shortLinkLabel } from "../utils/shareUrl";
 import { getCurrentUser } from "../nostr/client";
@@ -170,6 +171,7 @@ export default function NoteLink({
   currentGameScore,
   resolveName,
 }: NoteLinkProps) {
+  const stealth = useStealth();
   const [failed, setFailed] = useState(false);
   const [shown, setShown] = useState(() => revealed.has(url));
   const [lightbox, setLightbox] = useState(false);
@@ -183,6 +185,14 @@ export default function NoteLink({
     setShown(true);
   };
 
+  // A GIF would play as soon as it loads: in stealth mode it waits for a tap.
+  if (kind === "image" && !shown && stealth && isGifUrl(url)) {
+    return (
+      <button type="button" className="note-gif-wait" onClick={reveal}>
+        Show GIF
+      </button>
+    );
+  }
   if (kind === "image") {
     return (
       <>

@@ -124,3 +124,8 @@ export function imageAlts(tags: string[][]): Map<string, string> {
   }
   return alts;
 }
+
+/** Whether an image link points at a GIF, going by its name. */
+export function isGifUrl(url: string): boolean {
+  return /\.gif(?:[?#]|$)/i.test(url);
+}
