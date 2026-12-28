@@ -29,6 +29,8 @@ interface BoardProps {
   highlightCoords?: Set<string>;
   /** A suggested empty square ("x,y"); it glows. */
   hintCoord?: string | null;
+  /** Where the word being placed continues ("x,y"): a tap places the rack's first tile. */
+  nextCoord?: string | null;
   /** The computer is putting tiles down: highlighted ones drop in. */
   opponentPlacing?: boolean;
   /** Bonus-word tiles and their family (Bitcoin orange, Nostr purple). */
@@ -93,6 +95,7 @@ interface BoardCellProps {
   isTapTarget: boolean;
   isHighlighted: boolean;
   isHint: boolean;
+  isNext: boolean;
   bonusWord?: "bitcoin" | "nostr";
   bonusLight?: string;
   isFirstMove: boolean;
@@ -114,6 +117,7 @@ const BoardCell = memo(function BoardCell({
   isTapTarget,
   isHighlighted,
   isHint,
+  isNext,
   bonusWord,
   bonusLight,
   isFirstMove,
@@ -124,7 +128,7 @@ const BoardCell = memo(function BoardCell({
   return (
     <div
       data-cell={`${x},${y}`}
-      className={`board-cell ${getCellClass(multiplier)} ${isCenter ? "cell-center" : ""} ${isCenter && isFirstMove ? "cell-center-glow" : ""} ${isHint ? "cell-hint" : ""} ${isDraggedOver ? "drag-over" : ""} ${isTapTarget ? "tap-target" : ""}`}
+      className={`board-cell ${getCellClass(multiplier)} ${isCenter ? "cell-center" : ""} ${isCenter && isFirstMove ? "cell-center-glow" : ""} ${isHint ? "cell-hint" : ""} ${isDraggedOver ? "drag-over" : ""} ${isTapTarget ? "tap-target" : ""} ${isNext ? "cell-next" : ""}`}
       onDragOver={(e) => handlers.dragOver(e, x, y)}
       onDragLeave={handlers.dragLeave}
       onDrop={(e) => handlers.drop(e, x, y)}
@@ -164,6 +168,7 @@ export function Board({
   isFirstMove = false,
   highlightCoords,
   hintCoord,
+  nextCoord,
   opponentPlacing = false,
   bonusWordCoords,
 }: BoardProps) {
@@ -184,6 +189,7 @@ export function Board({
     board,
     pendingByCoord,
     selectedTileIndex,
+    nextCoord,
     disabled,
     onPlaceTile,
     onRemoveTile,
@@ -193,6 +199,7 @@ export function Board({
     board,
     pendingByCoord,
     selectedTileIndex,
+    nextCoord,
     disabled,
     onPlaceTile,
     onRemoveTile,
@@ -263,6 +270,7 @@ export function Board({
           pendingByCoord,
           board,
           selectedTileIndex,
+          nextCoord,
           onRemoveTile,
           onPlaceTile,
         } = latest.current;
@@ -278,8 +286,9 @@ export function Board({
         // Square already has a permanent tile
         if (board[coord]) return;
 
-        // If a tile is selected on the rack, place it here (tap-to-place)
-        if (selectedTileIndex !== null) {
+        // Place the rack's selected tile here (tap-to-place), or its first
+        // tile where the word continues
+        if (selectedTileIndex !== null || coord === nextCoord) {
           onPlaceTile(x, y);
         }
       },
@@ -341,6 +350,7 @@ export function Board({
           }
           isHighlighted={Boolean(highlightCoords?.has(coord))}
           isHint={hintCoord === coord && !tile && !pending}
+          isNext={nextCoord === coord && selectedTileIndex === null && !disabled}
           bonusWord={bonusRun?.kind}
           // A string, so the memo compares it by value.
           bonusLight={

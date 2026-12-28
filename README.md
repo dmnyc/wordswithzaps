@@ -10,7 +10,7 @@ Words With Zaps has no game server and no accounts. Games live on Nostr relays a
 
 1. Sign in with a Nostr signer, or tap **Create an account** if you're new to Nostr.
 2. Start a new game and pick an opponent by name or npub.
-3. Take turns placing tiles. Tap a tile and then a square, or drag it there.
+3. Take turns placing tiles. Tap a tile and then a square, or drag it there. After two tiles, tap the outlined square to add the next tile from the left of your rack.
 4. After each move you can zap your opponent, post to the game's public thread, or both.
 
 Each game is checked on your device and published to relays, and both players stay in sync from there.

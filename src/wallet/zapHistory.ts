@@ -111,8 +111,8 @@ export function extractBolt11PaymentHash(
   return undefined;
 }
 
-/** Parse amount in sats from a BOLT11 invoice string (lnbc...). */
-export function extractBolt11AmountSats(
+/** The exact amount a BOLT11 invoice (lnbc...) asks for, in millisats. */
+export function extractBolt11AmountMsats(
   bolt11: string | undefined,
 ): number | undefined {
   if (!bolt11) return undefined;
@@ -124,18 +124,26 @@ export function extractBolt11AmountSats(
   if (!Number.isFinite(num)) return undefined;
   switch (match[2]) {
     case "":
-      return num * 100_000_000;
+      return num * 100_000_000_000;
     case "m":
-      return num * 100_000;
+      return num * 100_000_000;
     case "u":
-      return num * 100;
+      return num * 100_000;
     case "n":
-      return Math.floor(num / 10);
+      return num * 100;
     case "p":
-      return Math.floor(num / 10_000);
+      return num / 10;
     default:
       return undefined;
   }
+}
+
+/** Parse amount in whole sats from a BOLT11 invoice string (lnbc...). */
+export function extractBolt11AmountSats(
+  bolt11: string | undefined,
+): number | undefined {
+  const msats = extractBolt11AmountMsats(bolt11);
+  return msats === undefined ? undefined : Math.floor(msats / 1000);
 }
 
 /** Derive SHA-256 payment_hash (hex) from a 32-byte hex preimage. */

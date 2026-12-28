@@ -38,7 +38,7 @@ describe("turn post text", () => {
       ).split("\n\n")[isFirstMove ? 1 : 0];
 
     expect(first({ bingo: true, zapBonus: 21, bonusWords: ["SATS"] })).toBe(
-      "⚡️ ZAPATHON! I just played SATS for 58 points in #WordsWithZaps, using all 7 tiles for a +42 bonus.",
+      "⚡️ #ZAPATHON! I just played SATS for 58 points in #WordsWithZaps, using all 7 tiles for a +42 bonus.",
     );
     expect(first({ zapBonus: 21, bonusWords: ["sats"] })).toBe(
       "I just played SATS for 58 points in #WordsWithZaps, a bonus word worth double.",
@@ -49,7 +49,7 @@ describe("turn post text", () => {
     expect(first({ zapBonus: 21 })).toBe("I just played SATS for 58 points in #WordsWithZaps and hit a zap square for +21.");
     expect(first({ zapBonus: 42 })).toBe("I just played SATS for 58 points in #WordsWithZaps and hit 2 zap squares for +42.");
     expect(first({ bingo: false, zapBonus: 0, bonusWords: [] })).toBe("I just played SATS for 58 points in #WordsWithZaps.");
-    expect(first({ bingo: true }, true)).toBe("⚡️ ZAPATHON! I just played SATS for 58 points, using all 7 tiles for a +42 bonus.");
+    expect(first({ bingo: true }, true)).toBe("⚡️ #ZAPATHON! I just played SATS for 58 points, using all 7 tiles for a +42 bonus.");
   });
 
   it("keeps the phrase the move history reads times from", () => {

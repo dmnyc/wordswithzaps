@@ -73,13 +73,16 @@ describe("images in a reply", () => {
     const works = fetchMock.getMockImplementation()!;
     let calls = 0;
     fetchMock.mockImplementation(async (...args: unknown[]) => {
-      if (++calls === 2) return new Response("", { status: 500, headers: { "x-reason": "busy" } });
+      // The second picture fails on both servers.
+      if (++calls === 2 || calls === 3) return new Response("", { status: 500, headers: { "x-reason": "busy" } });
       return works(...args);
     });
-    await expect(uploadStagedImages("d")).rejects.toThrow("Upload failed: 500 (busy)");
+    await expect(uploadStagedImages("d")).rejects.toThrow(
+      "Upload failed: blossom.band: 500 (busy), blossom.primal.net: 500 (busy)",
+    );
     expect(getStagedImages("d")).toHaveLength(2);
     expect(await uploadStagedImages("d")).toHaveLength(2);
-    expect(calls).toBe(3);
+    expect(calls).toBe(4);
   });
 
   it("uploads one picture early, and Post uses that link", async () => {
@@ -108,8 +111,10 @@ describe("images in a reply", () => {
   it("keeps a picture whose early upload failed, ready to try again", async () => {
     stageImage("d", picture());
     const { id } = getStagedImages("d")[0];
-    fetchMock.mockImplementationOnce(async () => new Response("", { status: 500 }));
-    await expect(uploadStagedImage("d", id)).rejects.toThrow("Upload failed: 500");
+    fetchMock
+      .mockImplementationOnce(async () => new Response("", { status: 500 }))
+      .mockImplementationOnce(async () => new Response("", { status: 500 }));
+    await expect(uploadStagedImage("d", id)).rejects.toThrow("Upload failed");
     expect(getStagedImages("d")[0]).toMatchObject({ id, uploading: false });
     await uploadStagedImage("d", id);
     expect(getStagedImages("d")[0].uploaded).toBeDefined();

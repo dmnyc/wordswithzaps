@@ -11,6 +11,7 @@ import { useCallback, useMemo, useState } from "react";
 import Board from "../components/Board";
 import Rack from "../components/Rack";
 import ZoomableBoard from "../components/ZoomableBoard";
+import { nextSquare } from "../utils/nextSquare";
 import type { BonusRun } from "../utils/moveCard";
 import type { BoardTile, TilePlacement } from "../types/game";
 
@@ -53,10 +54,13 @@ export default function DragDemo() {
     return left;
   }, [rack, pending]);
 
+  const next = available.length > 0 ? nextSquare(BOARD, pending) : null;
+
   const place = useCallback(
     (x: number, y: number) => {
-      if (selected === null) return;
-      const letter = available[selected];
+      const index = selected ?? (next === `${x},${y}` ? 0 : null);
+      if (index === null) return;
+      const letter = available[index];
       if (!letter || BOARD[`${x},${y}`]) return;
       if (pending.some((p) => p.x === x && p.y === y)) return;
       // Blanks become "E" here instead of opening the letter picker.
@@ -67,7 +71,7 @@ export default function DragDemo() {
       ]);
       setSelected(null);
     },
-    [selected, available, pending],
+    [selected, next, available, pending],
   );
 
   const remove = useCallback((x: number, y: number) => {
@@ -114,6 +118,7 @@ export default function DragDemo() {
           bonusWordCoords={BONUS}
           pendingPlacements={pending}
           selectedTileIndex={selected}
+          nextCoord={next}
           onPlaceTile={place}
           onRemoveTile={remove}
           onMoveTile={move}

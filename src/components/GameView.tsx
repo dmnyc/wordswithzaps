@@ -78,6 +78,7 @@ import {
   subscribeToNudgeCooldowns,
 } from "../stores/nudgeCooldownStore";
 import GameThreadModal from "./GameThreadModal";
+import { nextSquare } from "../utils/nextSquare";
 import { buildShareLink } from "../utils/shareUrl";
 import type { RackReturnFlight } from "../utils/rackMotion";
 import {
@@ -101,6 +102,7 @@ import { fetchProfile } from "../nostr/profiles";
 import { canDeclareAbandoned, getDecayTier } from "../utils/gameDecay";
 import {
   countOtherGamesWaitingOnMe,
+  countOtherOpenGames,
   findStartedRematch,
   normalizeTimestampSeconds,
   type GameScorePreview,
@@ -122,7 +124,9 @@ export interface ThreadRequest {
 }
 
 /** Added to the toast when a post went out without its snapshot. */
-const NO_SNAPSHOT_NOTE = "The snapshot didn't upload, so it's text only.";
+/** The toast for a post that went out without its snapshot, and why. */
+const textOnlyToast = (snapshotError: string) =>
+  `Posted without the image (${snapshotError.replace(/^Upload failed: /, "")})`;
 
 interface GameViewProps {
   gameId: string;
@@ -421,6 +425,13 @@ export function GameView({
     () => countOtherGamesWaitingOnMe(userGames, myPubkey, gameId),
     [userGames, myPubkey, gameId],
   );
+
+  // All open games, this one included. Left out when there are no others.
+  const currentIsOpen = !isPractice && gameState?.meta.status === "active";
+  const openGamesCount = useMemo(() => {
+    const others = countOtherOpenGames(userGames, gameId);
+    return others > 0 && currentIsOpen ? others + 1 : others;
+  }, [userGames, gameId, currentIsOpen]);
 
   const currentGameSummary = useMemo(
     () => userGames.find((g) => g.gameId === gameId) ?? null,
@@ -941,12 +952,23 @@ export function GameView({
     return validateMove(pendingPlacements);
   }, [pendingPlacements, validateMove]);
 
+  // Where the word being placed continues. Tapping there with no tile selected
+  // places the rack's first one, for players who line up a word before playing.
+  const nextCoord = useMemo(
+    () =>
+      isMyTurn && !exchangeMode && availableRack.length > 0
+        ? nextSquare(gameState?.board ?? {}, pendingPlacements)
+        : null,
+    [isMyTurn, exchangeMode, availableRack.length, gameState?.board, pendingPlacements],
+  );
+
   const handlePlaceTile = useCallback(
     (x: number, y: number) => {
-      if (selectedTileIndex === null) return;
       if (!isMyTurn) return;
+      const index = selectedTileIndex ?? (nextCoord === `${x},${y}` ? 0 : null);
+      if (index === null) return;
 
-      const letter = availableRack[selectedTileIndex];
+      const letter = availableRack[index];
       if (!letter) return;
 
       // Check if position is already occupied
@@ -973,6 +995,7 @@ export function GameView({
     },
     [
       selectedTileIndex,
+      nextCoord,
       availableRack,
       isMyTurn,
       pendingPlacements,
@@ -1447,7 +1470,7 @@ export function GameView({
       // still open. If it won't go up the post goes out as text only, and the
       // toast says so: a missing snapshot isn't worth stopping the player.
       let media: MediaAttachment | null = null;
-      let snapshotFailed = false;
+      let snapshotError: string | undefined;
       if (options.shareMode !== "none" && options.includeImage && moveImage) {
         const cached = uploadedMoveImageRef.current;
         if (cached && cached.png === moveImage.png) {
@@ -1460,7 +1483,7 @@ export function GameView({
             });
           } catch (err) {
             console.warn("Move snapshot not uploaded:", err);
-            snapshotFailed = true;
+            snapshotError = err instanceof Error ? err.message : String(err);
           }
           if (media) uploadedMoveImageRef.current = { png: moveImage.png, media };
         }
@@ -1539,7 +1562,7 @@ export function GameView({
                 ? "Replied in game thread!"
                 : "Started game thread!"
               : "Shared publicly!";
-          onToast?.(snapshotFailed ? `${toastLabel} ${NO_SNAPSHOT_NOTE}` : toastLabel, "success");
+          onToast?.(snapshotError ? textOnlyToast(snapshotError) : toastLabel, snapshotError ? "info" : "success");
         });
       }
 
@@ -1787,7 +1810,7 @@ export function GameView({
     gamestrEventId?: string,
     media?: MediaAttachment | null,
     target: ResultPostTarget = "thread",
-    snapshotFailed = false,
+    snapshotError?: string,
   ) => {
     if (!sharePreview) return;
     const gamestrUrl = gamestrEventId
@@ -1818,7 +1841,7 @@ export function GameView({
           : hadExistingThread || (result.thread && result.thread.postCount > 1)
             ? "Result replied in game thread!"
             : "Shared to Nostr!";
-      onToast?.(snapshotFailed ? `${toastLabel} ${NO_SNAPSHOT_NOTE}` : toastLabel, "success");
+      onToast?.(snapshotError ? textOnlyToast(snapshotError) : toastLabel, snapshotError ? "info" : "success");
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : String(err);
       onToast?.(`Sharing failed: ${errorMsg}`, "error");
@@ -2455,6 +2478,7 @@ export function GameView({
           forfeitDisabled={isLoading}
           onBackToLobby={onBackToLobby}
           otherWaitingGamesCount={otherWaitingGamesCount}
+          openGamesCount={openGamesCount}
           onZapUser={
             isPractice
               ? undefined
@@ -2539,6 +2563,7 @@ export function GameView({
           isFirstMove={(gameState.turn.index ?? 0) === 0}
           highlightCoords={highlightCoords}
           hintCoord={hint.square}
+          nextCoord={nextCoord}
           opponentPlacing={computerPlacements.length > 0}
           bonusWordCoords={bonusWordCoords}
         />

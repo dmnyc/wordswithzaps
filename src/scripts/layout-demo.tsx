@@ -129,6 +129,8 @@ export default function LayoutDemo() {
             onShare={noop}
             onForfeit={noop}
             onBackToLobby={noop}
+            openGamesCount={Number(params.get("games") ?? 12)}
+            otherWaitingGamesCount={3}
           />
         </div>
         <ZoomableBoard gameId="layout-demo">

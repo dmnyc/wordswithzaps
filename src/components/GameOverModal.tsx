@@ -45,7 +45,7 @@ interface GameOverModalProps {
     gamestrEventId?: string,
     media?: MediaAttachment | null,
     target?: ResultPostTarget,
-    snapshotFailed?: boolean,
+    snapshotError?: string,
   ) => Promise<void>;
   /** For the post preview. */
   authorName: string;
@@ -274,14 +274,14 @@ export function GameOverModal({
     // Upload the snapshot before anything goes out. If it fails, the result is
     // posted as text only and the toast says so.
     let media: MediaAttachment | null = null;
-    let snapshotFailed = false;
+    let snapshotError: string | undefined;
     if (shouldShare && withImage && onUploadResultImage) {
       setIsSending(true);
       try {
         media = await onUploadResultImage();
       } catch (err) {
         console.warn("Result snapshot not uploaded:", err);
-        snapshotFailed = true;
+        snapshotError = err instanceof Error ? err.message : String(err);
       }
     }
 
@@ -300,7 +300,7 @@ export function GameOverModal({
       }
       if (shouldShare) {
         try {
-          await onShareResult(gamestrEventId ?? undefined, media, postTarget, snapshotFailed);
+          await onShareResult(gamestrEventId ?? undefined, media, postTarget, snapshotError);
         } catch {
           // toast handled inside onShareResult
         }

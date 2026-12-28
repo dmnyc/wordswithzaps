@@ -28,6 +28,7 @@ import {
 import { NudgeModal } from "./NudgeModal";
 import PracticeSection from "./PracticeSection";
 import HandleOffer from "./HandleOffer";
+import UpdatePrompt from "./UpdatePrompt";
 import PrizeTilesCard from "./PrizeTilesCard";
 import type { PracticeDifficulty } from "../prizes/ledger";
 import type { PracticeSessionData } from "../practice/practiceStore";
@@ -771,6 +772,7 @@ export function Lobby({
 
   return (
     <div className="lobby">
+      <UpdatePrompt />
       {error && <div className="lobby-error">{error}</div>}
 
       {/* While a returning user's wallet is restoring, say so quietly instead
