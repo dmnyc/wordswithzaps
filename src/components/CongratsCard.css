@@ -116,7 +116,7 @@
     overflow-wrap: anywhere;
 }
 
-.congrats-more {
+.congrats-edit {
     display: flex;
     align-items: center;
     gap: 4px;
@@ -130,44 +130,64 @@
     cursor: pointer;
 }
 
-.congrats-more:hover {
+.congrats-edit:hover {
     color: #fff;
 }
 
-.congrats-more svg {
+.congrats-edit svg {
     width: 16px;
     height: 16px;
     transition: transform 0.15s;
 }
 
-.congrats-more[aria-expanded="true"] svg {
+.congrats-edit[aria-expanded="true"] svg {
     transform: rotate(180deg);
 }
 
-.congrats-more-fields {
-    display: grid;
-    gap: 8px;
-    margin-top: 4px;
-}
-
 /* 16px text keeps iPhones from zooming in on the field. */
-.congrats-more-fields input,
-.congrats-more-fields textarea {
+.congrats-message-input,
+.congrats-amounts input {
     box-sizing: border-box;
     width: 100%;
-    padding: 10px 12px;
     border: 1px solid transparent;
     border-radius: 10px;
     background: rgba(255, 255, 255, 0.08);
     color: #fff;
     font: inherit;
     font-size: 16px;
+}
+
+.congrats-message-input {
+    display: block;
+    margin-top: 4px;
+    padding: 10px 12px;
     resize: vertical;
 }
 
-.congrats-more-fields :focus {
+.congrats-message-input:focus {
     outline: none;
     border-color: rgba(255, 204, 0, 0.45);
+}
+
+/* A row of its own: five across is too tight on a small phone. */
+.congrats-amounts .congrats-custom {
+    grid-column: 1 / -1;
+}
+
+/* Being the chosen amount, the box looks like the chosen button. */
+.congrats-amounts input {
+    min-height: 40px;
+    padding: 0 12px;
+    background: rgba(255, 204, 0, 0.18);
+    border-color: rgba(255, 204, 0, 0.45);
+    color: #ffcc00;
+    font-weight: 600;
+    text-align: center;
+}
+
+.congrats-amounts input:focus {
+    outline: none;
+    border-color: #ffcc00;
 }
 
 .congrats-main-btn {

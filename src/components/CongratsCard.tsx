@@ -37,13 +37,14 @@ export function CongratsCard({
   onClose,
   onOpenWalletSettings,
 }: CongratsCardProps) {
-  const [amount, setAmount] = useState(PRESET_AMOUNTS[0]);
+  const [amount, setAmount] = useState<number | "custom">(PRESET_AMOUNTS[0]);
   const [customAmount, setCustomAmount] = useState("");
   const [message, setMessage] = useState(() => congratsZapMessage(highlights));
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const customInputRef = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<"idle" | "sending" | "sent">("idle");
   const busy = status !== "idle";
-  const sats = customAmount ? parseInt(customAmount, 10) || 0 : amount;
+  const sats = amount === "custom" ? parseInt(customAmount, 10) || 0 : amount;
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -120,18 +121,38 @@ export function CongratsCard({
               <button
                 key={preset}
                 type="button"
-                className={!customAmount && amount === preset ? "active" : ""}
-                aria-pressed={!customAmount && amount === preset}
-                onClick={() => {
-                  setAmount(preset);
-                  setCustomAmount("");
-                }}
+                className={amount === preset ? "active" : ""}
+                aria-pressed={amount === preset}
+                onClick={() => setAmount(preset)}
                 disabled={busy}
               >
                 <img src="/assets/bolt-yellow.svg" alt="" />
                 {preset}
               </button>
             ))}
+            {amount === "custom" ? (
+              <AmountInput
+                ref={customInputRef}
+                className="congrats-custom"
+                placeholder="sats"
+                aria-label="Custom zap amount in sats"
+                value={customAmount}
+                onValueChange={setCustomAmount}
+                disabled={busy}
+              />
+            ) : (
+              <button
+                type="button"
+                className="congrats-custom"
+                onClick={() => {
+                  setAmount("custom");
+                  requestAnimationFrame(() => customInputRef.current?.focus());
+                }}
+                disabled={busy}
+              >
+                Custom
+              </button>
+            )}
           </div>
           {/* The zap's text as it's sent, with the game link cut short. */}
           <p className="congrats-message">
@@ -139,30 +160,22 @@ export function CongratsCard({
           </p>
           <button
             type="button"
-            className="congrats-more"
-            aria-expanded={moreOpen}
-            onClick={() => setMoreOpen(!moreOpen)}
+            className="congrats-edit"
+            aria-expanded={editing}
+            onClick={() => setEditing(!editing)}
           >
-            More
+            Edit message
             <TbChevronDown aria-hidden="true" />
           </button>
-          {moreOpen && (
-            <div className="congrats-more-fields">
-              <AmountInput
-                placeholder="Custom amount"
-                aria-label="Custom zap amount in sats"
-                value={customAmount}
-                onValueChange={setCustomAmount}
-                disabled={busy}
-              />
-              <textarea
-                rows={2}
-                aria-label="Zap message"
-                value={message}
-                onChange={(event) => setMessage(event.target.value)}
-                disabled={busy}
-              />
-            </div>
+          {editing && (
+            <textarea
+              className="congrats-message-input"
+              rows={2}
+              aria-label="Zap message"
+              value={message}
+              onChange={(event) => setMessage(event.target.value)}
+              disabled={busy}
+            />
           )}
         </>
       )}

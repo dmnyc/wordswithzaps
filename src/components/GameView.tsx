@@ -1100,6 +1100,10 @@ export function GameView({
     const myScore = isPlayerOne ? p1Score + points : p2Score + points;
     const opponentScore = isPlayerOne ? p2Score : p1Score;
     const isFirstMove = (gameState?.turn.index ?? 0) === 0;
+    // An empty board means the opening word, even if someone passed first. It
+    // always covers the center zap square.
+    const openingWord = Object.keys(gameState?.board ?? {}).length === 0;
+    const zapBonus = validation.zapBonus ?? 0;
     const boardAfter: Record<string, string | BoardTile> = { ...(gameState?.board ?? {}) };
     for (const p of pendingPlacements) {
       boardAfter[`${p.x},${p.y}`] = p.isBlank ? { letter: p.letter, isBlank: true } : p.letter;
@@ -1115,7 +1119,7 @@ export function GameView({
       placed: pendingPlacements.map(({ x, y }) => ({ x, y })),
       bingo: pendingPlacements.length === 7,
       // The opening word's center square isn't a zap square bonus.
-      zapBonus: Object.keys(gameState?.board ?? {}).length === 0 ? 0 : (validation.zapBonus ?? 0),
+      zapBonus: openingWord ? 0 : zapBonus,
       bonusWords: validation.bonusWords ?? [],
       boardBonusMoves: boardBonusMoves(gameState?.scoring.history ?? []),
     };
@@ -1124,7 +1128,10 @@ export function GameView({
 
     const result = await makeMove(pendingPlacements);
     if (result.valid) {
-      if (!isPractice) {
+      if (openingWord && zapBonus > 0) {
+        // Just a note: the full zap square burst is for the edge squares.
+        onToast?.(`Zap square boost: +${zapBonus} points`, "success");
+      } else if (!isPractice) {
         onToast?.("Move synced", "info");
       }
       setPendingPlacements([]);
@@ -1151,11 +1158,8 @@ export function GameView({
 
       const bonusWords = validation.bonusWords ?? [];
       const hasBonus = bonusWords.length > 0;
-      // The opening word always covers the center zap square, so only later
-      // words get the zap square burst (an empty board means the opening word,
-      // even if someone passed first).
-      const openingWord = Object.keys(gameState?.board ?? {}).length === 0;
-      const zapSquareBonus = openingWord ? 0 : (validation.zapBonus ?? 0);
+      // Only later words get the zap square burst.
+      const zapSquareBonus = openingWord ? 0 : zapBonus;
 
       // After an intro celebration, hand off after a breathing pause to either
       // the Bonus Word celebration or (in people games) the Turn Share modal.
