@@ -911,6 +911,7 @@ function App() {
             walletLoading={walletChecking}
             walletUnreachable={walletState.unreachable}
             walletType={walletType}
+            walletName={walletState.extensionName}
             onOpenWalletSettings={isAnonymous ? undefined : handleOpenWalletSettings}
             onOpenProfileSettings={isAnonymous ? undefined : handleOpenProfileSettings}
             onOpenAbout={handleOpenAbout}
@@ -967,6 +968,7 @@ function App() {
             walletLoading={walletChecking}
             walletUnreachable={walletState.unreachable}
             walletType={walletType}
+            walletName={walletState.extensionName}
             onOpenWalletSettings={isAnonymous ? undefined : handleOpenWalletSettings}
             onOpenProfileSettings={isAnonymous ? undefined : handleOpenProfileSettings}
             onOpenAbout={handleOpenAbout}
