@@ -5,7 +5,8 @@
  * using @breeztech/breez-sdk-spark v0.29.x.
  */
 
-import { getBip39 } from "./phrase";
+import { SignerReadError } from "../../nostr/signerCheck";
+import { getBip39, getSparkWalletId, looksLikePhrase } from "./phrase";
 import type {
   BreezSdk,
   ConversionOptions,
@@ -18,13 +19,13 @@ import type {
 import {
   saveMnemonic,
   saveMnemonicCiphertext,
-  getStoredMnemonic,
-  setStoredMnemonic,
   loadMnemonic,
   hasMnemonic,
   deleteMnemonic,
   getOwnAddress,
   setOwnAddress,
+  assertNoSavedMnemonic,
+  setBackupConfirmed,
 } from "./storage";
 import type { SparkPayment } from "../../types/wallet";
 
@@ -38,6 +39,7 @@ export const USDB_DECIMALS = 6;
 let _sdkInstance: BreezSdk | null = null;
 let _wasmInitialized = false;
 let _currentPubkey: string | null = null;
+let _currentWalletId: string | null = null;
 let _eventListenerId: string | null = null;
 
 // Observable state (simple callbacks for React integration)
@@ -405,28 +407,6 @@ export function onSparkEvent(callback: SparkEventCallback): () => void {
 }
 
 /**
- * Validate mnemonic format
- */
-function validateMnemonic(mnemonic: string): boolean {
-  const words = mnemonic.trim().split(/\s+/);
-  const validWordCounts = [12, 15, 18, 21, 24];
-
-  if (!validWordCounts.includes(words.length)) {
-    console.warn("[Spark] Invalid mnemonic word count:", words.length);
-    return false;
-  }
-
-  for (const word of words) {
-    if (!/^[a-z]+$/.test(word)) {
-      console.warn("[Spark] Invalid mnemonic word:", word);
-      return false;
-    }
-  }
-
-  return true;
-}
-
-/**
  * Initialize the WASM module
  */
 async function initWasm(): Promise<void> {
@@ -707,8 +687,9 @@ export async function initializeSdk(
   mnemonic: string,
   apiKey: string,
 ): Promise<boolean> {
-  if (_currentPubkey === pubkey && _sdkInstance) {
-    console.log("[Spark] SDK already initialized for this pubkey");
+  const walletId = getSparkWalletId(mnemonic);
+  if (_currentPubkey === pubkey && _currentWalletId === walletId && _sdkInstance) {
+    console.log("[Spark] SDK already initialized for this wallet");
     return true;
   }
 
@@ -755,6 +736,7 @@ export async function initializeSdk(
     }
 
     _currentPubkey = pubkey;
+    _currentWalletId = walletId;
 
     // CRITICAL: Set up event listener immediately after connect
     await setupEventListener();
@@ -785,6 +767,7 @@ export async function initializeSdk(
     _sdkInstance = null;
     orphan?.disconnect().catch(() => {});
     _currentPubkey = null;
+    _currentWalletId = null;
     notifyListeners();
     throw new Error(`Spark SDK initialization failed: ${errorMessage}`);
   } finally {
@@ -794,17 +777,19 @@ export async function initializeSdk(
 }
 
 /**
- * Create a new wallet with generated mnemonic
+ * Create a new wallet with generated mnemonic. Refuses when one is saved.
  */
 export async function createAndConnectWallet(
   pubkey: string,
   apiKey: string,
 ): Promise<string> {
+  assertNoSavedMnemonic(pubkey);
   const { generateMnemonic } = await getBip39();
   const newMnemonic = generateMnemonic(128); // 12 words
 
   await saveMnemonic(pubkey, newMnemonic);
   setOwnAddress(pubkey, null);
+  setBackupConfirmed(pubkey, false);
 
   try {
     await initializeSdk(pubkey, newMnemonic, apiKey);
@@ -817,22 +802,20 @@ export async function createAndConnectWallet(
 }
 
 /**
- * Connect wallet using stored mnemonic
+ * Connect wallet using stored mnemonic. Throws SignerReadError when the signer
+ * didn't return it; the saved phrase stays, whatever the signer said.
  */
 export async function connectWallet(
   pubkey: string,
   apiKey: string,
 ): Promise<boolean> {
   const mnemonic = await loadMnemonic(pubkey);
-  if (!mnemonic) {
+  if (!mnemonic && !hasMnemonic(pubkey)) {
     console.warn("[Spark] No mnemonic found in local storage for this pubkey");
     return false;
   }
-
-  if (!validateMnemonic(mnemonic)) {
-    console.error("[Spark] Loaded mnemonic is invalid");
-    deleteMnemonic(pubkey);
-    return false;
+  if (!mnemonic || !looksLikePhrase(mnemonic)) {
+    throw new SignerReadError("Your saved Spark wallet couldn't be read. Try again.");
   }
 
   await initializeSdk(pubkey, mnemonic, apiKey);
@@ -840,7 +823,7 @@ export async function connectWallet(
 }
 
 /**
- * Import existing mnemonic and connect
+ * Import existing mnemonic and connect. Refuses when one is already saved.
  */
 export async function importAndConnectWallet(
   pubkey: string,
@@ -849,12 +832,11 @@ export async function importAndConnectWallet(
   /** The same mnemonic already encrypted to the user, to skip a signer request. */
   ciphertext?: string,
 ): Promise<boolean> {
-  if (!validateMnemonic(mnemonic)) {
+  if (!looksLikePhrase(mnemonic)) {
     throw new Error("Invalid mnemonic phrase");
   }
+  assertNoSavedMnemonic(pubkey);
 
-  const before = getStoredMnemonic(pubkey);
-  const addressBefore = getOwnAddress(pubkey);
   if (ciphertext) saveMnemonicCiphertext(pubkey, ciphertext);
   else await saveMnemonic(pubkey, mnemonic);
   // It may belong to another wallet.
@@ -863,14 +845,9 @@ export async function importAndConnectWallet(
   try {
     await initializeSdk(pubkey, mnemonic, apiKey);
   } catch (error) {
-    // Put back a wallet that was already saved here. One from an online backup
-    // stays saved, so it can be tried again without another signer request.
-    if (before !== null) {
-      setStoredMnemonic(pubkey, before);
-      setOwnAddress(pubkey, addressBefore);
-    } else if (!ciphertext) {
-      deleteMnemonic(pubkey);
-    }
+    // One from an online backup stays saved, so it can be tried again without
+    // another signer request.
+    if (!ciphertext) deleteMnemonic(pubkey);
     throw error;
   }
 
@@ -900,6 +877,7 @@ export async function disconnectWallet(): Promise<void> {
   } finally {
     _sdkInstance = null;
     _currentPubkey = null;
+    _currentWalletId = null;
     _walletBalance = null;
     _usdbBalanceRaw = null;
     _usdbBalanceFormatted = null;
@@ -1534,6 +1512,11 @@ export async function listSparkPayments(
     console.error("[Spark] Failed to list payments:", error);
     throw error;
   }
+}
+
+/** The open wallet's ID, as online backups name it. */
+export function getOpenSparkWalletId(): string | null {
+  return _sdkInstance ? _currentWalletId : null;
 }
 
 /**
