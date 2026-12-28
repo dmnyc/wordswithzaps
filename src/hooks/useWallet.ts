@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useRef, useSyncExternalStore } from "react";
 import type { WalletState, ZapParams, Wallet } from "../types/wallet";
 import { WalletKind } from "../types/wallet";
 import {
@@ -14,6 +14,7 @@ import {
   setStableBalance as walletSetStableBalance,
   zapUser as walletZapUser,
   isWalletReady,
+  extensionWalletInUse,
   getWalletStoreState,
   subscribeToWalletStore,
   hasSparkMnemonic,
@@ -25,6 +26,11 @@ import {
   getBitcoinConnectState,
   subscribeToBitcoinConnectState,
 } from "../wallet/bitcoinConnect";
+import {
+  extensionWalletSnapshot,
+  getExtensionBalance,
+  subscribeToExtensionWallet,
+} from "../wallet/extensionWallet";
 import {
   createAndConnectWallet as createSparkWallet,
   importAndConnectWallet as importSparkWallet,
@@ -92,12 +98,15 @@ function mapToWalletState(
   storeState: ReturnType<typeof getWalletStoreState>,
   bcState: ReturnType<typeof getBitcoinConnectState>,
 ): WalletState {
-  // If no embedded wallet but BC is connected, surface BC balance
+  const extensionName = extensionWalletInUse();
+  // If no embedded wallet but BC or an extension pays, surface its balance
   const balance = storeState.activeWallet
     ? (storeState.balance ?? undefined)
     : bcState.connected && bcState.balance != null
       ? bcState.balance
-      : undefined;
+      : extensionName
+        ? (getExtensionBalance() ?? undefined)
+        : undefined;
 
   const isSpark = storeState.activeWallet?.kind === WalletKind.SPARK;
   const isNwc = storeState.activeWallet?.kind === WalletKind.NWC;
@@ -108,10 +117,13 @@ function mapToWalletState(
       ? "nwc"
       : bcState.connected
         ? "bitcoin-connect"
-        : "none";
+        : extensionName
+          ? "extension"
+          : "none";
 
   return {
-    connected: storeState.connected || bcState.connected,
+    connected: storeState.connected || bcState.connected || extensionName !== null,
+    extensionName,
     providerType,
     balance,
     usdbBalanceRaw: isSpark ? storeState.usdbBalanceRaw : null,
@@ -131,6 +143,8 @@ export function useWallet(): UseWalletReturn {
   const [sparkState, setSparkState] = useState(() => getSparkState());
   const [bcState, setBcState] = useState(() => getBitcoinConnectState());
   const [nwcState, setNwcState] = useState(() => getNwcState());
+  // Read through extensionWalletInUse(); this re-renders when it changes.
+  useSyncExternalStore(subscribeToExtensionWallet, extensionWalletSnapshot);
   const initialized = useRef(false);
 
   // Initialize wallet manager on mount

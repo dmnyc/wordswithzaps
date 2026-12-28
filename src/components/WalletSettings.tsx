@@ -87,6 +87,7 @@ import {
   TbCopy,
   TbEye,
   TbEyeOff,
+  TbPuzzle,
   TbRefresh,
   TbSettings,
   TbShieldCheck,
@@ -102,6 +103,7 @@ import {
 import SparkImport from "./SparkImport";
 import BreakableAddress from "./BreakableAddress";
 import { readPhrase } from "../wallet/spark/phrase";
+import { readExtensionBalance } from "../wallet/extensionWallet";
 import "./WalletSettings.css";
 import Shimmer from "./motion/Shimmer";
 import ZapKindBadge from "./ZapKindBadge";
@@ -1272,6 +1274,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
     [onToast],
   );
 
+  const extensionName = state.extensionName;
   const isBCActive = !activeWallet && bitcoinConnectConnected;
   const isNwcActive = activeWallet?.kind === WalletKind.NWC;
   const isSparkActive = activeWallet?.kind === WalletKind.SPARK;
@@ -2468,6 +2471,29 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       ? "Settings"
       : "Activity";
 
+  const sparkOption = (
+    <WalletOptionCard
+      icon={<SparkLogo />}
+      iconClass="spark"
+      title={
+        hasSparkWallet
+          ? "Reconnect Non-Custodial Wallet"
+          : "Non-Custodial Wallet"
+      }
+      subtitle={
+        hasSparkWallet
+          ? "Saved in browser (Spark)"
+          : "New, or yours from Primal, Wallet\u00a0of\u00a0Satoshi, Blitz, or any Spark-compatible wallet"
+      }
+      badge={hasSparkWallet ? undefined : "Best for new users"}
+      onClick={
+        hasSparkWallet
+          ? handleReconnectSpark
+          : () => setView("spark-options")
+      }
+    />
+  );
+
   return (
     <div
       className="wallet-settings-overlay t-overlay-in"
@@ -3123,35 +3149,47 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
         {/* Disconnected Home: Connect a Wallet */}
         {view === "main" && !hasConnectedWallet && (
           <>
-            <h2>Connect a Wallet</h2>
+            <h2>{extensionName ? "Your Wallet" : "Connect a Wallet"}</h2>
 
             {error && <div className="wallet-error">{error}</div>}
             {backupStatus && (
               <div className="wallet-success">{backupStatus}</div>
             )}
 
+            {extensionName && (
+              <div className="wallet-section">
+                <div className="wallet-item active">
+                  <div className="wallet-item-icon nwc">
+                    <TbPuzzle aria-hidden="true" />
+                  </div>
+                  <div className="wallet-item-info">
+                    <div className="wallet-item-title-row">
+                      <span className="wallet-item-name">{extensionName}</span>
+                    </div>
+                    <span className="wallet-item-type">
+                      {state.balance === undefined
+                        ? "Ready to zap"
+                        : `${state.balance.toLocaleString()} sats`}
+                    </span>
+                  </div>
+                  {state.balance === undefined && (
+                    <div className="wallet-item-actions">
+                      <button
+                        type="button"
+                        className="wallet-btn-small primary"
+                        onClick={() => void readExtensionBalance("player")}
+                      >
+                        Show balance
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="wallet-section">
               <div className="wallet-options">
-                <WalletOptionCard
-                  icon={<SparkLogo />}
-                  iconClass="spark"
-                  title={
-                    hasSparkWallet
-                      ? "Reconnect Non-Custodial Wallet"
-                      : "Non-Custodial Wallet"
-                  }
-                  subtitle={
-                    hasSparkWallet
-                      ? "Saved in browser (Spark)"
-                      : "New, or yours from Primal, Wallet\u00a0of\u00a0Satoshi, Blitz, or any Spark-compatible wallet"
-                  }
-                  badge={hasSparkWallet ? undefined : "Best for new users"}
-                  onClick={
-                    hasSparkWallet
-                      ? handleReconnectSpark
-                      : () => setView("spark-options")
-                  }
-                />
+                {!extensionName && sparkOption}
                 <button
                   type="button"
                   className="wallet-others-toggle"
@@ -3163,6 +3201,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                 </button>
                 {otherWalletsOpen && (
                   <>
+                    {extensionName && sparkOption}
                     <WalletOptionCard
                       icon={<NwcLogo />}
                       iconClass="nwc"

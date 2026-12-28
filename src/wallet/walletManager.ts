@@ -5,6 +5,16 @@
  * Routes operations to Spark (embedded) or Bitcoin Connect (external).
  */
 
+import {
+  checkExtensionWallet,
+  getExtensionBalance,
+  getExtensionWallet,
+  payWithExtension,
+  readExtensionBalance,
+  startExtensionWallet,
+  subscribeToExtensionWallet,
+  type ExtensionWalletName,
+} from "./extensionWallet";
 import { PaymentUnconfirmedError } from "./paymentOutcome";
 import { gameAddressOf, gameIdFromAddress } from "../nostr/threadReply";
 import { fetchLnurl } from "./lnurlFetch";
@@ -687,6 +697,10 @@ export async function refreshBalance(
 
   // Bitcoin Connect path — refresh the external wallet's balance.
   if (!wallet) {
+    if (extensionWalletInUse()) {
+      await readExtensionBalance("again");
+      return getExtensionBalance();
+    }
     if (isBitcoinConnectEnabled() && isBitcoinConnectConnected()) {
       try {
         const { fetchBitcoinConnectBalance } = await import(
@@ -807,9 +821,14 @@ async function sendWithWallet(
 }> {
   const wallet = getActiveWallet();
 
-  // Try BitcoinConnect if no embedded wallet
+  // Bitcoin Connect if no embedded wallet, then the one in Sidecar or Coaster
   if (!wallet) {
-    if (isBitcoinConnectEnabled()) {
+    const payInvoice = isBitcoinConnectEnabled()
+      ? payWithBitcoinConnect
+      : getExtensionWallet()
+        ? payWithExtension
+        : null;
+    if (payInvoice) {
       try {
         let bolt11Invoice = invoice;
 
@@ -827,8 +846,10 @@ async function sendWithWallet(
           );
         }
 
-        const result = await payWithBitcoinConnect(bolt11Invoice);
-        await refreshBalance();
+        const result = await payInvoice(bolt11Invoice);
+        // The extension may ask before sharing a balance; the zap is done.
+        if (payInvoice === payWithExtension) void refreshBalance();
+        else await refreshBalance();
         return { success: true, preimage: result.preimage };
       } catch (e) {
         const error = e instanceof Error ? e.message : "Payment failed";
@@ -1338,13 +1359,18 @@ export async function getTransactionHistory(
   }
 }
 
+/** Sidecar or Coaster, when it's what pays: no wallet is connected here. */
+export function extensionWalletInUse(): ExtensionWalletName | null {
+  return getActiveWallet() || isBitcoinConnectEnabled() ? null : getExtensionWallet();
+}
+
 /**
  * Check if any wallet is ready to use
  */
 export function isWalletReady(): boolean {
   const wallet = getActiveWallet();
   if (!wallet) {
-    return isBitcoinConnectConnected();
+    return isBitcoinConnectConnected() || extensionWalletInUse() !== null;
   }
 
   switch (wallet.kind) {
@@ -1675,6 +1701,12 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
     if (!restored && stillValid() && !isBitcoinConnectConnected()) {
       showUnreachableWallet(pubkey);
     }
+    // No wallet of their own here: the extension's is the one to show.
+    if (!restored && stillValid()) {
+      void checkExtensionWallet().then(() => {
+        if (stillValid() && extensionWalletInUse()) return readExtensionBalance("first");
+      });
+    }
     return restored;
   } finally {
     if (restorePromise === thisRestore) {
@@ -1689,8 +1721,21 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
  * Sets up state bridges immediately; full per-user restore runs once a Nostr
  * user session is available (via restoreWalletForUser).
  */
+let followingExtension = false;
+
 export async function initializeWalletManager(): Promise<void> {
   ensureSparkStateBridge();
+  if (!followingExtension) {
+    followingExtension = true;
+    // A wallet added in the extension while this is open.
+    subscribeToExtensionWallet(() => {
+      const pubkey = getCurrentUser()?.pubkey;
+      if (pubkey && restoredForPubkey === pubkey && extensionWalletInUse()) {
+        void readExtensionBalance("first");
+      }
+    });
+    startExtensionWallet();
+  }
 
   const currentUser = getCurrentUser();
   if (currentUser?.pubkey) {
