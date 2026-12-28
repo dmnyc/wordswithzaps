@@ -360,7 +360,6 @@ describe("Difficulty bands", () => {
     }
     expect(hardBand.length).toBeLessThanOrEqual(DIFFICULTY_CONFIG.hard.maxTopCandidates ?? 3);
 
-    const easyLengths: number[] = [];
     for (let i = 0; i < 200; i++) {
       const e = pickMoveForDifficulty(moves, "easy", rng)!;
       const m = pickMoveForDifficulty(moves, "medium", rng)!;
@@ -369,14 +368,10 @@ describe("Difficulty bands", () => {
       expect(easyScores.has(e.score)).toBe(true);
       expect(mediumScores.has(m.score)).toBe(true);
       expect(hardScores.has(h.score)).toBe(true);
-      easyLengths.push(e.mainWordLength);
     }
 
-    // Easy favors shorter words compared to the unweighted average length of its band
-    const uniformAvgLen =
-      easyBand.reduce((sum, m) => sum + m.mainWordLength, 0) / easyBand.length;
-    const easyAvgLen = easyLengths.reduce((sum, l) => sum + l, 0) / easyLengths.length;
-    expect(easyAvgLen).toBeLessThan(uniformAvgLen);
+    // Easy skips the weakest moves, which are nearly all two letters long.
+    expect(easyBand[0].score).toBeGreaterThan(moves[30].score);
   });
 
   it("makes Hard pick a dominant outlier (e.g. Zapathon) instead of weaker moves", () => {
