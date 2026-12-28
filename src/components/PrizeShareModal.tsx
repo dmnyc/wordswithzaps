@@ -36,6 +36,7 @@ export function PrizeShareModal({ open, tiles, onClose }: PrizeShareModalProps) 
   const [author, setAuthor] = useState<{ name: string; picture: string | null }>({ name: "", picture: null });
   const [image, setImage] = useState<{ png: Blob; src: string; alt: string } | null>(null);
   const [imageStatus, setImageStatus] = useState<ImageStatus>("none");
+  const [includeImage, setIncludeImage] = useState(true);
   const [posting, setPosting] = useState(false);
   const [posted, setPosted] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,6 +45,7 @@ export function PrizeShareModal({ open, tiles, onClose }: PrizeShareModalProps) 
   useEffect(() => {
     if (!open) return;
     setText(prizesShareText(tiles, link));
+    setIncludeImage(true);
     setPosted(false);
     setError(null);
   }, [open, tiles, link]);
@@ -86,7 +88,8 @@ export function PrizeShareModal({ open, tiles, onClose }: PrizeShareModalProps) 
     };
   }, [open, tiles, author.name]);
 
-  const withImage = imageStatus === "ready" && Boolean(image);
+  const imageReady = imageStatus === "ready" && Boolean(image);
+  const withImage = imageReady && includeImage;
   const empty = text.trim().length === 0;
 
   const handlePost = async () => {
@@ -167,6 +170,8 @@ export function PrizeShareModal({ open, tiles, onClose }: PrizeShareModalProps) 
               authorName={author.name || "You"}
               authorPicture={author.picture}
               image={withImage ? image : null}
+              imageName="image"
+              onImageToggle={imageReady ? setIncludeImage : undefined}
               uploading={posting}
             />
             {imageStatus === "drawing" && <p className="prize-share-note">Drawing the image…</p>}

@@ -204,6 +204,7 @@ export function GameOverModal({
   const [willShare, setWillShare] = useState(
     () => canShare && getShareToNostrDefault(),
   );
+  const [includeImage, setIncludeImage] = useState(true);
   const [postTarget, setPostTarget] = useState<ResultPostTarget>("thread");
 
   useEffect(() => {
@@ -217,6 +218,7 @@ export function GameOverModal({
     );
     setIsSending(false);
     setWillShare(canShare && getShareToNostrDefault());
+    setIncludeImage(true);
     setPostTarget("thread");
   }, [open, canShare]);
 
@@ -240,7 +242,7 @@ export function GameOverModal({
 
   const imageReady = resultImageStatus === "ready" && Boolean(resultImage);
   const withImage =
-    canShare && willShare && imageReady && Boolean(onUploadResultImage);
+    canShare && willShare && imageReady && includeImage && Boolean(onUploadResultImage);
 
   const handleSend = async () => {
     if (isSending) return;
@@ -552,6 +554,9 @@ export function GameOverModal({
                 authorPicture={myPicture}
                 mentionNames={mentionNames}
                 image={withImage ? resultImage : null}
+                onImageToggle={
+                  imageReady && onUploadResultImage ? setIncludeImage : undefined
+                }
                 uploading={isSending}
                 gameLink={previewLink}
               />

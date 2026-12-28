@@ -151,6 +151,8 @@ export function ZapNudgeModal({
   const [selectedAmount, setSelectedAmount] = useState(() => savedZap().amount);
   const [customAmount, setCustomAmount] = useState(() => savedZap().custom);
   const [shareMode, setShareMode] = useState<ShareMode>(savedTurnShareMode);
+  // For this post only: the next turn starts with its snapshot.
+  const [includeImage, setIncludeImage] = useState(true);
   // Anonymous players have no wallet and can't set one up.
   const canZap = !zapsDisabled && (walletConnected || Boolean(onOpenWalletSettings));
   const titleId = useId();
@@ -179,6 +181,7 @@ export function ZapNudgeModal({
       setSelectedAmount(zap.amount);
       setCustomAmount(zap.custom);
       setShareMode(savedTurnShareMode());
+      setIncludeImage(true);
     }
   }, [open]);
 
@@ -235,8 +238,8 @@ export function ZapNudgeModal({
       ? `⚡ ${sats(resolvedZapAmount)} · via Words With Zaps`
       : "zap · via Words With Zaps";
   const imageReady = moveImageStatus === "ready" && Boolean(moveImage);
-  const withImage = hasShare && imageReady;
-  const waitingForImage = hasShare && moveImageStatus === "drawing";
+  const withImage = hasShare && imageReady && includeImage;
+  const waitingForImage = hasShare && includeImage && moveImageStatus === "drawing";
   const previewText = withImage ? withMediaLine(shareText, MEDIA_SLOT, gameLink) : shareText;
   const hasAction = hasShare || (zapOn && canZap && walletConnected);
   const confirmLabel = hasZap
@@ -415,6 +418,7 @@ export function ZapNudgeModal({
                 authorPicture={authorPicture}
                 mentionNames={mentionNames}
                 image={withImage ? moveImage : null}
+                onImageToggle={imageReady ? setIncludeImage : undefined}
                 uploading={isSubmitting}
                 gameLink={gameLink}
               />
