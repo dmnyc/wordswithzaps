@@ -156,12 +156,18 @@ export default function LayoutDemo() {
           disabled={!myTurn}
         />
         <GameControls
-          canPlay={false}
+          canPlay={myTurn && placements.length > 0}
+          pendingScore={24}
+          waitingLabel={params.get("waiting") ?? undefined}
           canPass={myTurn}
           canExchange={myTurn}
           isLoading={false}
           isMyTurn={myTurn}
-          gameOver={false}
+          gameOver={params.get("over") === "1"}
+          onPlayAgain={noop}
+          canNudge={params.has("nudge")}
+          nudgeLabel={params.get("nudge") || undefined}
+          onNudge={noop}
           onPlay={noop}
           onPass={noop}
           onExchange={noop}

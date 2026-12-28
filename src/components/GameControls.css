@@ -1,24 +1,14 @@
 .game-controls {
     display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
-    padding: 10px 16px;
+    align-items: stretch;
+    gap: 8px;
+    width: 600px;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 10px 12px;
     background: rgba(255, 255, 255, 0.04);
     border-radius: 8px;
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-}
-
-.controls-left,
-.controls-right {
-    display: flex;
-    gap: 6px;
-}
-
-.controls-center {
-    display: flex;
-    align-items: center;
-    gap: 12px;
 }
 
 .control-btn {
@@ -65,9 +55,30 @@
     background: rgba(255, 255, 255, 0.12);
 }
 
-.play-btn {
-    padding: 10px 32px;
+/* Shuffle, Clear, Swap and Pass. */
+.tool-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    flex: none;
+    height: 44px;
+    padding: 0 13px;
     font-size: 14px;
+}
+
+.tool-btn svg {
+    width: 20px;
+    height: 20px;
+}
+
+.play-btn {
+    flex: 1;
+    min-width: 0;
+    height: 44px;
+    padding: 0 8px;
+    font-size: 15px;
+    font-weight: 700;
 }
 
 .play-btn.nudge-btn {
@@ -101,9 +112,9 @@
 
 .play-btn-wrap {
     position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    display: flex;
+    flex: 1;
+    min-width: 0;
 }
 
 .play-score-pop {
@@ -136,16 +147,6 @@
     }
 }
 
-.pending-score {
-    font-size: 18px;
-    font-weight: 700;
-    color: #68d391;
-    padding: 6px 12px;
-    background: rgba(104, 211, 145, 0.15);
-    border-radius: 6px;
-    white-space: nowrap;
-}
-
 .bolt-icon {
     height: 14px;
     width: auto;
@@ -153,51 +154,24 @@
     margin: 0 2px;
 }
 
-/* Narrow / mobile responsive breakpoints.
-   Single-row controls (4 utility buttons + pending score + Play Turn /
-   Waiting for opponent) need ~600px+ to avoid wrapping the Play Turn label. */
+/* Phones: icons only, still one row. */
 @media (max-width: 640px) {
     .game-controls {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        grid-template-rows: auto auto;
-        gap: 8px;
         width: 100%;
         max-width: 520px;
-        box-sizing: border-box;
-        padding: 10px 12px;
+        padding: 8px 10px;
     }
 
-    /* Utility buttons in a single horizontal row */
-    .controls-left,
-    .controls-right {
-        display: contents;
+    .tool-btn {
+        width: 44px;
+        padding: 0;
     }
 
-    .controls-left .control-btn,
-    .controls-right .control-btn {
-        width: 100%;
-        padding: 10px 6px;
-        font-size: 12px;
-    }
-
-    /* Play button row - first row, full width */
-    .controls-center {
-        order: -1;
-        grid-column: 1 / -1;
-        grid-row: 1;
-        width: 100%;
-        justify-content: center;
-        gap: 8px;
-        flex-direction: row;
-        align-items: stretch;
+    .tool-btn-label {
+        display: none;
     }
 
     .play-btn {
-        flex: 1;
-        padding: 14px 20px;
-        font-size: 16px;
-        font-weight: 700;
         border-radius: 10px;
         box-shadow: 0 4px 12px rgba(255, 204, 0, 0.3);
     }
@@ -206,62 +180,23 @@
         box-shadow: inset 0 0 0 1px rgba(255, 204, 0, 0.45);
     }
 
-    .pending-score {
-        font-size: 16px;
-        padding: 0 12px;
-        flex-shrink: 0;
-        display: flex;
-        align-items: center;
-    }
-
-    .play-btn-wrap {
-        flex: 1;
-        display: flex;
-    }
-
     .play-score-pop {
         font-size: 24px;
-    }
-}
-
-@media (max-width: 430px) {
-    .play-btn {
-        padding: 12px 20px;
-        font-size: 15px;
-    }
-
-    .pending-score {
-        font-size: 16px;
-        padding: 6px 12px;
-    }
-
-    .controls-left .control-btn,
-    .controls-right .control-btn {
-        padding: 9px 6px;
-        font-size: 12px;
     }
 }
 
 @media (max-width: 360px) {
     .game-controls {
         gap: 6px;
-        padding: 8px 10px;
+        padding: 7px 8px;
+    }
+
+    .tool-btn {
+        width: 42px;
     }
 
     .play-btn {
-        padding: 11px 16px;
         font-size: 14px;
-    }
-
-    .pending-score {
-        font-size: 15px;
-        padding: 5px 10px;
-    }
-
-    .controls-left .control-btn,
-    .controls-right .control-btn {
-        padding: 8px 4px;
-        font-size: 11px;
     }
 
     .play-score-pop {
