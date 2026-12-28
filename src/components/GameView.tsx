@@ -78,6 +78,7 @@ import {
   subscribeToNudgeCooldowns,
 } from "../stores/nudgeCooldownStore";
 import GameThreadModal from "./GameThreadModal";
+import { nextSquare } from "../utils/nextSquare";
 import { buildShareLink } from "../utils/shareUrl";
 import type { RackReturnFlight } from "../utils/rackMotion";
 import {
@@ -941,12 +942,23 @@ export function GameView({
     return validateMove(pendingPlacements);
   }, [pendingPlacements, validateMove]);
 
+  // Where the word being placed continues. Tapping there with no tile selected
+  // places the rack's first one, for players who line up a word before playing.
+  const nextCoord = useMemo(
+    () =>
+      isMyTurn && !exchangeMode && availableRack.length > 0
+        ? nextSquare(gameState?.board ?? {}, pendingPlacements)
+        : null,
+    [isMyTurn, exchangeMode, availableRack.length, gameState?.board, pendingPlacements],
+  );
+
   const handlePlaceTile = useCallback(
     (x: number, y: number) => {
-      if (selectedTileIndex === null) return;
       if (!isMyTurn) return;
+      const index = selectedTileIndex ?? (nextCoord === `${x},${y}` ? 0 : null);
+      if (index === null) return;
 
-      const letter = availableRack[selectedTileIndex];
+      const letter = availableRack[index];
       if (!letter) return;
 
       // Check if position is already occupied
@@ -973,6 +985,7 @@ export function GameView({
     },
     [
       selectedTileIndex,
+      nextCoord,
       availableRack,
       isMyTurn,
       pendingPlacements,
@@ -2539,6 +2552,7 @@ export function GameView({
           isFirstMove={(gameState.turn.index ?? 0) === 0}
           highlightCoords={highlightCoords}
           hintCoord={hint.square}
+          nextCoord={nextCoord}
           opponentPlacing={computerPlacements.length > 0}
           bonusWordCoords={bonusWordCoords}
         />

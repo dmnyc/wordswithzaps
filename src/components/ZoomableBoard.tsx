@@ -423,6 +423,11 @@ export function ZoomableBoard({ children, gameId, placing = false }: ZoomableBoa
 
       // Single tap — check for double-tap
       if (!hasMovedRef.current && touchCountRef.current === 1) {
+        // Quick taps along a word place tiles; they aren't a double-tap.
+        if (e.target instanceof Element && e.target.closest(".cell-next")) {
+          lastTapTimeRef.current = 0;
+          return;
+        }
         const now = Date.now();
         const elapsed = now - lastTapTimeRef.current;
         if (elapsed < DOUBLE_TAP_MS && elapsed > 50) {
