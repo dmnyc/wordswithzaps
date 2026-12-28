@@ -339,7 +339,7 @@ describe("Difficulty bands", () => {
     return moves;
   }
 
-  it("keeps Easy, Medium, and Hard picks strictly within their configured bands", () => {
+  it("keeps Easy, Medium, and Hard picks within their configured bands", () => {
     const moves = makeSyntheticMoves(100);
     const rng = createSeededRng(42);
 
@@ -351,9 +351,13 @@ describe("Difficulty bands", () => {
     const mediumScores = new Set(mediumBand.map((m) => m.score));
     const hardScores = new Set(hardBand.map((m) => m.score));
 
-    // Bands are strictly ordered: Easy < Medium < Hard
+    // Easy < Medium < Hard. Medium may reach Hard's weakest pick, but never the best move.
     expect(easyBand[easyBand.length - 1].score).toBeLessThan(mediumBand[0].score);
-    expect(mediumBand[mediumBand.length - 1].score).toBeLessThan(hardBand[0].score);
+    expect(mediumBand[0].score).toBeLessThan(hardBand[0].score);
+    for (const count of [2, 5, 30, 100, 1000]) {
+      const some = makeSyntheticMoves(count);
+      expect(getDifficultyBand(some, "medium")).not.toContain(some[count - 1]);
+    }
     expect(hardBand.length).toBeLessThanOrEqual(DIFFICULTY_CONFIG.hard.maxTopCandidates ?? 3);
 
     const easyLengths: number[] = [];

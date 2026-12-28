@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { TbBulb, TbDots, TbDoorExit } from "react-icons/tb";
 import { presenceClass, usePresence } from "../hooks/usePresence";
 import "./GameActions.css";
@@ -20,8 +20,14 @@ export interface GameActionsProps {
   onSuggestSquare?: () => void;
   /** Not my turn, or nothing to suggest yet. The button stays, dimmed. */
   suggestDisabled?: boolean;
-  /** Suggest a square gets its own button instead of a menu row. */
-  roomy?: boolean;
+}
+
+interface MenuItem {
+  kind: "share" | "refresh" | "relays" | "forfeit";
+  label: string;
+  icon: ReactNode;
+  onClick: () => void;
+  disabled?: boolean;
 }
 
 function Icon({ children }: { children: ReactNode }) {
@@ -42,8 +48,8 @@ function Icon({ children }: { children: ReactNode }) {
 }
 
 /**
- * The game header's buttons: the thread, move history and rules, which players
- * open during play, and a menu for everything else.
+ * The game header's buttons: the ones players use during play, and a menu for
+ * everything else.
  */
 export default function GameActions({
   onShare,
@@ -59,7 +65,6 @@ export default function GameActions({
   onRefresh,
   onSuggestSquare,
   suggestDisabled = false,
-  roomy = false,
 }: GameActionsProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = usePresence(menuOpen, 150);
@@ -90,9 +95,61 @@ export default function GameActions({
     action();
   };
 
-  const hasLinks = Boolean(
-    onShare || onRefresh || onShowRelays || (!roomy && onSuggestSquare),
-  );
+  const items: MenuItem[] = [];
+  if (onShare) {
+    items.push({
+      kind: "share",
+      label: "Copy game link",
+      onClick: onShare,
+      icon: (
+        <Icon>
+          <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+          <path d="M16 6l-4-4-4 4M12 2v13" />
+        </Icon>
+      ),
+    });
+  }
+  if (onRefresh) {
+    items.push({
+      kind: "refresh",
+      label: "Refresh game",
+      onClick: onRefresh,
+      icon: (
+        <Icon>
+          <path d="M21 2v6h-6" />
+          <path d="M3 12a9 9 0 0 1 15-6.7L21 8" />
+          <path d="M3 22v-6h6" />
+          <path d="M21 12a9 9 0 0 1-15 6.7L3 16" />
+        </Icon>
+      ),
+    });
+  }
+  if (onShowRelays) {
+    items.push({
+      kind: "relays",
+      label: "Relays",
+      onClick: onShowRelays,
+      icon: (
+        <Icon>
+          <path d="M1.42 9a16 16 0 0 1 21.16 0" />
+          <path d="M5.5 13a10 10 0 0 1 13 0" />
+          <path d="M9.58 17a5 5 0 0 1 4.84 0" />
+          <circle cx="12" cy="21" r="1" fill="currentColor" stroke="none" />
+        </Icon>
+      ),
+    });
+  }
+  if (onForfeit) {
+    items.push({
+      kind: "forfeit",
+      label: "Forfeit game",
+      onClick: onForfeit,
+      disabled: forfeitDisabled,
+      icon: <TbDoorExit className="action-icon" aria-hidden="true" />,
+    });
+  }
+  // A menu of one is just an extra tap: show the item itself.
+  const only = items.length === 1 ? items[0] : null;
   const threadLabel =
     threadUnreadCount > 0
       ? `Game thread, ${threadUnreadCount} new`
@@ -151,7 +208,7 @@ export default function GameActions({
           </Icon>
         </button>
       )}
-      {roomy && onSuggestSquare && (
+      {onSuggestSquare && (
         <button
           className="hint-btn"
           onClick={onSuggestSquare}
@@ -163,7 +220,19 @@ export default function GameActions({
           <TbBulb className="action-icon" aria-hidden="true" />
         </button>
       )}
-      {(hasLinks || onForfeit) && (
+      {only && (
+        <button
+          className={`game-only-btn ${only.kind}`}
+          onClick={only.onClick}
+          disabled={only.disabled}
+          title={only.label}
+          aria-label={only.label}
+          type="button"
+        >
+          {only.icon}
+        </button>
+      )}
+      {items.length > 1 && (
         <div className="game-menu-wrap" ref={menuRef}>
           <button
             className={`game-menu-btn ${menuOpen ? "open" : ""}`}
@@ -181,62 +250,20 @@ export default function GameActions({
               className={`game-menu t-dropdown ${presenceClass(menu.state)}`}
               data-origin="top-right"
             >
-              {!roomy && onSuggestSquare && (
-                <button
-                  className="game-menu-item hint"
-                  onClick={choose(onSuggestSquare)}
-                  disabled={suggestDisabled}
-                  type="button"
-                >
-                  <TbBulb className="action-icon" aria-hidden="true" />
-                  Suggest a square
-                </button>
-              )}
-              {onShare && (
-                <button className="game-menu-item share" onClick={choose(onShare)} type="button">
-                  <Icon>
-                    <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
-                    <path d="M16 6l-4-4-4 4M12 2v13" />
-                  </Icon>
-                  Copy game link
-                </button>
-              )}
-              {onRefresh && (
-                <button className="game-menu-item refresh" onClick={choose(onRefresh)} type="button">
-                  <Icon>
-                    <path d="M21 2v6h-6" />
-                    <path d="M3 12a9 9 0 0 1 15-6.7L21 8" />
-                    <path d="M3 22v-6h6" />
-                    <path d="M21 12a9 9 0 0 1-15 6.7L3 16" />
-                  </Icon>
-                  Refresh game
-                </button>
-              )}
-              {onShowRelays && (
-                <button className="game-menu-item relays" onClick={choose(onShowRelays)} type="button">
-                  <Icon>
-                    <path d="M1.42 9a16 16 0 0 1 21.16 0" />
-                    <path d="M5.5 13a10 10 0 0 1 13 0" />
-                    <path d="M9.58 17a5 5 0 0 1 4.84 0" />
-                    <circle cx="12" cy="21" r="1" fill="currentColor" stroke="none" />
-                  </Icon>
-                  Relays
-                </button>
-              )}
-              {onForfeit && (
-                <>
-                  {hasLinks && <div className="game-menu-divider" />}
+              {items.map((item) => (
+                <Fragment key={item.kind}>
+                  {item.kind === "forfeit" && <div className="game-menu-divider" />}
                   <button
-                    className="game-menu-item forfeit"
-                    onClick={choose(onForfeit)}
-                    disabled={forfeitDisabled}
+                    className={`game-menu-item ${item.kind}`}
+                    onClick={choose(item.onClick)}
+                    disabled={item.disabled}
                     type="button"
                   >
-                    <TbDoorExit className="action-icon" aria-hidden="true" />
-                    Forfeit game
+                    {item.icon}
+                    {item.label}
                   </button>
-                </>
-              )}
+                </Fragment>
+              ))}
             </div>
           )}
         </div>

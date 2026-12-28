@@ -16,17 +16,46 @@
     width: 75%;
     height: auto;
     padding: 12px 0;
-    filter: drop-shadow(0 8px 20px rgba(255, 204, 0, 0.3));
+    filter: none;
+}
+
+/* The glow belongs to the dialog, behind the title too: on the tiles it was
+   cut off at the edge of the scrolling area. */
+.gameover-victory {
+    position: relative;
+    isolation: isolate;
+}
+
+.gameover-victory::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    background: radial-gradient(
+        58% 112px at 50% 112px,
+        rgba(255, 204, 0, 0.42),
+        rgba(255, 204, 0, 0.27) 35%,
+        rgba(255, 204, 0, 0.09) 70%,
+        transparent
+    );
     animation: victoryGlow 2s ease-in-out infinite;
 }
 
 @keyframes victoryGlow {
     0%,
     100% {
-        filter: drop-shadow(0 8px 20px rgba(255, 204, 0, 0.3));
+        opacity: 0.6;
     }
     50% {
-        filter: drop-shadow(0 8px 30px rgba(255, 204, 0, 0.6));
+        opacity: 1;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .gameover-victory::before {
+        animation: none;
     }
 }
 
@@ -142,6 +171,7 @@
     font-size: 13px;
     color: var(--text-muted);
     max-width: 320px;
+    text-wrap: balance;
 }
 
 /* Section title (shared by zap and share) */
