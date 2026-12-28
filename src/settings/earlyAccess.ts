@@ -10,7 +10,8 @@
 export const EARLY_ACCESS: boolean = true;
 
 /**
- * The one key that gets the note composer, for announcements from the app.
+ * The one key that gets the note composer, for announcements from the app, and
+ * the switch that resets computer wins, for testing.
  * Testers in nostr.json don't.
  */
 export const ANNOUNCER_PUBKEY =

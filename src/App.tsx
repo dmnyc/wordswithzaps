@@ -36,7 +36,7 @@ import {
   stopUserGamesSync,
 } from "./stores/userGamesStore";
 import { startPracticeSync, stopPracticeSync } from "./practice/practiceSync";
-import { startPrizeLedger, stopPrizeLedger } from "./prizes/prizeStore";
+import { resetComputerWins, startPrizeLedger, stopPrizeLedger } from "./prizes/prizeStore";
 import type { PracticeDifficulty } from "./prizes/ledger";
 import {
   createPracticeSession,
@@ -189,8 +189,9 @@ function App() {
   const handleBackUpKey = useCallback(() => setShowKeyBackup(true), []);
   const handleKeepAccount = useCallback(() => setAnonymousDialog("keep"), []);
   const [showNoteComposer, setShowNoteComposer] = useState(false);
+  const isOwner = !isAnonymous && user?.pubkey === ANNOUNCER_PUBKEY;
   // For announcements from the app.
-  const canAnnounce = !isAnonymous && user?.pubkey === ANNOUNCER_PUBKEY;
+  const canAnnounce = isOwner;
   const isTester = useListedKey(isAnonymous ? null : user?.pubkey);
   // Prize tiles and Practice: testers only for now. Never anonymous players.
   const hasPrizesAndPractice = !isAnonymous && (!EARLY_ACCESS || isTester);
@@ -770,6 +771,17 @@ function App() {
     setScreen("game");
   }, []);
 
+  // Shown from the lobby only, so no computer game is open.
+  const handleResetComputerPlay = useCallback(() => {
+    const current = getCurrentUser();
+    if (!current?.pubkey) return;
+    resetComputerWins();
+    // A fresh game takes the place of any underway, so a synced copy of that
+    // one doesn't come back.
+    const fresh = createPracticeSession(current.pubkey, "easy");
+    savePracticeSession(current.pubkey, { ...fresh, inGame: false });
+  }, []);
+
   const handleStartPractice = useCallback((difficulty: PracticeDifficulty) => {
     const current = getCurrentUser();
     if (!current?.pubkey) return;
@@ -886,6 +898,9 @@ function App() {
             onOpenWalletSettings={isAnonymous ? undefined : handleOpenWalletSettings}
             onOpenProfileSettings={isAnonymous ? undefined : handleOpenProfileSettings}
             onOpenAbout={handleOpenAbout}
+            onResetComputerPlay={
+              isOwner && hasPrizesAndPractice ? handleResetComputerPlay : undefined
+            }
             onOpenPrizeTiles={hasPrizesAndPractice ? handleOpenPrizeTiles : undefined}
             onOpenRules={handleOpenRules}
             connectionMethod={authMethod}
