@@ -52,6 +52,7 @@ import { getZapAnimationEnabled } from "./settings/appSettings";
 import { getSignerDisplayLabel } from "./utils/signerEnvironment";
 import { publishAnonymousAccount } from "./nostr/anonymousAccount";
 import { clearAnonymousAccount, useAnonymousAccount } from "./stores/anonymousStore";
+import { prefersCalm } from "./utils/calm";
 import { otherPlayer } from "./utils/otherPlayer";
 import "./index.css";
 import "./gold.css";
@@ -59,12 +60,9 @@ import "./gold.css";
 /** Longest the lobby says "Looking for your wallet" before offering setup. */
 const WALLET_CHECK_MAX_MS = 15_000;
 
-/** The zap animation plays unless the user turned it off or prefers reduced motion. */
+/** The zap animation plays unless the user turned it off or wants less movement. */
 function zapAnimationAllowed(): boolean {
-  const reducedMotion =
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  return getZapAnimationEnabled() && !reducedMotion;
+  return getZapAnimationEnabled() && !prefersCalm();
 }
 
 // Rarely opened, heavy panels load on first use instead of with the app.

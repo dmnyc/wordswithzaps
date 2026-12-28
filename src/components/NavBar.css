@@ -285,6 +285,25 @@
     background: transparent;
 }
 
+/* The shortcut for a row; only where there is likely a keyboard. */
+.menu-key {
+    display: none;
+    padding: 1px 6px;
+    border: 1px solid #4a4a4a;
+    border-radius: 4px;
+    color: #9a9a9a;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .menu-key {
+        display: inline-block;
+    }
+}
+
 /* Zap animation: a small switch at the end of the row. */
 .menu-switch input {
     appearance: none;

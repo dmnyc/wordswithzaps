@@ -1,3 +1,5 @@
+import { isStealth } from "../settings/theme";
+
 /**
  * Chrome on Android has `Notification` but throws when a page creates one
  * (only a service worker may), so a player there is never asked to allow them.
@@ -22,6 +24,10 @@ export function askToNotify(): void {
 export function notifyTurn(): void {
   if (cantNotify() || Notification.permission !== "granted") return;
   try {
+    if (isStealth()) {
+      new Notification("WWZ", { body: "Your turn", silent: true });
+      return;
+    }
     new Notification("Words With Zaps", {
       body: "It's your turn!",
       icon: "/assets/wwz_logo_stack.svg",

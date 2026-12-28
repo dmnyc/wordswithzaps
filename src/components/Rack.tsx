@@ -1,3 +1,4 @@
+import { prefersCalm } from "../utils/calm";
 import { useState, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import Tile from "./Tile";
 import {
@@ -51,13 +52,6 @@ interface PendingBoardReturn {
   fromCenter: { x: number; y: number };
   fromScale: number;
   createdAt: number;
-}
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-  );
 }
 
 /** Lift the tile's slot above its neighbors while it moves. */
@@ -269,7 +263,7 @@ export function Rack({
     if (shuffled || flight) {
       pendingLandingRef.current = null;
       pendingBoardReturnRef.current = null;
-      if (prefersReducedMotion()) return;
+      if (prefersCalm()) return;
       const rects = slots.map((slot) => slot.getBoundingClientRect());
       const sources = matchRackTiles(
         prev,
@@ -342,7 +336,7 @@ export function Rack({
     const landing = pendingLandingRef.current;
     if (landing) {
       pendingLandingRef.current = null;
-      if (!prefersReducedMotion() && now - landing.createdAt < 500) {
+      if (!prefersCalm() && now - landing.createdAt < 500) {
         const slot = slots[landing.targetIndex];
         if (slot) {
           animateTileLanding(slot, landing.fromCenter, landing.fromScale);
@@ -360,7 +354,7 @@ export function Rack({
       }
       if (tiles.length > prev.length) {
         pendingBoardReturnRef.current = null;
-        if (prefersReducedMotion()) return;
+        if (prefersCalm()) return;
         const sources = matchRackTiles(prev, tiles);
         const arrivedIndex = sources.findIndex((s) => s.kind === "none");
         if (arrivedIndex !== -1 && slots[arrivedIndex]) {

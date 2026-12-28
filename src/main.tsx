@@ -3,9 +3,13 @@ import { StrictMode, lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { applyTheme } from './settings/theme'
 import { ANIMATION_TOOLS } from './utils/animationTools'
 import './index.css'
 import './motion.css'
+import './stealth.css'
+
+applyTheme()
 
 // Playgrounds with real components and fake data. Dev server only, except
 // ?demo=motion, which Vercel previews have too:
