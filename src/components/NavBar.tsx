@@ -72,6 +72,8 @@ interface NavBarProps {
   /** Turn the anonymous account into a regular one. */
   onKeepAccount?: () => void;
   onBackUpKey?: () => void;
+  /** Only on a computer, when this browser holds the key. */
+  onMoveKey?: () => void;
   onOpenAbout?: () => void;
   /** Forget wins against the computer. Only for testing them again. */
   onResetComputerPlay?: () => void;
@@ -119,6 +121,7 @@ export function NavBar({
   anonymousName,
   onKeepAccount,
   onBackUpKey,
+  onMoveKey,
   onOpenAbout,
   onResetComputerPlay,
   onOpenPrizeTiles,
@@ -402,6 +405,18 @@ export function NavBar({
                     >
                       <TbShieldLock className="menu-icon" aria-hidden="true" />
                       Back up your key
+                    </button>
+                  )}
+                  {onMoveKey && (
+                    <button
+                      className="menu-item icon-row"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onMoveKey();
+                      }}
+                    >
+                      <TbKey className="menu-icon" aria-hidden="true" />
+                      Move key to a signer
                     </button>
                   )}
                   {onOpenRelayList ? (

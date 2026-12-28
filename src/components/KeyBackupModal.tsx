@@ -8,21 +8,13 @@ import { useMemo, useState } from "react";
 import { nip19 } from "nostr-tools";
 import { getPublicKey } from "nostr-tools/pure";
 import { hexToBytes } from "@noble/hashes/utils";
-import { NDKPrivateKeySigner } from "@nostr-dev-kit/ndk";
-import { getNDK } from "../nostr/client";
+import { heldKey } from "../nostr/heldKey";
 import { getCachedProfile } from "../nostr/profiles";
 import { useIsAnonymous } from "../stores/anonymousStore";
 import KeyBackup, { useKeyBackup } from "./KeyBackup";
 import KeyImport from "./KeyImport";
 import Modal from "./Modal";
 import "./AnonymousModals.css";
-
-/** The key this browser signs with, if it's this account's. */
-function heldKey(pubkey: string): string | null {
-  const signer = getNDK().signer;
-  if (!(signer instanceof NDKPrivateKeySigner) || !signer.privateKey) return null;
-  return getPublicKey(hexToBytes(signer.privateKey)) === pubkey ? signer.privateKey : null;
-}
 
 export function KeyBackupModal({
   pubkey,

@@ -4,6 +4,7 @@ import {
   initializeNDK,
   getNDK,
   connectWithNip07,
+  attachExtensionSigner,
   connectWithPrivateKey as clientConnectWithPrivateKey,
   connectWithBunker as clientConnectWithBunker,
   restoreBunkerSession,
@@ -21,6 +22,7 @@ import {
   type Nip46Stage,
   cancelNostrConnectSession,
 } from "../nostr/client";
+import { assertExtensionHolds } from "../nostr/extensionCheck";
 import {
   syncSettingsOnLogin,
   clearSettingsCache,
@@ -69,6 +71,11 @@ export interface UseNostrReturn {
   startNostrConnect: () => Promise<NostrConnectSession>;
   waitForNostrConnect: (session: NostrConnectSession) => Promise<void>;
   cancelNostrConnect: () => void;
+  /**
+   * Same account, now signed by the extension; the key saved here is deleted.
+   * Throws, changing nothing, unless the extension proves it has the key.
+   */
+  moveKeyToExtension: () => Promise<void>;
   disconnect: () => void;
 }
 
@@ -503,6 +510,24 @@ export function useNostr(): UseNostrReturn {
     setError(null);
   }, []);
 
+  const moveKeyToExtension = useCallback(async () => {
+    const pubkey = getCurrentUser()?.pubkey;
+    if (!pubkey) throw new Error("You're signed out. Sign in and try again.");
+    await assertExtensionHolds(pubkey);
+    // Signed out or switched while the signer was asking.
+    if (
+      getCurrentUser()?.pubkey !== pubkey ||
+      window.localStorage.getItem(AUTH_METHOD_KEY) !== "private-key"
+    ) {
+      throw new Error("Your account changed. Try again.");
+    }
+    attachExtensionSigner();
+    setAuthMethod("nip07");
+    window.localStorage.setItem(AUTH_METHOD_KEY, "nip07");
+    window.localStorage.setItem(LAST_PUBKEY_KEY, pubkey);
+    window.localStorage.removeItem(PRIVATE_KEY_KEY);
+  }, []);
+
   const handleDisconnect = useCallback(() => {
     disconnect();
     setUser(null);
@@ -570,6 +595,7 @@ export function useNostr(): UseNostrReturn {
     startNostrConnect,
     waitForNostrConnect,
     cancelNostrConnect,
+    moveKeyToExtension,
     disconnect: handleDisconnect,
   };
 }

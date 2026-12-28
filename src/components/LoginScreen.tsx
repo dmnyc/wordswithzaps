@@ -1018,11 +1018,15 @@ export function LoginScreen({
             <KeyBackup backup={backup} />
 
             <p className="login-signer-tip">
-              Later, you can move your key into a signer like{" "}
+              Use it across Nostr with{" "}
               <a href="https://sidecar.top" target="_blank" rel="noopener noreferrer">
                 Sidecar
+              </a>
+              ,{" "}
+              <a href="https://sidecar.top/coaster" target="_blank" rel="noopener noreferrer">
+                Coaster
               </a>{" "}
-              (browser extension) or{" "}
+              or{" "}
               <a
                 href="https://zapstore.dev/apps/com.greenart7c3.nostrsigner"
                 target="_blank"
@@ -1030,7 +1034,7 @@ export function LoginScreen({
               >
                 Amber
               </a>{" "}
-              (Android) to use it across Nostr apps.
+              (Android).
             </p>
 
             <div className="login-btn-row">
