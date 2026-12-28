@@ -301,8 +301,11 @@ export function buildBackupSheet(opts: BackupSheetOptions): Blob {
         : ["Enter the key above, or scan the code."],
       [
         "The same key works in other Nostr apps,",
-        "like Jumble, Amethyst, Primal, Amber,",
-        "and Sidecar.",
+        "like Jumble, Amethyst, Primal and Amber.",
+      ],
+      [
+        "On a computer, import it into Sidecar or",
+        "Coaster (sidecar.top) to use it across Nostr.",
       ],
     ],
     true,

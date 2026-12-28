@@ -3143,7 +3143,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                   subtitle={
                     hasSparkWallet
                       ? "Saved in browser (Spark)"
-                      : "New, or yours from Primal"
+                      : "New, or yours from Primal, Wallet\u00a0of\u00a0Satoshi, or any Spark-compatible wallet"
                   }
                   badge={hasSparkWallet ? undefined : "Best for new users"}
                   onClick={
