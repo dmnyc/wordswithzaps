@@ -35,7 +35,7 @@ export function AppToast({ message, tone, closing }: AppToastProps) {
       className={`app-toast t-toast ${tone}${open ? " is-open" : ""}${shake ? " t-shake" : ""}`}
       role={tone === "error" ? "alert" : "status"}
     >
-      {message.length > 80 ? message.slice(0, 80) + "…" : message}
+      {message.length > 140 ? message.slice(0, 140) + "…" : message}
     </div>
   );
 }

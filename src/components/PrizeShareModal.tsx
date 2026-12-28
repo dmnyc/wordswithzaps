@@ -115,7 +115,7 @@ export function PrizeShareModal({ open, tiles, onClose }: PrizeShareModalProps) 
         media = await uploadSnapshot(image.png, { description: `Words With Zaps: prize tile${tiles.length > 1 ? "s" : ""}`, alt: image.alt });
       } catch (err) {
         const reason = err instanceof Error ? err.message : "unknown error";
-        setError(`The image didn't upload (${reason}). Nothing was posted.`);
+        setError(`${reason}. Nothing was posted.`);
         setPosting(false);
         return;
       }
