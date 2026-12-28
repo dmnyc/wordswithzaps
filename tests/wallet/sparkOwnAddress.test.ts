@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /** An imported wallet's address from another app, which Breez can't look up. */
 const sdk = vi.hoisted(() => ({
   address: undefined as string | undefined,
-  fail: false,
 }));
 
 vi.mock("@breeztech/breez-sdk-spark/web", () => {
@@ -24,10 +23,7 @@ vi.mock("@breeztech/breez-sdk-spark/web", () => {
   };
   const builder = {
     withDefaultStorage: async () => builder,
-    build: async () => {
-      if (sdk.fail) throw new Error("offline");
-      return instance;
-    },
+    build: async () => instance,
   };
   return {
     default: async () => {},
@@ -69,7 +65,6 @@ beforeEach(async () => {
     removeItem: (key: string) => void saved.delete(key),
   });
   sdk.address = undefined;
-  sdk.fail = false;
   await importAndConnectWallet("me", words, "key");
 });
 afterEach(async () => {
@@ -107,11 +102,13 @@ describe("a Spark wallet's own Lightning address", () => {
   it("doesn't carry over to another wallet", async () => {
     setSparkOwnAddress(own);
     await disconnectWallet();
+    deleteSparkMnemonic("me");
     await importAndConnectWallet("me", words, "key");
     expect(getSparkLightningAddress()).toBeNull();
 
     setSparkOwnAddress(own);
     await disconnectWallet();
+    deleteSparkMnemonic("me");
     await createAndConnectWallet("me", "key");
     expect(getSparkLightningAddress()).toBeNull();
 
@@ -120,12 +117,10 @@ describe("a Spark wallet's own Lightning address", () => {
     expect(getSparkLightningAddress()).toBeNull();
   });
 
-  it("comes back with the old wallet when an import fails", async () => {
+  it("stays with the old wallet when an import is refused", async () => {
     setSparkOwnAddress(own);
     await disconnectWallet();
-    sdk.fail = true;
-    await expect(importAndConnectWallet("me", words, "key")).rejects.toThrow();
-    sdk.fail = false;
+    await expect(importAndConnectWallet("me", words, "key")).rejects.toThrow("already saved");
     await connectWallet("me", "key");
     expect(getSparkLightningAddress()).toBe(own);
   });

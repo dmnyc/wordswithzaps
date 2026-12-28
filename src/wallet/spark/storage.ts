@@ -20,6 +20,9 @@ import { SignerReadError } from "../../nostr/signerCheck";
 const LOCAL_STORAGE_KEY_PREFIX = "spark_wallet_";
 // Shares the prefix so clearing the wallets clears these too.
 const OWN_ADDRESS_KEY_PREFIX = `${LOCAL_STORAGE_KEY_PREFIX}address_`;
+const BACKUP_CONFIRMED_KEY_PREFIX = "wwz_backup_confirmed_";
+const ALREADY_SAVED =
+  "A Spark wallet is already saved on this device. Go back and reconnect it.";
 
 interface EncryptedMnemonicV2 {
   version: 2;
@@ -67,12 +70,20 @@ function isV2(raw: string): boolean {
   }
 }
 
+/** Throws when a wallet is already saved, since replacing it could lose its phrase. */
+export function assertNoSavedMnemonic(pubkey: string): void {
+  if (hasMnemonic(pubkey)) throw new Error(ALREADY_SAVED);
+}
+
 /**
  * Saves an encrypted mnemonic to localStorage using NIP-44 encrypt-to-self.
+ * The signer can take a while, so the saved entry must still be `replacing`
+ * (by default, none) when it answers.
  */
 export async function saveMnemonic(
   pubkey: string,
   mnemonic: string,
+  replacing: string | null = null,
 ): Promise<void> {
   const user = getCurrentUser();
   if (!user?.pubkey) {
@@ -81,6 +92,7 @@ export async function saveMnemonic(
 
   const provider = getEncryptionProvider();
   const ciphertext = await provider.encrypt(user.pubkey, mnemonic);
+  if (getStoredMnemonic(pubkey) !== replacing) throw new Error(ALREADY_SAVED);
   saveMnemonicCiphertext(pubkey, ciphertext);
 }
 
@@ -129,7 +141,7 @@ export async function loadMnemonic(pubkey: string): Promise<string | null> {
   if (mnemonic) {
     // Silent migration: re-encrypt as V2
     try {
-      await saveMnemonic(pubkey, mnemonic);
+      await saveMnemonic(pubkey, mnemonic, raw);
       console.log("[Spark Storage] Migrated mnemonic from V1 to V2 (NIP-44)");
     } catch (error) {
       // Migration failed (e.g. signer not ready) — not fatal, will retry next load
@@ -148,13 +160,9 @@ export function hasMnemonic(pubkey: string): boolean {
   return localStorage.getItem(`${LOCAL_STORAGE_KEY_PREFIX}${pubkey}`) !== null;
 }
 
-/** The saved entry as stored (still encrypted), to put back if a change fails. */
+/** The saved entry as stored, still encrypted. */
 export function getStoredMnemonic(pubkey: string): string | null {
   return localStorage.getItem(`${LOCAL_STORAGE_KEY_PREFIX}${pubkey}`);
-}
-
-export function setStoredMnemonic(pubkey: string, stored: string): void {
-  localStorage.setItem(`${LOCAL_STORAGE_KEY_PREFIX}${pubkey}`, stored);
 }
 
 /**
@@ -164,6 +172,30 @@ export function setStoredMnemonic(pubkey: string, stored: string): void {
 export function deleteMnemonic(pubkey: string): void {
   localStorage.removeItem(`${LOCAL_STORAGE_KEY_PREFIX}${pubkey}`);
   setOwnAddress(pubkey, null);
+  setBackupConfirmed(pubkey, null);
+}
+
+/**
+ * Whether the saved wallet's phrase is known to be kept somewhere else: an
+ * online backup, or the player typed it in. Null when that isn't known.
+ */
+export function getBackupConfirmed(pubkey: string): boolean | null {
+  try {
+    const stored = localStorage.getItem(`${BACKUP_CONFIRMED_KEY_PREFIX}${pubkey}`);
+    return stored === null ? null : stored === "true";
+  } catch {
+    return null;
+  }
+}
+
+export function setBackupConfirmed(pubkey: string, confirmed: boolean | null): void {
+  const key = `${BACKUP_CONFIRMED_KEY_PREFIX}${pubkey}`;
+  try {
+    if (confirmed === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, String(confirmed));
+  } catch {
+    // Storage is full or blocked: the reminder shows again.
+  }
 }
 
 /**

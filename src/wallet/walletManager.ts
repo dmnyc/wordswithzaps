@@ -58,6 +58,7 @@ import {
   USDB_DECIMALS,
   parseTokenAmount,
 } from "./spark";
+import { setBackupConfirmed } from "./spark/storage";
 import {
   listSparkBackups,
   restoreSparkBackup,
@@ -1574,7 +1575,8 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
         if (!canClaim()) return false;
         startLoading();
         const mnemonic = await restoreSparkBackup(pubkey, candidate);
-        if (!canClaim()) return false;
+        // They may also be making a new wallet, which is saved before it opens.
+        if (!canClaim() || hasSparkMnemonic(pubkey)) return false;
         // Before opening it: if it doesn't start, it stays saved to try again.
         setWalletPreference(pubkey, "spark");
         await importSparkWallet(pubkey, mnemonic, getBreezApiKey(), candidate.content);
@@ -1584,11 +1586,7 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
           }
           return false;
         }
-        try {
-          localStorage.setItem(`wwz_backup_confirmed_${pubkey}`, "true");
-        } catch {
-          // ignore
-        }
+        setBackupConfirmed(pubkey, true);
         ensureSparkWalletInStore(pubkey);
         syncSparkStateToStore();
         restoredForPubkey = pubkey;
