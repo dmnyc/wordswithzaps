@@ -82,7 +82,7 @@ const COMPUTER_NAMES: Record<PracticeDifficulty, string> = {
   easy: "Rita Boock",
   medium: "Paige Turner",
   hard: "Theo Sorice",
-  max: "Wordtron 2100",
+  max: "Wordtron 9000",
 };
 
 export function getComputerName(difficulty: PracticeDifficulty): string {
@@ -93,7 +93,7 @@ const COMPUTER_PICTURES: Record<PracticeDifficulty, string> = {
   easy: "/assets/computer/rita-boock.svg",
   medium: "/assets/computer/paige-turner.svg",
   hard: "/assets/computer/theo-sorice.svg",
-  max: "/assets/computer/wordtron-2100.svg",
+  max: "/assets/computer/wordtron-9000.svg",
 };
 
 export function getComputerPicture(difficulty: PracticeDifficulty): string {

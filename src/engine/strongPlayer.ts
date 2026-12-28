@@ -1,5 +1,5 @@
 /**
- * Wordtron 2100, the hidden computer player: as hard as it gets without
+ * Wordtron 9000, the hidden computer player: as hard as it gets without
  * cheating. It never sees your
  * rack or the order of the bag. Like a strong tournament player it:
  *

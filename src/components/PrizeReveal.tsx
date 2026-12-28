@@ -96,7 +96,7 @@ export function PrizeReveal({
         className="prize-reveal-share"
         onClick={() => setSharing(tiles.map(({ family, level }) => ({ family: family.id, level })))}
       >
-        {several ? `Share all ${tiles.length}` : "Share"}
+        {!several ? "Share" : tiles.length === 2 ? "Share both" : `Share all ${tiles.length}`}
       </button>
       {onOpenAll ? (
         <button type="button" className="prize-reveal-more link" onClick={onOpenAll}>

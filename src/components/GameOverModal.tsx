@@ -415,7 +415,13 @@ export function GameOverModal({
     );
 
   return (
-    <Modal open={open} title={title} onClose={onClose} footer={footerContent}>
+    <Modal
+      open={open}
+      title={title}
+      onClose={onClose}
+      footer={footerContent}
+      className={iWon ? "gameover-victory" : undefined}
+    >
       <div className="gameover-body">
         <BrandArt
           name={iWon ? "victory" : "game_over"}

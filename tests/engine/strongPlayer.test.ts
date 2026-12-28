@@ -24,7 +24,7 @@ function lay(word: string, x: number, y: number, blankAt = -1): Record<string, B
   );
 }
 
-describe("Wordtron 2100", () => {
+describe("Wordtron 9000", () => {
   it("counts the tiles it hasn't seen, blanks included", () => {
     const board = lay("ZAPS", 6, 7, 3);
     const unseen = unseenTiles(board, ["E", "BLANK"]);
