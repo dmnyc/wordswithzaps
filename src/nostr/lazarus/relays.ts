@@ -195,26 +195,52 @@ export async function mapWithConcurrency<T, R>(
 
 export interface LazarusRequestOptions {
   timeoutMs?: number;
+  /** Once a relay has answered, how long the others get. */
+  graceMs?: number;
+  /** Only an answer from one of these starts the grace period. */
+  graceAfter?: string[];
   concurrency?: number;
   signal?: AbortSignal;
 }
 
-export function requestFromRelays(
+export async function requestFromRelays(
   urls: string[],
   filtersFor: (url: string) => Filter | Filter[],
-  { timeoutMs, concurrency, signal }: LazarusRequestOptions = {},
+  { timeoutMs, graceMs, graceAfter, concurrency, signal }: LazarusRequestOptions = {},
 ): Promise<LazarusRelayAnswer[]> {
-  return mapWithConcurrency(
-    urls,
-    (url) => requestFromRelay(url, filtersFor(url), timeoutMs, signal),
-    concurrency,
-  );
+  const late = new AbortController();
+  const cancel = () => late.abort();
+  if (signal?.aborted) cancel();
+  signal?.addEventListener("abort", cancel);
+  let grace: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await mapWithConcurrency(
+      urls,
+      async (url) => {
+        const answer = await requestFromRelay(url, filtersFor(url), timeoutMs, late.signal);
+        if (
+          graceMs !== undefined &&
+          !grace &&
+          answer.outcome === "answered" &&
+          (!graceAfter || graceAfter.includes(url))
+        ) {
+          grace = setTimeout(cancel, graceMs);
+        }
+        return answer;
+      },
+      concurrency,
+    );
+  } finally {
+    clearTimeout(grace);
+    signal?.removeEventListener("abort", cancel);
+  }
 }
 
 export interface LazarusRelayConfig {
   defaultRelays: string[];
   archivalRelays?: string[];
   timeoutMs?: number;
+  graceMs?: number;
   concurrency?: number;
   signal?: AbortSignal;
 }
@@ -228,6 +254,7 @@ export interface LazarusUserRelays {
 function requestOptions(config: LazarusRelayConfig): LazarusRequestOptions {
   return {
     timeoutMs: config.timeoutMs,
+    graceMs: config.graceMs,
     concurrency: config.concurrency,
     signal: config.signal,
   };
@@ -329,6 +356,7 @@ export async function fetchLazarusVersionsFrom(
   urls: string[],
   config: LazarusRelayConfig,
   cursors?: Record<string, number>,
+  graceAfter?: string[],
 ): Promise<LazarusVersionsAnswer> {
   const answers = await requestFromRelays(
     urls,
@@ -340,7 +368,7 @@ export async function fetchLazarusVersionsFrom(
       };
       return cursors ? { ...filter, until: cursors[url] } : filter;
     },
-    requestOptions(config),
+    { ...requestOptions(config), graceAfter },
   );
 
   const tagged: LazarusTaggedEvent[] = [];
@@ -375,6 +403,7 @@ export async function readLazarusCurrent(
   writeRelays: string[],
   {
     timeoutMs = LAZARUS_REREAD_TIMEOUT_MS,
+    graceMs,
     concurrency,
     signal,
   }: LazarusRequestOptions = {},
@@ -382,7 +411,7 @@ export async function readLazarusCurrent(
   const answers = await requestFromRelays(
     uniqueRelayUrls(writeRelays),
     () => ({ kinds: [kind], authors: [pubkey], limit: 1 }),
-    { timeoutMs, concurrency, signal },
+    { timeoutMs, graceMs, concurrency, signal },
   );
   return answers.map(({ url, events, outcome }) => ({
     url,
@@ -458,14 +487,28 @@ export async function publishLazarusRecovery(
   writeRelays: string[],
   extraRelays: string[] = [],
   concurrency: number = DEFAULT_CONCURRENCY,
+  /** Once a write relay took it, how long to wait for the rest. */
+  graceMs?: number,
 ): Promise<LazarusPublishOutcome> {
   const write = uniqueRelayUrls(writeRelays);
   if (write.length === 0) throw new Error("No write relays to publish to");
-  const writeResults = await mapWithConcurrency(
-    write,
-    (url) => publishToRelay(url, event),
-    concurrency,
-  );
+  const writeResults: LazarusPublishResult[] = [];
+  let grace: ReturnType<typeof setTimeout> | undefined;
+  await new Promise<void>((resolve) => {
+    void mapWithConcurrency(
+      write,
+      async (url) => {
+        const result = await publishToRelay(url, event);
+        writeResults.push(result);
+        // The rest keep going in the background.
+        if (graceMs !== undefined && result.status === "accepted") {
+          grace ??= setTimeout(resolve, graceMs);
+        }
+      },
+      concurrency,
+    ).then(() => resolve());
+  });
+  clearTimeout(grace);
   const accepted = writeResults.some((result) => result.status === "accepted");
   const extra = uniqueRelayUrls(extraRelays).filter(
     (url) => !write.includes(url),

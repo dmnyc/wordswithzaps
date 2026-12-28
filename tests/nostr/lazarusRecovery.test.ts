@@ -231,7 +231,7 @@ describe("restoring", () => {
     expect(verifyEvent(event)).toBe(true);
     expect(event.tags).toEqual(older.tags);
     expect(event.created_at).toBeGreaterThan(current.created_at);
-    expect(applyFollowList).toHaveBeenCalledWith(me, older.tags);
+    expect(applyFollowList).toHaveBeenCalledWith(me, older.tags, event.created_at);
     expect(listSavedVersions(me, 3).map((e) => e.id)).toEqual([current.id]);
 
     // The replaced version is offered again even if relays drop it.

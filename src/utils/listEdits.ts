@@ -80,13 +80,21 @@ export function nextMuteReason(
  * - No list found is only "you have none yet" when the same read found your
  *   profile (so relays answered) and this device holds no entries for it.
  * - A list that reads as empty while this device holds entries is a bad read.
+ * - So is one older than the list this device already holds.
+ * - One of your own relays has to have answered; others may be behind.
  */
 export function readLooksSafe(read: {
   found: boolean;
   entries: number;
   hasProfile: boolean;
   heldEntries: number;
+  /** When the list found, and the one this device holds, were made. */
+  createdAt?: number;
+  heldAt?: number;
+  ownRelayAnswered: boolean;
 }): boolean {
+  if (!read.ownRelayAnswered) return false;
+  if (read.found && (read.createdAt ?? 0) < (read.heldAt ?? 0)) return false;
   if (!read.found) return read.hasProfile && read.heldEntries === 0;
   return !(read.entries === 0 && read.heldEntries > 0);
 }

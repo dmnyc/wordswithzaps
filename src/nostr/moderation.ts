@@ -9,6 +9,7 @@ export interface ListEvent {
   id: string;
   tags: string[][];
   content: string;
+  createdAt: number;
 }
 
 /** Your newest event of a replaceable kind, or null if no relay had one. */
@@ -22,7 +23,7 @@ export async function fetchLatestList(pubkey: string, kind: number): Promise<Lis
     .filter((e) => e.pubkey === pubkey && e.kind === kind)
     .sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))[0];
   if (!newest?.id) return null;
-  return { id: newest.id, tags: newest.tags, content: newest.content ?? "" };
+  return { id: newest.id, tags: newest.tags, content: newest.content ?? "", createdAt: newest.created_at ?? 0 };
 }
 
 /**

@@ -6,7 +6,16 @@
  * Changes run one at a time, so two quick taps can't publish a list that
  * lacks the first.
  */
-import { createEvent, fetchEvents, getCurrentUser, getDiscoveryRelayUrls, publishEvent } from "./client";
+import { DEFAULT_RELAYS } from "../types/nostr";
+import {
+  createEvent,
+  fetchEvents,
+  fetchUserRelays,
+  getCurrentUser,
+  getDiscoveryRelayUrls,
+  mergeRelayUrls,
+  publishEvent,
+} from "./client";
 import {
   decryptDirectMessage,
   decryptMessage,
@@ -28,12 +37,25 @@ interface OwnList {
 
 const HEX = /^[0-9a-f]{64}$/;
 
-// Your newest list of `kind`, and whether the same read found your profile.
-async function readOwnList(pubkey: string, kind: number): Promise<{ list: OwnList | null; hasProfile: boolean }> {
-  const relayUrls = await getDiscoveryRelayUrls([pubkey]);
+interface OwnRead {
+  list: OwnList | null;
+  /** The same read found your profile. */
+  hasProfile: boolean;
+  /** A relay you publish to answered (a default one if you've listed none). */
+  ownRelayAnswered: boolean;
+}
+
+async function readOwnList(pubkey: string, kind: number): Promise<OwnRead> {
+  const [discovery, { write }] = await Promise.all([
+    getDiscoveryRelayUrls([pubkey]),
+    fetchUserRelays(pubkey),
+  ]);
+  const own = mergeRelayUrls(write.length > 0 ? write : DEFAULT_RELAYS);
+  const relayUrls = mergeRelayUrls(own, discovery);
+  let answered = new Set<string>();
   const events = await fetchEvents(
     { kinds: [kind, 0], authors: [pubkey] },
-    { relayUrls, timeoutMs: 8000, waitForAllRelays: true, graceAfterFirstAnswerMs: 2500 },
+    { relayUrls, timeoutMs: 8000, waitForAllRelays: true, graceAfterFirstAnswerMs: 2500, graceAfterRelays: own, onAnswered: (urls) => (answered = urls) },
   );
   const mine = events.filter((e) => e.pubkey === pubkey);
   const newest = mine
@@ -44,6 +66,7 @@ async function readOwnList(pubkey: string, kind: number): Promise<{ list: OwnLis
       ? { tags: newest.tags.map((t) => [...t]), content: newest.content ?? "", createdAt: newest.created_at ?? 0 }
       : null,
     hasProfile: mine.some((e) => e.kind === 0),
+    ownRelayAnswered: own.some((url) => answered.has(url)),
   };
 }
 
@@ -79,14 +102,24 @@ export function setFollowing(target: string, follow: boolean): Promise<boolean> 
   return serialized(async () => {
     const me = self();
     checkTarget(me, target);
-    const { list, hasProfile } = await readOwnList(me, 3);
+    const { list, ...read } = await readOwnList(me, 3);
     const entries = list?.tags.filter((t) => t[0] === "p").length ?? 0;
-    if (!readLooksSafe({ found: !!list, entries, hasProfile, heldEntries: heldListEntries(me).follows })) {
+    const held = heldListEntries(me);
+    if (
+      !readLooksSafe({
+        ...read,
+        found: !!list,
+        entries,
+        createdAt: list?.createdAt,
+        heldEntries: held.follows,
+        heldAt: held.followsAt,
+      })
+    ) {
       throw new Error("Couldn't read your follow list, so nothing was changed.");
     }
     const next = nextFollowTags(list?.tags ?? [], target, follow);
-    if (next.changed) await publishList(3, next.tags, list?.content ?? "", list);
-    applyFollowList(me, next.tags);
+    const published = next.changed ? await publishList(3, next.tags, list?.content ?? "", list) : null;
+    applyFollowList(me, next.tags, published?.created_at ?? list?.createdAt);
     return next.changed;
   });
 }
@@ -117,10 +150,20 @@ async function readPrivate(me: string, content: string): Promise<{ tags: string[
 
 // Your mute list, read for an edit: fails closed rather than lose entries.
 async function readMuteList(me: string) {
-  const { list, hasProfile } = await readOwnList(me, 10000);
+  const { list, ...read } = await readOwnList(me, 10000);
   const hidden = await readPrivate(me, list?.content ?? "");
   const entries = (list?.tags.length ?? 0) + hidden.tags.length;
-  if (!readLooksSafe({ found: !!list, entries, hasProfile, heldEntries: heldListEntries(me).mutes })) {
+  const held = heldListEntries(me);
+  if (
+    !readLooksSafe({
+      ...read,
+      found: !!list,
+      entries,
+      createdAt: list?.createdAt,
+      heldEntries: held.mutes,
+      heldAt: held.mutesAt,
+    })
+  ) {
     throw new Error("Couldn't read your mute list, so nothing was changed.");
   }
   return { list, hidden };
@@ -143,7 +186,7 @@ export function setMuted(target: string, mute: boolean): Promise<boolean> {
       ? await encryptPrivate(me, next.privateTags, hidden.scheme)
       : (list?.content ?? "");
     const event = await publishList(10000, next.publicTags, content, list);
-    applyMuteList(me, event.id, next.publicTags, next.privateTags);
+    applyMuteList(me, event.id, next.publicTags, next.privateTags, event.created_at);
     return true;
   });
 }
@@ -160,7 +203,7 @@ export function setMuteReason(target: string, reason: string): Promise<boolean> 
     const publicTags = list?.tags ?? [];
     const content = await encryptPrivate(me, next.privateTags, hidden.scheme);
     const event = await publishList(10000, publicTags, content, list);
-    applyMuteList(me, event.id, publicTags, next.privateTags);
+    applyMuteList(me, event.id, publicTags, next.privateTags, event.created_at);
     return true;
   });
 }

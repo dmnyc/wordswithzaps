@@ -1,15 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const relay = vi.hoisted(() => ({
-  lists: {} as Record<number, { id: string; tags: string[][]; content: string } | null>,
+  lists: {} as Record<number, { id: string; tags: string[][]; content: string; createdAt?: number } | null>,
   decrypt: vi.fn<(pubkey: string, content: string) => Promise<string[][]>>(),
 }));
 vi.mock("../../src/nostr/moderation", () => ({
-  fetchLatestList: async (_pubkey: string, kind: number) => relay.lists[kind] ?? null,
+  fetchLatestList: async (_pubkey: string, kind: number) =>
+    relay.lists[kind] ? { createdAt: 0, ...relay.lists[kind] } : null,
   decryptOwnList: (pubkey: string, content: string) => relay.decrypt(pubkey, content),
 }));
 
-import { getModeration, loadModeration } from "../../src/stores/moderationStore";
+import { applyFollowList, getModeration, heldListEntries, loadModeration } from "../../src/stores/moderationStore";
 
 const ME = "a".repeat(64);
 const FRIEND = "b".repeat(64);
@@ -63,5 +64,17 @@ describe("moderation store", () => {
     relay.lists = {};
     await loadModeration(ME);
     expect(getModeration().mute.pubkeys.has("pub")).toBe(true);
+  });
+
+  it("ignores a relay that still has the list from before your last change", async () => {
+    const NEW = "c".repeat(64);
+    applyFollowList(ME, [["p", FRIEND], ["p", NEW]], 200);
+    relay.lists[3] = { id: "old", tags: [["p", FRIEND]], content: "", createdAt: 100 };
+    await loadModeration(ME);
+    expect([...getModeration().follows!]).toEqual([FRIEND, NEW]);
+    relay.lists[3] = { id: "newer", tags: [["p", NEW]], content: "", createdAt: 300 };
+    await loadModeration(ME);
+    expect([...getModeration().follows!]).toEqual([NEW]);
+    expect(heldListEntries(ME).followsAt).toBe(300);
   });
 });
