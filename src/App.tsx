@@ -81,6 +81,7 @@ const NoteComposer = lazy(() => import("./components/NoteComposer"));
 const ANONYMOUS_PUBLISH_RETRY_MS = 30_000;
 import { usePresence } from "./hooks/usePresence";
 import AppToast from "./components/motion/AppToast";
+import { onStealthSwitch } from "./settings/theme";
 import ComposeFab from "./components/ComposeFab";
 import { checkHandleOffer } from "./stores/handleOfferStore";
 import { startUpdateChecks } from "./stores/updateStore";
@@ -297,6 +298,8 @@ function App() {
     },
     [],
   );
+
+  useEffect(() => onStealthSwitch((message) => showToast(message, "info")), [showToast]);
 
   const handleZapCreator = useCallback(
     async (amount: number) => {

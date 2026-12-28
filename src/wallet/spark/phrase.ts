@@ -1,3 +1,6 @@
+import { sha256 } from "@noble/hashes/sha2";
+import { bytesToHex } from "@noble/hashes/utils";
+
 type Bip39 = typeof import("bip39");
 
 /** Loads bip39, which needs a Buffer. */
@@ -11,6 +14,24 @@ export async function getBip39(): Promise<Bip39> {
 
 const WORD_COUNTS = [12, 15, 18, 21, 24];
 const LONGEST_WORD = 8;
+
+/**
+ * Whether text a signer decrypted has the shape of a recovery phrase. Some
+ * signers answer a request they didn't approve with other text.
+ */
+export function looksLikePhrase(text: string): boolean {
+  const words = text.trim().split(/\s+/);
+  return WORD_COUNTS.includes(words.length) && words.every((w) => /^[a-z]+$/i.test(w));
+}
+
+/**
+ * A wallet's ID: the first 16 characters of its phrase's sha256. Online
+ * backups are named by it, in a format zap.cooking shares.
+ */
+export function getSparkWalletId(mnemonic: string): string {
+  const normalized = mnemonic.trim().toLowerCase().replace(/\s+/g, " ");
+  return bytesToHex(sha256(new TextEncoder().encode(normalized))).slice(0, 16);
+}
 
 /**
  * A recovery phrase as typed or pasted (capitals, line breaks, "1. word"),

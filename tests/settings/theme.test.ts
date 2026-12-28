@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyTheme, getTheme, isStealthKey, setTheme } from "../../src/settings/theme";
+import { applyTheme, getTheme, isStealthKey, onStealthSwitch, setTheme } from "../../src/settings/theme";
 
 const store = new Map<string, string>();
 const icon = { href: "/favicon.svg", type: "image/svg+xml" };
@@ -48,6 +48,24 @@ describe("theme", () => {
     expect(getTheme()).toBe("dark");
     setTheme("stealth");
     expect(root.dataset.theme).toBe("stealth");
+  });
+
+  it("says it switched, and how to undo the S key", () => {
+    const said: string[] = [];
+    const stop = onStealthSwitch((message) => said.push(message));
+    setTheme("stealth");
+    setTheme("dark");
+    setTheme("stealth", true);
+    setTheme("dark", true);
+    applyTheme("stealth"); // Another tab's switch, or the page loading.
+    stop();
+    setTheme("stealth");
+    expect(said).toEqual([
+      "Stealth mode on",
+      "Stealth mode off",
+      "Stealth mode on. Press S to undo.",
+      "Stealth mode off. Press S to undo.",
+    ]);
   });
 
   it("switches with S, but not while typing or with a modifier", () => {
