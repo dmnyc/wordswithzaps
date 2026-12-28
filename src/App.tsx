@@ -10,6 +10,7 @@ import {
 } from "react";
 import { gameOfUrl, isGamePath } from "./utils/gameCode";
 import { addressFor } from "./utils/shareUrl";
+import { inviterInUrl, isInvitePath, keyOfName, keyOfNpub } from "./utils/invite";
 import { nip19 } from "nostr-tools";
 import { useNostr } from "./hooks/useNostr";
 import { useWallet } from "./hooks/useWallet";
@@ -30,10 +31,12 @@ import ZapAnimation from "./components/ZapAnimation";
 import { sendPayment } from "./wallet/walletManager";
 import { rebroadcastGame } from "./nostr/games";
 import { NostrSync } from "./nostr/NostrSync";
-import { findStartedRematch } from "./utils/userGames";
+import { findOpenGameWith, findStartedRematch } from "./utils/userGames";
+import { AcceptInviteModal, type Inviter } from "./components/Invite";
 import { startSubscriptions, stopSubscriptions } from "./nostr/zapReceipts";
 import {
   getUserGamesSnapshot,
+  subscribeUserGames,
   startUserGamesSync,
   stopUserGamesSync,
 } from "./stores/userGamesStore";
@@ -137,6 +140,15 @@ function App() {
     threadRequest?: ThreadRequest;
   } | null>(null);
   const [prefillError, setPrefillError] = useState<string | null>(null);
+  // Who sent the invite link this was opened from, until its game is open.
+  const [inviter, setInviter] = useState<Inviter | null>(null);
+  const [inviteStartsItself, setInviteStartsItself] = useState(false);
+  const [inviteStarting, setInviteStarting] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const inviteBusyRef = useRef(false);
+  const inviteGameId = useSyncExternalStore(subscribeUserGames, () =>
+    inviter ? findOpenGameWith(getUserGamesSnapshot().games, inviter.pubkey)?.gameId : undefined,
+  );
   const [pendingEnrichment, setPendingEnrichment] = useState<{
     players: string[];
     myPubkey: string;
@@ -542,6 +554,43 @@ function App() {
     }
   }, []);
 
+  // An invite link: find out who sent it, then show their profile once it's in.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (!isInvitePath(url.pathname)) return;
+    const who = inviterInUrl(url);
+    const broken = () => {
+      setPrefillError("That invite link isn't complete.");
+      window.history.replaceState({}, "", addressFor(null, window.location.href));
+    };
+    if (!who) return broken();
+    let live = true;
+    const npubKey = keyOfNpub(who);
+    const found = npubKey
+      ? Promise.resolve(npubKey)
+      : loadListedKeys().then((file) => keyOfName(file, who));
+    found
+      .then(async (pubkey) => {
+        if (!live) return;
+        if (!pubkey) return broken();
+        setInviter({ pubkey, name: npubKey ? "A friend" : who });
+        const profile = await fetchProfile(pubkey).catch(() => null);
+        const name = profile?.displayName || profile?.name;
+        if (!live || !profile) return;
+        setInviter((current) =>
+          current?.pubkey === pubkey
+            ? { pubkey, name: name || current.name, picture: profile.picture }
+            : current,
+        );
+      })
+      .catch(() => {
+        if (live) setPrefillError("Couldn't open that invite. Reload to try again.");
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
   // Auto-join game when a link is provided
   useEffect(() => {
     if (!prefillGameId || !isConnected || screen === "game") {
@@ -708,7 +757,8 @@ function App() {
     };
   }, [isConnected, user?.pubkey, hasPrizesAndPractice, lateSignerAnswers]);
 
-  const handleConnected = () => {
+  const handleConnected = (newAccount = false) => {
+    if (newAccount) setInviteStartsItself(true);
     setScreen("lobby");
   };
 
@@ -752,6 +802,55 @@ function App() {
       rematchBusyRef.current = false;
     }
   };
+
+  const closeInvite = () => {
+    setInviter(null);
+    setInviteError(null);
+    window.history.replaceState({}, "", addressFor(null, window.location.href));
+  };
+
+  // Whoever opens the link starts the game: it's encrypted to both players,
+  // so it can't exist before they have an account.
+  const handleAcceptInvite = async () => {
+    const pubkey = user?.pubkey;
+    if (!pubkey || !inviter || inviteBusyRef.current) return;
+    if (inviteGameId) {
+      closeInvite();
+      handleGameStart(inviteGameId, inviter.pubkey);
+      return;
+    }
+    inviteBusyRef.current = true;
+    setInviteStarting(true);
+    setInviteError(null);
+    try {
+      const { gameId } = await NostrSync.createGame(pubkey, inviter.pubkey);
+      if (getCurrentUser()?.pubkey !== pubkey) return;
+      closeInvite();
+      handleGameStart(gameId, inviter.pubkey);
+      showToast("Game started. You go first.", "success");
+    } catch (err) {
+      console.error("Failed to start the invited game:", err);
+      setInviteError("Couldn't start the game. Try again.");
+    } finally {
+      inviteBusyRef.current = false;
+      setInviteStarting(false);
+    }
+  };
+
+  // Someone who just made an account has already chosen to play.
+  useEffect(() => {
+    if (!inviteStartsItself || !inviter || !isConnected || !user?.pubkey) return;
+    setInviteStartsItself(false);
+    void handleAcceptInvite();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inviteStartsItself, inviter, isConnected, user?.pubkey]);
+
+  useEffect(() => {
+    if (!inviter || !user?.pubkey || inviter.pubkey !== user.pubkey) return;
+    closeInvite();
+    showToast("That's your own invite link. Send it to a friend.", "info");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inviter, user?.pubkey]);
 
   const handleOpenGame: OpenGameHandler = (gameId, options) => {
     leavePractice();
@@ -878,6 +977,7 @@ function App() {
       {screen === "login" && (
         <LoginScreen
           onConnected={handleConnected}
+          inviter={inviter}
           user={user}
           isConnecting={isConnecting}
           error={error}
@@ -1100,6 +1200,17 @@ function App() {
           />
         )}
       </Suspense>
+
+      {inviter && isConnected && user && user.pubkey !== inviter.pubkey && screen !== "login" && (
+        <AcceptInviteModal
+          inviter={inviter}
+          hasGame={Boolean(inviteGameId)}
+          starting={inviteStarting || inviteStartsItself}
+          error={inviteError}
+          onAccept={() => void handleAcceptInvite()}
+          onClose={closeInvite}
+        />
+      )}
 
       <PrizeTilesModal open={showPrizeTiles && hasPrizesAndPractice} onClose={handleClosePrizeTiles} />
       <GameRulesModal open={showRules} onClose={handleCloseRules} />

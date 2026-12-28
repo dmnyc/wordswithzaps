@@ -24,10 +24,12 @@ import {
   TbX,
   TbChevronDown,
   TbSearch,
+  TbSend,
 } from "react-icons/tb";
 import { NudgeModal } from "./NudgeModal";
 import PracticeSection from "./PracticeSection";
 import HandleOffer from "./HandleOffer";
+import { InviteFriendModal } from "./Invite";
 import UpdatePrompt from "./UpdatePrompt";
 import PrizeTilesCard from "./PrizeTilesCard";
 import type { PracticeDifficulty } from "../prizes/ledger";
@@ -126,6 +128,7 @@ export function Lobby({
   const [joinGameId, setJoinGameId] = useState("");
   const [joinOpponent, setJoinOpponent] = useState("");
   const [showJoinForm, setShowJoinForm] = useState(false);
+  const [showInvite, setShowInvite] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [rematchingId, setRematchingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -912,6 +915,24 @@ export function Lobby({
           >
             {isCreating ? "Creating..." : "Create Game"}
           </button>
+        )}
+
+        {user?.pubkey && !selectedOpponent && !opponentInput.trim() && !showJoinForm && (
+          <button
+            type="button"
+            className="invite-friend-btn"
+            onClick={() => setShowInvite(true)}
+          >
+            <TbSend aria-hidden="true" />
+            Invite a friend
+          </button>
+        )}
+        {user?.pubkey && (
+          <InviteFriendModal
+            open={showInvite}
+            pubkey={user.pubkey}
+            onClose={() => setShowInvite(false)}
+          />
         )}
 
         {showJoinForm && (

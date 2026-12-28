@@ -12,6 +12,7 @@ import {
   publishAnonymousAccount,
   randomAnonymousName,
 } from "../nostr/anonymousAccount";
+import { InviteFrom, type Inviter } from "./Invite";
 import { useAnonymousAccount, type AnonymousAccount } from "../stores/anonymousStore";
 import {
   STARTER_MAX,
@@ -73,7 +74,10 @@ type LoginView =
 type GeneratedKeys = BackupKeys & { pubkey: string };
 
 interface LoginScreenProps {
-  onConnected: () => void;
+  /** `newAccount` when it was just made here, so it has no games yet. */
+  onConnected: (newAccount?: boolean) => void;
+  /** Who sent the invite link this was opened from. */
+  inviter?: Inviter | null;
   user: NDKUser | null;
   isConnecting: boolean;
   error: string | null;
@@ -91,6 +95,7 @@ interface LoginScreenProps {
 
 export function LoginScreen({
   onConnected,
+  inviter,
   user,
   isConnecting,
   error,
@@ -213,7 +218,7 @@ export function LoginScreen({
           new Promise((resolve) => setTimeout(resolve, 6000)),
         ]);
         await connectWithPrivateKey(account.secretKeyHex);
-        onConnected();
+        onConnected(!existing && !savedAnonymous);
       } catch (err) {
         setAnonymousError(
           err instanceof Error ? err.message : "Couldn't start. Please try again.",
@@ -299,7 +304,7 @@ export function LoginScreen({
       }
 
       await connectWithPrivateKey(generatedKeys.secretKeyHex);
-      onConnected();
+      onConnected(true);
     } catch (err) {
       setRelayPublishError(
         err instanceof Error
@@ -322,7 +327,7 @@ export function LoginScreen({
     if (!generatedKeys || isPublishingRelays) return;
     try {
       await connectWithPrivateKey(generatedKeys.secretKeyHex);
-      onConnected();
+      onConnected(true);
     } catch {
       // Error handled by hook
     }
@@ -445,7 +450,7 @@ export function LoginScreen({
                 </p>
               </div>
             )}
-            <button className="login-btn" onClick={onConnected}>
+            <button className="login-btn" onClick={() => onConnected()}>
               Continue
             </button>
           </div>
@@ -572,7 +577,11 @@ export function LoginScreen({
           alt="Words With Zaps"
           className="login-logo"
         />
-        <p className="login-subtitle">A P2P Crossword Game on Nostr</p>
+        {inviter ? (
+          <InviteFrom inviter={inviter} />
+        ) : (
+          <p className="login-subtitle">A P2P Crossword Game on Nostr</p>
+        )}
 
         {visibleError && <div className="login-error">{visibleError}</div>}
 
