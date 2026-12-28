@@ -25,18 +25,19 @@ export function isNewerVersion(live: string, current: string): boolean {
   return i >= 0 && a[i] > b[i];
 }
 
-let ready = false;
+/** The newer version that's live, or null. */
+let ready: string | null = null;
 let checkedAt = 0;
 let quietUntil = 0;
 const listeners = new Set<() => void>();
 
-function setReady(value: boolean): void {
+function setReady(value: string | null): void {
   if (ready === value) return;
   ready = value;
   listeners.forEach((listener) => listener());
 }
 
-export const isUpdateReady = (): boolean => ready;
+export const getReadyUpdate = (): string | null => ready;
 
 export function subscribeUpdate(listener: () => void): () => void {
   listeners.add(listener);
@@ -45,7 +46,7 @@ export function subscribeUpdate(listener: () => void): () => void {
 
 export function dismissUpdate(): void {
   quietUntil = Date.now() + QUIET_MS;
-  setReady(false);
+  setReady(null);
 }
 
 async function check(current: string): Promise<void> {
@@ -57,7 +58,7 @@ async function check(current: string): Promise<void> {
     if (!response.ok) return;
     const { version } = (await response.json()) as { version?: unknown };
     if (Date.now() < quietUntil) return; // dismissed while this was on its way
-    setReady(typeof version === "string" && isNewerVersion(version, current));
+    setReady(typeof version === "string" && isNewerVersion(version, current) ? version : null);
   } catch {
     // Offline, or no version.json (the dev server). Try again next time.
   }

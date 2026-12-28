@@ -49,3 +49,24 @@
 .update-prompt-close:hover {
     color: #fff;
 }
+
+/* The number and "available" say enough where the row is tight. */
+@media (max-width: 420px) {
+    .update-prompt {
+        padding-left: 12px;
+    }
+
+    .update-prompt-word {
+        display: none;
+    }
+}
+
+@media (max-width: 350px) {
+    .update-prompt-text {
+        font-size: 13px;
+    }
+
+    .update-prompt-btn {
+        padding: 0 12px;
+    }
+}

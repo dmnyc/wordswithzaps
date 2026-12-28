@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "re
 import { TbCheck, TbCopy, TbUserCheck, TbUserPlus, TbVolume, TbVolumeOff } from "react-icons/tb";
 import { nip19 } from "nostr-tools";
 import type { NostrProfile } from "../types/nostr";
+import { paymentErrorText } from "../wallet/paymentOutcome";
 import Modal from "./Modal";
 import MuteReason from "./MuteReason";
 import ProfileZapModal from "./ProfileZapModal";
@@ -137,7 +138,7 @@ export function PlayerProfileModal({
     (result as Promise<unknown>)
       .then(() => setStatus({ text: `Zapped ${amount.toLocaleString()} sats ⚡` }))
       .catch((err) =>
-        setStatus({ text: err instanceof Error ? `Zap failed: ${err.message}` : "Zap failed", error: true }),
+        setStatus({ text: paymentErrorText(err), error: true }),
       )
       .finally(() => setBusy(null));
   };

@@ -1,15 +1,18 @@
 import { useSyncExternalStore } from "react";
 import { TbX } from "react-icons/tb";
-import { dismissUpdate, isUpdateReady, subscribeUpdate } from "../stores/updateStore";
+import { dismissUpdate, getReadyUpdate, subscribeUpdate } from "../stores/updateStore";
 import "./UpdatePrompt.css";
 
 /** A row in the lobby when a newer version is live. Never shown in a game. */
 export default function UpdatePrompt() {
-  const ready = useSyncExternalStore(subscribeUpdate, isUpdateReady);
-  if (!ready) return null;
+  const version = useSyncExternalStore(subscribeUpdate, getReadyUpdate);
+  if (!version) return null;
   return (
     <div className="update-prompt" role="status">
-      <span className="update-prompt-text">New version</span>
+      <span className="update-prompt-text">
+        <span className="update-prompt-word">Version </span>
+        {version} available
+      </span>
       <button
         type="button"
         className="update-prompt-btn"

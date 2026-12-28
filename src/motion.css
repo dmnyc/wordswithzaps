@@ -465,12 +465,13 @@
     }
 }
 
-/* A picture going up: moving stripes over it. The element must be positioned. */
+/* A picture going up: moving stripes along its lower third, so it stays
+   readable. The element must be positioned. */
 .t-uploading::after {
     content: "";
     position: absolute;
-    inset: 0;
-    border-radius: inherit;
+    inset: auto 0 0;
+    height: 33.4%;
     pointer-events: none;
     background:
         repeating-linear-gradient(-45deg, rgba(255, 204, 0, 0.45) 0 8px, transparent 8px 16px),

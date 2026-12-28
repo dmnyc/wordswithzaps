@@ -8,6 +8,7 @@ import {
 } from "nostr-tools";
 import { bytesToHex } from "@noble/hashes/utils";
 import { DummyNostrRelay } from "../helpers/dummyRelay";
+import { PaymentUnconfirmedError } from "../../src/wallet/paymentOutcome";
 import { NwcSessionClient, NwcTimeoutError, parseNwcUri } from "../../src/wallet/nwc/client";
 
 const walletSk = generateSecretKey();
@@ -134,5 +135,15 @@ describe("NWC over a relay connection that went bad", () => {
     await expect(request).rejects.toThrow(NwcTimeoutError);
     await expect(request).rejects.toThrow(/may still go through/);
     expect(requests).toHaveLength(2); // the balance check, then one payment
+  });
+
+  it("looks for an unanswered payment in the wallet's history", async () => {
+    vi.spyOn(client, "sendRequest").mockRejectedValue(new NwcTimeoutError("pay_invoice"));
+    const history = vi.spyOn(client, "listTransactions");
+    const tx = { id: "1", type: "outgoing", invoice: "lnbc1", amountSats: 21, timestamp: 1 } as const;
+    history.mockResolvedValue({ transactions: [{ ...tx, status: "succeeded", preimage: "cd" }], hasMore: false });
+    await expect(client.payInvoice("lnbc1")).resolves.toEqual({ preimage: "cd" });
+    history.mockResolvedValue({ transactions: [], hasMore: false });
+    await expect(client.payInvoice("lnbc1")).rejects.toThrow(PaymentUnconfirmedError);
   });
 });
