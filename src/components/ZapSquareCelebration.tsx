@@ -1,5 +1,7 @@
 import { useMemo } from "react";
 import { CelebrationKicker } from "./CelebrationKicker";
+import { QuietNote } from "./QuietNote";
+import { useStealth } from "../settings/theme";
 import "./ZapSquareCelebration.css";
 
 /** Total run time of the celebration; the caller unmounts it after this. */
@@ -13,6 +15,7 @@ const SPARKS = 12;
  * bonus points pop underneath. Non-interactive; plays once and fades.
  */
 export function ZapSquareCelebration({ points, player }: { points: number; player?: string }) {
+  const stealth = useStealth();
   // Spread the sparks evenly with a little jitter so it doesn't look stamped.
   const sparks = useMemo(
     () =>
@@ -23,6 +26,8 @@ export function ZapSquareCelebration({ points, player }: { points: number; playe
       })),
     [],
   );
+
+  if (stealth) return <QuietNote player={player} text="Zap square" points={points} />;
 
   return (
     <div className="zap-square-celebration" role="status" aria-live="polite">

@@ -54,6 +54,13 @@ describe("turn notices", () => {
     expect(allowed.created).toHaveBeenCalledWith("Words With Zaps");
   });
 
+  it("keeps the game's name out of the notice in stealth mode", () => {
+    vi.stubGlobal("document", { documentElement: { dataset: { theme: "stealth" } } });
+    const { created } = browser(DESKTOP, "granted");
+    notifyTurn();
+    expect(created).toHaveBeenCalledWith("WWZ");
+  });
+
   it("does nothing where notifications don't exist", () => {
     vi.stubGlobal("window", {});
     vi.stubGlobal("navigator", { userAgent: DESKTOP });

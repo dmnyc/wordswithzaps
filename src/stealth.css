@@ -1,0 +1,490 @@
+/* Stealth mode, for playing where a bright screen would draw attention:
+   obsidian black and gray, a faint tint on the board's special squares, and
+   nothing that moves, glows or fills the screen. Dark mode is every other stylesheet; this one layers on top of it
+   (html:root outranks the 2.0 look's :root rules). Settings turn it on. */
+html:root[data-theme="stealth"] {
+    --bg: #030304;
+    --bg-soft: #0a0a0c;
+    --panel: #08080a;
+    --panel-elevated: #101013;
+    --text: #d6d6dc;
+    --text-muted: #9a9aa2;
+
+    --edge: rgba(255, 255, 255, 0.08);
+    --gold-edge: rgba(255, 204, 0, 0.5);
+    --glass: linear-gradient(145deg, #101013, #060607 55%);
+
+    /* Takes the color out of everything at once, other people's pictures
+       included. The strong colors below come out as faint tints. */
+    filter: saturate(0.16) brightness(0.84);
+}
+
+/* ---- Stillness ---- */
+
+/* Nothing slides, fades, grows or pulses. Only small busy signs may turn. */
+html:root[data-theme="stealth"]
+    *:not(.refresh-spinner, .backup-search-spinner, .is-spinning *, .is-loading *),
+html:root[data-theme="stealth"] *::before,
+html:root[data-theme="stealth"] *::after {
+    animation: none !important;
+    transition: none !important;
+}
+
+/* The scoreboard already says it. */
+html:root[data-theme="stealth"] .play-score-pop {
+    display: none;
+}
+
+/* ---- Artwork and faces ---- */
+
+html:root[data-theme="stealth"]
+    img:is(
+        [src^="/assets/wwz_logo"],
+        [src^="/assets/zapathon"],
+        [src^="/assets/bonus_word"],
+        [src^="/assets/victory"],
+        [src^="/assets/game_over"],
+        [src^="/assets/z-tile"]
+    ) {
+    filter: grayscale(1) brightness(0.42);
+}
+
+html:root[data-theme="stealth"] img:is([class*="avatar"], [class*="banner"]) {
+    filter: grayscale(0.8) brightness(0.6);
+}
+
+html:root[data-theme="stealth"] .gameover-victory::before {
+    display: none;
+}
+
+html:root[data-theme="stealth"] body {
+    background:
+        linear-gradient(rgba(3, 3, 4, 0.84), rgba(3, 3, 4, 0.84)),
+        url("/assets/black_tile_bg.svg") center/800px auto repeat fixed;
+    background-color: #030304;
+}
+
+/* ---- Panels ---- */
+
+html:root[data-theme="stealth"]
+    :is(
+        .backup-confirm-modal,
+        .dev-tools-panel,
+        .emoji-panel,
+        .game-menu,
+        .lobby,
+        .login-card,
+        .mnemonic-modal,
+        .move-banner,
+        .nc-options,
+        .notification-panel,
+        .opponent-search-dropdown,
+        .profile-settings-modal,
+        .scoreboard,
+        .tc-mentions,
+        .tile-bag-inspector-content,
+        .user-menu,
+        .wallet-settings-modal,
+        .wwz-modal,
+        .zap-modal
+    ) {
+    background: var(--glass);
+    border-color: var(--edge);
+}
+
+/* These draw their edge with a shadow. */
+html:root[data-theme="stealth"] :is(.game-menu, .user-menu) {
+    box-shadow:
+        inset 0 0 0 1px var(--edge),
+        0 12px 30px rgba(0, 0, 0, 0.7);
+}
+
+html:root[data-theme="stealth"] :is(.lobby, .scoreboard) {
+    box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+html:root[data-theme="stealth"]
+    :is(.notification-panel-close-bar, .zap-modal-footer, .funds-qr-container) {
+    background: #08080a;
+}
+
+html:root[data-theme="stealth"] .main-nav {
+    background: rgba(3, 3, 4, 0.72);
+}
+
+/* Split into two pills (see NavBar.css): the bar itself is invisible. */
+@media (min-width: 1340px) {
+    html:root[data-theme="stealth"] .main-nav.collapsed {
+        background: transparent;
+    }
+
+    html:root[data-theme="stealth"] .main-nav.collapsed :is(.nav-left, .nav-right) {
+        background: rgba(3, 3, 4, 0.72);
+    }
+}
+
+html:root[data-theme="stealth"] .user-button {
+    background: transparent;
+}
+
+/* ---- Main buttons: black with a gold edge ---- */
+
+html:root[data-theme="stealth"]
+    :is(
+        .about-link-btn,
+        .achievement-btn.zap,
+        .action-btn.zap-btn,
+        .compose-fab,
+        .congrats-main-btn,
+        .control-btn.primary,
+        .crash-btn--primary,
+        .create-btn,
+        .creator-zap-btn,
+        .gameover-action-btn,
+        .handle-offer-add,
+        .login-backup-btn,
+        .login-btn,
+        .move-banner-zap,
+        .mute-reason-form button,
+        .note-zap-send,
+        .nudge-btn.primary,
+        .practice-play-btn,
+        .prize-share-post,
+        .profile-avatar-upload-btn,
+        .profile-btn.primary,
+        .relay-starter-publish-btn,
+        .rules-pager-btn--primary,
+        .spark-option-btn.primary,
+        .tc-btn.primary:not(.countdown),
+        .wallet-btn.primary,
+        .wallet-btn-small.primary,
+        .wallet-prompt-btn,
+        .wallet-quick-btn.send,
+        .zap-btn.primary,
+        .zoom-hint-btn
+    ) {
+    background: linear-gradient(180deg, #17150c, #0a0907);
+    color: #ffd84d;
+    box-shadow:
+        inset 0 0 0 1px var(--gold-edge);
+}
+
+@media (hover: hover) {
+    html:root[data-theme="stealth"]
+        :is(
+            .control-btn.primary,
+            .create-btn,
+            .gameover-action-btn,
+            .login-btn,
+            .practice-play-btn,
+            .profile-btn.primary,
+            .rules-pager-btn--primary,
+            .wallet-btn.primary,
+            .wallet-prompt-btn,
+            .wallet-quick-btn.send,
+            .zap-btn.primary
+        ):not(:disabled):hover {
+        background: linear-gradient(180deg, #221e0e, #100e08);
+        box-shadow:
+            inset 0 0 0 1px rgba(255, 204, 0, 0.8);
+        filter: none;
+    }
+}
+
+/* ---- Quiet buttons: an edge, no fill ---- */
+
+html:root[data-theme="stealth"]
+    :is(
+        .control-btn.secondary,
+        .gameover-secondary-btn,
+        .prize-reveal-share,
+        .show-more-btn,
+        .text-btn,
+        .wwz-modal-btn:not(.primary, .danger)
+    ) {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+/* Switches: the knob carries the color. */
+html:root[data-theme="stealth"] :is(.menu-switch, .turn-switch) input {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+
+html:root[data-theme="stealth"] :is(.menu-switch, .turn-switch) input::after {
+    background: #6c6c74;
+}
+
+html:root[data-theme="stealth"] :is(.menu-switch, .turn-switch) input:checked {
+    background: rgba(255, 204, 0, 0.1);
+    box-shadow: inset 0 0 0 1px var(--gold-edge);
+}
+
+html:root[data-theme="stealth"] :is(.menu-switch, .turn-switch) input:checked::after {
+    background: #ffcc00;
+}
+
+html:root[data-theme="stealth"] .notification-filter.active {
+    background: rgba(255, 204, 0, 0.1);
+    color: #ffd84d;
+    box-shadow: inset 0 0 0 1px var(--gold-edge);
+}
+
+html:root[data-theme="stealth"] :is(.menu-select, .nc-option) select {
+    background: #0a0a0c;
+}
+
+/* ---- The game header ---- */
+
+html:root[data-theme="stealth"]
+    :is(.back-btn, .game-menu-btn, .history-btn, .hint-btn, .rules-btn, .thread-btn, .game-only-btn) {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+html:root[data-theme="stealth"] .thread-btn {
+    box-shadow: inset 0 0 0 1px rgba(104, 211, 145, 0.28);
+}
+
+html:root[data-theme="stealth"] .history-btn {
+    box-shadow: inset 0 0 0 1px rgba(247, 147, 26, 0.3);
+}
+
+html:root[data-theme="stealth"] :is(.rules-btn, .hint-btn) {
+    box-shadow: inset 0 0 0 1px rgba(255, 204, 0, 0.26);
+}
+
+html:root[data-theme="stealth"] .game-only-btn.forfeit {
+    box-shadow: inset 0 0 0 1px rgba(255, 91, 91, 0.34);
+}
+
+@media (hover: hover) {
+    html:root[data-theme="stealth"]
+        :is(
+            .back-btn,
+            .game-menu-btn,
+            .history-btn,
+            .hint-btn,
+            .rules-btn,
+            .thread-btn,
+            .game-only-btn,
+            .control-btn.secondary
+        ):not(:disabled):hover {
+        background: rgba(255, 255, 255, 0.07);
+    }
+}
+
+html:root[data-theme="stealth"] .player-score.active {
+    background: transparent;
+}
+
+/* ---- The board ---- */
+
+html:root[data-theme="stealth"] .board {
+    background: #020203;
+    border-color: rgba(255, 255, 255, 0.07);
+    box-shadow: 0 10px 34px rgba(0, 0, 0, 0.7);
+}
+
+html:root[data-theme="stealth"] .board-cell {
+    --cell-edge: rgba(255, 255, 255, 0.045);
+    background: #08080a;
+    box-shadow: inset 0 0 0 1px var(--cell-edge);
+}
+
+html:root[data-theme="stealth"] .board-cell.cell-dw {
+    --cell-edge: rgba(255, 40, 40, 0.5);
+}
+
+html:root[data-theme="stealth"] .board-cell.cell-ql {
+    --cell-edge: rgba(0, 190, 255, 0.36);
+}
+
+html:root[data-theme="stealth"] .board-cell.cell-dl {
+    --cell-edge: rgba(60, 110, 255, 0.42);
+}
+
+html:root[data-theme="stealth"] .board-cell.cell-zap {
+    --cell-edge: rgba(255, 190, 0, 0.36);
+}
+
+html:root[data-theme="stealth"] .cell-dw .cell-label {
+    color: #ff6a6a;
+}
+
+html:root[data-theme="stealth"] .cell-ql .cell-label {
+    color: #3cc8ff;
+}
+
+html:root[data-theme="stealth"] .cell-dl .cell-label {
+    color: #7f9cff;
+}
+
+html:root[data-theme="stealth"] .cell-bolt {
+    opacity: 0.6;
+}
+
+html:root[data-theme="stealth"] .board-cell:hover {
+    background: #121215;
+}
+
+html:root[data-theme="stealth"] .board-cell.tap-target {
+    box-shadow:
+        inset 0 0 0 1px var(--cell-edge),
+        inset 0 0 8px rgba(255, 204, 0, 0.12);
+}
+
+html:root[data-theme="stealth"] .board-cell.drag-over {
+    background: #121215;
+    box-shadow:
+        inset 0 0 0 2px #ffcc00,
+        inset 0 0 10px rgba(255, 204, 0, 0.35);
+}
+
+/* A suggested square, or the center on the first move: a clear edge, no glow. */
+html:root[data-theme="stealth"] .board-cell:is(.cell-hint, .cell-center-glow) {
+    --cell-edge: #ffcc00;
+    box-shadow: inset 0 0 0 2px var(--cell-edge);
+}
+
+html:root[data-theme="stealth"] .cell-hint::before {
+    display: none;
+}
+
+/* The center's bolt is dark on gold in dark mode; here it's gold on black. */
+html:root[data-theme="stealth"] .cell-center .cell-bolt {
+    filter: none;
+}
+
+/* ---- Tiles: polished obsidian ---- */
+
+/* Yours, in the rack or not played yet: lighter, so they stand out. */
+html:root[data-theme="stealth"] .tile {
+    --face: linear-gradient(145deg, #4a4a52, #2b2b30 48%, #1f1f23);
+    background: var(--face);
+    box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.3),
+        inset 0 1px 0 rgba(255, 255, 255, 0.2),
+        0 2px 4px rgba(0, 0, 0, 0.6);
+}
+
+html:root[data-theme="stealth"] .tile.placed {
+    --face: linear-gradient(145deg, #222226, #141417 48%, #0e0e10);
+    box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+        inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+html:root[data-theme="stealth"] .tile .tile-letter {
+    color: #f1f1f4;
+}
+
+html:root[data-theme="stealth"] .tile .tile-value {
+    color: #97979f;
+}
+
+html:root[data-theme="stealth"] .tile.blank .tile-letter {
+    color: #6cc9e6;
+}
+
+/* The opponent's last word: gold letters and a thin edge, no halo. */
+html:root[data-theme="stealth"] .tile.placed.highlighted {
+    --face: linear-gradient(145deg, #2b2612, #17140a);
+}
+
+html:root[data-theme="stealth"] .tile.placed.highlighted::before {
+    box-shadow: inset 0 0 0 1px rgba(255, 204, 0, 0.75);
+}
+
+html:root[data-theme="stealth"] .tile.placed.highlighted::after {
+    box-shadow: none;
+}
+
+html:root[data-theme="stealth"] .tile.placed.highlighted:not(.bonus-word) .tile-letter {
+    color: #ffd84d;
+}
+
+/* Bonus words: the family's color in the letters and the edge. */
+html:root[data-theme="stealth"] .board .tile.placed.bonus-word {
+    --family: 247, 147, 26;
+    background: linear-gradient(145deg, rgba(var(--family), 0.24), rgba(var(--family), 0.08)), #0d0d0f;
+    background-size: auto;
+    background-position: 0 0;
+    background-blend-mode: normal;
+    box-shadow: inset 0 0 0 1px rgba(var(--family), 0.75);
+}
+
+html:root[data-theme="stealth"] .board .tile.placed.bonus-nostr {
+    --family: 158, 122, 255;
+}
+
+html:root[data-theme="stealth"] .board .tile.bonus-word :is(.tile-letter, .tile-value) {
+    color: #ffb35c;
+    text-shadow: none;
+}
+
+html:root[data-theme="stealth"] .board .tile.bonus-nostr :is(.tile-letter, .tile-value) {
+    color: #c3adff;
+}
+
+/* ---- Rack and controls ---- */
+
+html:root[data-theme="stealth"] .rack {
+    background: linear-gradient(180deg, #0c0c0e, #060607);
+    box-shadow: inset 0 0 0 1px rgba(200, 130, 60, 0.3);
+}
+
+html:root[data-theme="stealth"] .rack.drag-over {
+    box-shadow: 0 0 0 2px rgba(255, 204, 0, 0.6);
+}
+
+html:root[data-theme="stealth"] .rack-slot.empty {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+
+html:root[data-theme="stealth"] .game-controls {
+    background: rgba(3, 3, 4, 0.6);
+}
+
+/* ---- Lists ---- */
+
+html:root[data-theme="stealth"] .game-card {
+    background: transparent;
+}
+
+html:root[data-theme="stealth"] .game-card:not(.my-turn, .completed, .forfeited) {
+    box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+@media (hover: hover) {
+    html:root[data-theme="stealth"] .game-card:hover {
+        background: rgba(255, 255, 255, 0.05);
+    }
+}
+
+html:root[data-theme="stealth"] .thread-post {
+    background: transparent;
+    border: 1px solid var(--edge);
+}
+
+/* The dark bolt on main buttons, light on their black fill. */
+html:root[data-theme="stealth"] img[src$="/bolt.svg"] {
+    filter: invert(0.8);
+}
+
+/* ---- Counts and prize tiles ---- */
+
+html:root[data-theme="stealth"] :is(.thread-count-badge, .notification-badge) {
+    background: #1b1b1f;
+    color: var(--text);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+
+html:root[data-theme="stealth"] .prize-tile {
+    filter: saturate(0.6) brightness(0.6);
+}
+
+html:root[data-theme="stealth"] .wallet-option.featured {
+    box-shadow: none !important;
+}

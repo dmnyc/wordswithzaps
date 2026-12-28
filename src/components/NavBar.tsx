@@ -34,6 +34,7 @@ import {
   TbExternalLink,
   TbInfoCircle,
   TbKey,
+  TbMoon,
   TbLink,
   TbLogout,
   TbPhoto,
@@ -45,6 +46,7 @@ import {
   TbUserEdit,
 } from "react-icons/tb";
 import { presenceClass, usePresence } from "../hooks/usePresence";
+import { setTheme, useStealth } from "../settings/theme";
 import { getSignerDisplayLabel } from "../utils/signerEnvironment";
 import "./NavBar.css";
 import PopNumber from "./motion/PopNumber";
@@ -164,6 +166,7 @@ export function NavBar({
     else if (wasSettingsOpen.current) settingsRowRef.current?.focus({ preventScroll: true });
     wasSettingsOpen.current = settingsOpen;
   }, [settingsOpen]);
+  const stealthOn = useStealth();
   const [zapAnimationOn, setZapAnimationOn] = useState(getZapAnimationEnabled);
   const [devToolsOn, setDevToolsOn] = useState(getDevToolsVisible);
   const [moveCardsOn, setMoveCardsOn] = useState(getMoveCardsEnabled);
@@ -423,6 +426,19 @@ export function NavBar({
                 </div>
 
                 <div className="menu-group">
+                  <label className="menu-item icon-row menu-switch">
+                    <TbMoon className="menu-icon" aria-hidden="true" />
+                    Stealth mode
+                    <kbd className="menu-key">S</kbd>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={stealthOn}
+                      onChange={(e) => {
+                        setTheme(e.target.checked ? "stealth" : "dark");
+                      }}
+                    />
+                  </label>
                   <label className="menu-item icon-row menu-switch">
                     <TbSparkles className="menu-icon" aria-hidden="true" />
                     Zap animation

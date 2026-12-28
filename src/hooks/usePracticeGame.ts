@@ -1,3 +1,4 @@
+import { prefersCalm } from "../utils/calm";
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { GameState, TilePlacement, ValidationResult } from "../types/game";
 import type { PracticeDifficulty } from "../prizes/ledger";
@@ -38,14 +39,6 @@ const AFTER_CELEBRATION_MS = 700;
 
 const between = ([min, max]: [number, number]) => min + Math.random() * (max - min);
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
-}
 
 function removeTilesFromRack(rack: string[], tilesToRemove: string[]): string[] {
   const next = [...rack];
@@ -193,7 +186,7 @@ export function usePracticeGame({
         if (decision.type === "move") {
           const { placements } = decision.move;
           // Reduced motion: the tiles land together instead of one by one.
-          for (let n = prefersReducedMotion() ? placements.length : 1; n <= placements.length; n++) {
+          for (let n = prefersCalm() ? placements.length : 1; n <= placements.length; n++) {
             setComputerPlacements(placements.slice(0, n));
             await sleep(between(n < placements.length ? TILE_MS : BEFORE_PLAY_MS));
             if (isStale()) return;

@@ -1,3 +1,4 @@
+import { prefersCalm } from "../utils/calm";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { nip19 } from "nostr-tools";
 import {
@@ -494,7 +495,7 @@ export function GameThreadModal({
     if (!scroller || !post) return;
     pinnedRef.current = false;
     const offset = post.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const calm = prefersCalm();
     scroller.scrollTo({
       top: scroller.scrollTop + offset - Math.max(0, (scroller.clientHeight - post.offsetHeight) / 2),
       behavior: calm ? "auto" : "smooth",

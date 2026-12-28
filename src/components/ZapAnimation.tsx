@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { useStealth } from "../settings/theme";
 import "./ZapAnimation.css";
 
 interface ZapAnimationProps {
@@ -6,6 +7,7 @@ interface ZapAnimationProps {
 }
 
 export default function ZapAnimation({ onComplete }: ZapAnimationProps) {
+  const stealth = useStealth();
   const svgRef = useRef<SVGSVGElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -112,6 +114,8 @@ export default function ZapAnimation({ onComplete }: ZapAnimationProps) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  if (stealth) return null;
 
   return (
     <div ref={containerRef} className="zap-animation-container">

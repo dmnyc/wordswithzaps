@@ -1,7 +1,8 @@
 /* The 2.0 look: main buttons in brushed gold, a softer cut of the logo's gold.
    Disabled buttons keep the flat yellow (gold looks muddy when dimmed), and so
-   does a Post button counting down, which fills with yellow as it runs. */
-:root[data-look="2"]
+   does a Post button counting down, which fills with yellow as it runs. Not in
+   stealth mode, which has its own (stealth.css). */
+:root[data-look="2"]:not([data-theme="stealth"])
     :is(
         .about-link-btn,
         .achievement-btn.zap,
@@ -48,7 +49,7 @@
 }
 
 @media (hover: hover) {
-    :root[data-look="2"]
+    :root[data-look="2"]:not([data-theme="stealth"])
         :is(
             .achievement-btn.zap,
             .control-btn.primary,

@@ -1,3 +1,4 @@
+import { isGifUrl } from "../../src/utils/noteContent";
 import { describe, expect, it } from "vitest";
 import { nip19 } from "nostr-tools";
 import { splitNoteContent, trimAroundBlocks } from "../../src/utils/noteContent";
@@ -58,3 +59,11 @@ describe("trimAroundBlocks", () => {
   });
 });
 
+
+describe("isGifUrl", () => {
+  it("goes by the file's name, ignoring what follows it", () => {
+    expect(isGifUrl("https://example.com/a.GIF?w=200")).toBe(true);
+    expect(isGifUrl("https://example.com/a.gif#x")).toBe(true);
+    expect(isGifUrl("https://example.com/a.gift.png")).toBe(false);
+  });
+});
