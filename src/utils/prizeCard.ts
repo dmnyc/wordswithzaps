@@ -6,8 +6,6 @@
  */
 import {
   PRIZE_FAMILY_BY_ID,
-  isSingleTile,
-  tileMaterial,
   type PrizeFamily, 
   type PrizeFamilyId,
 } from "../prizes/catalog";
@@ -42,10 +40,10 @@ function familyAndLevel(d: EarnedPrize) {
   return { family, level, info: family.levels[level - 1] };
 }
 
-/** "Challenger Level 2", or "Shuffler (Get Good Level 1)" for named levels. */
+/** "Challenger Level 2", or "Shuffler (Get Good Level 1)" for named levels. A secret one gives only its name. */
 export function prizeFullName(family: PrizeFamily, level: number): string {
-  const name = family.levels[level - 1].name;
-  return name.startsWith(family.name) ? name : `${name} (${family.name} Level ${level})`;
+  const { name, hidden } = family.levels[level - 1];
+  return hidden || name.startsWith(family.name) ? name : `${name} (${family.name} Level ${level})`;
 }
 
 /** The tile's name without its level: "Challenger", or "Shuffler" for named levels. */
@@ -174,7 +172,7 @@ const SYMBOL_COLOR: Record<number, string> = { 1: "#24282e", 2: "#ffffff", 3: "#
 export function prizeSymbolSvg(family: PrizeFamily, level: number, width: number, height: number): string {
   const key: PrizeSymbolKey = family.levels[level - 1].symbol ?? family.symbol;
   const symbol = PRIZE_SYMBOLS[key];
-  const material = tileMaterial(family, level);
+  const material = level;
   const legendary = material === 4;
   const [vx, vy, vw, vh] = symbol.viewBox.split(/\s+/).map(Number);
   const paint = legendary ? "url(#irid)" : SYMBOL_COLOR[material];
@@ -219,8 +217,8 @@ export function drawPrizeTile(
 ) {
   // Sizes scale with the tile (52px is the design size); shadows, rings and
   // highlight lines stay in plain px, as box-shadow does in PrizeTile.css.
-  const look = tileMaterial(family, level);
-  const pips = isSingleTile(family) ? 0 : level;
+  const look = level;
+  const pips = level;
   const u = size / 52;
   const r = 7 * u;
   const { c, a, b } = family.color;
@@ -447,7 +445,7 @@ export function drawPrizeCard(ctx: CanvasRenderingContext2D, d: PrizeCardData, i
 
   ctx.fillStyle = YELLOW;
   ctx.font = `700 44px ${FONT}`;
-  ctx.fillText(isSingleTile(family) ? "Secret prize tile" : `Level ${level}`, rx, 297);
+  ctx.fillText(family.levels[level - 1].hidden ? "Secret prize tile" : `Level ${level}`, rx, 297);
 
   ctx.fillStyle = "#d0d0d0";
   ctx.font = `500 26px ${FONT}`;

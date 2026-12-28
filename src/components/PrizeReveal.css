@@ -23,8 +23,9 @@
 .prize-reveal-list {
     width: 100%;
     display: flex;
+    flex-wrap: wrap;
     justify-content: center;
-    gap: 6px;
+    gap: 12px 10px;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -35,9 +36,10 @@
     flex-direction: column;
     align-items: center;
     gap: 4px;
-    /* Always side by side, narrower on a phone. */
-    flex: 0 1 110px;
-    min-width: 0;
+    /* As wide as its name, which never wraps. A tile that doesn't fit beside
+       the others goes below them. */
+    flex: 0 0 auto;
+    min-width: 84px;
     text-align: center;
 }
 
@@ -64,6 +66,7 @@
 }
 
 .prize-reveal-level {
+    white-space: nowrap;
     font-size: 12px;
     font-weight: 600;
     color: #c8c8c8;
@@ -78,7 +81,7 @@
 
 /* A single tile has the whole row for its goal. */
 .prize-reveal-item:only-child {
-    flex-basis: auto;
+    flex-shrink: 1;
 }
 
 
@@ -154,10 +157,6 @@
 @media (max-width: 380px) {
     .prize-reveal {
         padding-inline: 6px;
-    }
-
-    .prize-reveal-item {
-        flex: 1 1 auto;
     }
 
     .prize-reveal-name {

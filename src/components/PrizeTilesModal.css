@@ -45,7 +45,13 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+}
+
+/* Names never wrap: the line breaks between them instead. */
+.prize-family-title > * {
+    white-space: nowrap;
 }
 
 .prize-family-title {
@@ -222,4 +228,17 @@
 
 .prize-family-share:hover {
     text-decoration: underline;
+}
+
+/* No room beside the name on a phone, so the levels get their own line. */
+@media (max-width: 480px) {
+    .prize-family-levels {
+        flex-basis: 100%;
+    }
+}
+
+@media (max-width: 360px) {
+    .prize-family-level-label {
+        font-size: 11px;
+    }
 }

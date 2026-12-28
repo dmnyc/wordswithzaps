@@ -150,7 +150,7 @@ export function getDifficultyStatuses(ledger: PrizeLedger): PracticeDifficultySt
             difficulty: "max" as const,
             label: "Max",
             unlocked: true,
-            beaten: Boolean(ledger.earned["great-wordsmith"]),
+            beaten: Boolean(ledger.earned["over-9000"]) || getGoodLevel >= 4,
           },
         ]
       : []),

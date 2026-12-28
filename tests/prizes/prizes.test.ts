@@ -74,13 +74,19 @@ function ledgerOf(games: LedgerGame[]): PrizeLedger {
 }
 
 describe("catalog", () => {
-  it("never shows The Great Wordsmith until it's earned", () => {
-    const names = (earned: Record<string, number>) => visibleFamilies(earned).map((f) => f.name);
-    expect(names({ genius: 1 })).not.toContain("The Great Wordsmith");
-    expect(names({ "great-wordsmith": 1 })).toContain("The Great Wordsmith");
+  it("never shows Over 9000 until it's earned", () => {
+    const names = (earned: Record<string, number>) =>
+      visibleFamilies(earned).flatMap((f) => f.levels.map((l) => l.name));
+    expect(names({ genius: 1 })).not.toContain("Over 9000");
+    expect(names({ "over-9000": 1 })).toContain("Over 9000");
   });
 
-  it("has unique IDs: 8 families of 4, 3 Get Good levels and a secret one", () => {
+  it("doesn't send an ID that has left the catalog to Gamestr", () => {
+    const earned = { "great-wordsmith": 1, "wordsmith-1": 1, "over-9000": 1 };
+    expect(gamestrPrizeIds({ ...emptyLedger(), earned })).toEqual(["wordsmith-1"]);
+  });
+
+  it("has unique IDs: 9 families of 4", () => {
     expect(ALL_PRIZE_IDS).toHaveLength(36);
     expect(new Set(ALL_PRIZE_IDS).size).toBe(36);
     expect(prizeById("genius")).toMatchObject({ family: { id: "get-good" }, level: 3 });

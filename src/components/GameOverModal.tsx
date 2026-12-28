@@ -472,7 +472,7 @@ export function GameOverModal({
         <PrizeReveal
           ids={newPrizeIds}
           onOpenAll={onOpenPrizeTiles}
-          first={isPractice ? (practiceDifficulty === "max" ? "great-wordsmith" : "get-good") : undefined}
+          first={isPractice ? "get-good" : undefined}
         />
 
         {!isPractice && zapExchange && zapExchange.count > 0 && (
