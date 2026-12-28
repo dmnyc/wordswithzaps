@@ -67,5 +67,9 @@ export function assertCanvasReadback(): void {
   if (!canvasReadbackWorks()) throw new CanvasBlockedError();
 }
 
-/** A share image's state; "blocked" means the browser faked the readback. */
-export type ImageStatus = "none" | "drawing" | "ready" | "failed" | "blocked";
+/**
+ * A share image's state. "off" means the player keeps images out of posts, so
+ * it isn't drawn until they ask for it; "blocked" means the browser faked the
+ * readback.
+ */
+export type ImageStatus = "none" | "off" | "drawing" | "ready" | "failed" | "blocked";

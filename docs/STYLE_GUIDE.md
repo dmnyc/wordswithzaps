@@ -275,8 +275,8 @@ states change instantly.
 - US English everywhere (color, center, canceled).
 - "All games", not "lobby". "Practice", not "solo" or "vs computer".
   "Prize tiles", not "badges". "Snapshot", not "image" or "move card", for
-  the picture attached to a move post ("Post snapshots", "Include snapshot").
+  the picture attached to a move post ("Add snapshot", "Remove snapshot").
   "Move card" is the code's name for it.
 - Short, plain sentences. Say what happened and what to do next ("The
-  snapshot didn't upload. Nothing was posted. Try again, or uncheck Include
+  snapshot didn't upload. Nothing was posted. Try again, or remove the
   snapshot.").
