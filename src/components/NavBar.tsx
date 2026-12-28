@@ -436,19 +436,6 @@ export function NavBar({
 
                 <div className="menu-group">
                   <label className="menu-item icon-row menu-switch">
-                    <TbMoon className="menu-icon" aria-hidden="true" />
-                    Stealth mode
-                    <kbd className="menu-key">S</kbd>
-                    <input
-                      type="checkbox"
-                      role="switch"
-                      checked={stealthOn}
-                      onChange={(e) => {
-                        setTheme(e.target.checked ? "stealth" : "dark");
-                      }}
-                    />
-                  </label>
-                  <label className="menu-item icon-row menu-switch">
                     <TbSparkles className="menu-icon" aria-hidden="true" />
                     Zap animation
                     <input
@@ -646,6 +633,19 @@ export function NavBar({
                       How to play
                     </button>
                   )}
+                  <label className="menu-item icon-row menu-switch">
+                    <TbMoon className="menu-icon" aria-hidden="true" />
+                    Stealth mode
+                    <kbd className="menu-key">S</kbd>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={stealthOn}
+                      onChange={(e) => {
+                        setTheme(e.target.checked ? "stealth" : "dark");
+                      }}
+                    />
+                  </label>
                   <button
                     ref={settingsRowRef}
                     className="menu-item icon-row"

@@ -28,10 +28,23 @@ export function getTheme(): Theme {
   }
 }
 
+/**
+ * Stealth turns every animation off, so leaving it starts them all over: badges
+ * slide in again, digits pop. Skip to the end of any that finish by themselves.
+ */
+function skipRestartedAnimations(): void {
+  for (const animation of document.getAnimations?.() ?? []) {
+    if (!(animation instanceof CSSAnimation)) continue;
+    if (animation.effect?.getComputedTiming().endTime !== Infinity) animation.finish();
+  }
+}
+
 /** Show a theme on the page, the browser's own bars included. */
 export function applyTheme(theme: Theme = getTheme()): void {
+  const leavingStealth = theme !== "stealth" && isStealth();
   if (theme === "stealth") document.documentElement.dataset.theme = theme;
   else delete document.documentElement.dataset.theme;
+  if (leavingStealth) skipRestartedAnimations();
   applyTab(theme === "stealth");
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", PAGE_COLOR[theme]);
   listeners.forEach((listener) => listener());
@@ -63,8 +76,21 @@ export function useStealth(): boolean {
   return useSyncExternalStore(subscribeTheme, isStealth);
 }
 
-export function setTheme(theme: Theme): void {
+const switchListeners = new Set<(message: string) => void>();
+
+/** Hear when the player switches stealth here, with words for a toast. */
+export function onStealthSwitch(listener: (message: string) => void): () => void {
+  switchListeners.add(listener);
+  return () => void switchListeners.delete(listener);
+}
+
+/** `byKey`: the S key, which is easy to hit by mistake, so say how to undo it. */
+export function setTheme(theme: Theme, byKey = false): void {
   applyTheme(theme);
+  const message = `Stealth mode ${theme === "stealth" ? "on" : "off"}`;
+  switchListeners.forEach((listener) =>
+    listener(byKey ? `${message}. Press S to undo.` : message),
+  );
   try {
     localStorage.setItem(THEME_KEY, theme);
   } catch {
@@ -94,7 +120,7 @@ if (typeof window !== "undefined") {
   window.addEventListener(
     "keydown",
     (event) => {
-      if (isStealthKey(event)) setTheme(isStealth() ? "dark" : "stealth");
+      if (isStealthKey(event)) setTheme(isStealth() ? "dark" : "stealth", true);
     },
     true,
   );
