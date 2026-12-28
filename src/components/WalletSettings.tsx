@@ -39,9 +39,14 @@ import {
   parseTokenAmount,
   parseSparkPaymentInput,
   USDB_DECIMALS,
+  getOpenSparkWalletId,
   type ParsedSparkInputSummary,
 } from "../wallet/spark";
-import { loadMnemonic } from "../wallet/spark/storage";
+import {
+  getBackupConfirmed,
+  loadMnemonic,
+  setBackupConfirmed as saveBackupConfirmed,
+} from "../wallet/spark/storage";
 import {
   getLightningAddress,
   getTransactionHistory,
@@ -1083,20 +1088,12 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   const [sparkMnemonic, setSparkMnemonic] = useState("");
   const [nwcUriInput, setNwcUriInput] = useState("");
   const [backupConfirmed, setBackupConfirmed] = useState(() => {
-    const currentUser = getCurrentUser();
-    if (!currentUser?.pubkey) return false;
-    return (
-      localStorage.getItem(`wwz_backup_confirmed_${currentUser.pubkey}`) ===
-      "true"
-    );
+    const pubkey = getCurrentUser()?.pubkey;
+    return pubkey ? getBackupConfirmed(pubkey) === true : false;
   });
   const [backupStatusChecked, setBackupStatusChecked] = useState(() => {
-    const currentUser = getCurrentUser();
-    if (!currentUser?.pubkey) return false;
-    const stored = localStorage.getItem(
-      `wwz_backup_confirmed_${currentUser.pubkey}`,
-    );
-    return stored === "true" || stored === "false";
+    const pubkey = getCurrentUser()?.pubkey;
+    return pubkey ? getBackupConfirmed(pubkey) !== null : false;
   });
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -1527,28 +1524,19 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
     const pubkey = getCurrentUser()?.pubkey;
     if (!pubkey) return;
 
-    const stored = localStorage.getItem(`wwz_backup_confirmed_${pubkey}`);
-    if (stored === "true") {
-      setBackupConfirmed(true);
-      setBackupStatusChecked(true);
-      return;
-    }
-    if (stored === "false") {
-      setBackupConfirmed(false);
-      setBackupStatusChecked(true);
-      return;
-    }
+    const stored = getBackupConfirmed(pubkey);
+    setBackupConfirmed(stored === true);
+    setBackupStatusChecked(stored !== null);
+    if (stored !== null) return;
 
     let canceled = false;
     listSparkBackups(pubkey)
       .then((backups) => {
         if (canceled) return;
-        if (backups.length > 0) {
-          try {
-            localStorage.setItem(`wwz_backup_confirmed_${pubkey}`, "true");
-          } catch {
-            // ignore
-          }
+        // Another wallet's backup doesn't cover this one.
+        const openId = getOpenSparkWalletId();
+        if (openId && backups.some((b) => b.walletId === openId)) {
+          saveBackupConfirmed(pubkey, true);
           setBackupConfirmed(true);
         }
       })
@@ -1891,17 +1879,6 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       setLoadingAction("creating");
       setError(null);
       await createSparkWallet();
-      const currentUser = getCurrentUser();
-      if (currentUser?.pubkey) {
-        try {
-          localStorage.setItem(
-            `wwz_backup_confirmed_${currentUser.pubkey}`,
-            "false",
-          );
-        } catch {
-          // ignore
-        }
-      }
       setBackupConfirmed(false);
       setBackupStatusChecked(true);
       // Skip mnemonic screen — callout & glow on "Manage Backups" nudge backup
@@ -1995,6 +1972,8 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       setError(null);
       if (backupToDelete === "spark") {
         await deleteSparkBackupFromNostr(currentUser.pubkey);
+        saveBackupConfirmed(currentUser.pubkey, false);
+        setBackupConfirmed(false);
         setBackupStatus("Spark backup deleted from Nostr");
       } else if (backupToDelete === "nwc") {
         await deleteNwcBackupFromNostr(currentUser.pubkey);
@@ -2181,17 +2160,8 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   };
 
   const markBackupConfirmed = () => {
-    const currentUser = getCurrentUser();
-    if (currentUser?.pubkey) {
-      try {
-        localStorage.setItem(
-          `wwz_backup_confirmed_${currentUser.pubkey}`,
-          "true",
-        );
-      } catch {
-        // ignore
-      }
-    }
+    const pubkey = getCurrentUser()?.pubkey;
+    if (pubkey) saveBackupConfirmed(pubkey, true);
     setBackupConfirmed(true);
     setBackupStatusChecked(true);
   };

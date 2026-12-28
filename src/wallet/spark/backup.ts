@@ -15,9 +15,8 @@ import {
   decryptMessage,
   hasNip44Support,
 } from "../../nostr/encryption";
+import { getSparkWalletId, looksLikePhrase } from "./phrase";
 import { loadMnemonic } from "./storage";
-import { sha256 } from "@noble/hashes/sha2";
-import { bytesToHex } from "@noble/hashes/utils";
 
 // Timeout configuration
 const NIP07_OPERATION_TIMEOUT = 30000; // 30 seconds for NIP-07 signer operations
@@ -64,22 +63,7 @@ export interface SparkBackupEntry {
   client?: string;
 }
 
-/**
- * Normalize mnemonic for consistent hashing
- */
-function normalizeMnemonic(mnemonic: string): string {
-  return mnemonic.trim().toLowerCase().replace(/\s+/g, " ");
-}
-
-/**
- * Generate a wallet ID from mnemonic (first 16 chars of sha256 hash)
- * Compatible with zapcooking format
- */
-export function getSparkWalletId(mnemonic: string): string {
-  const normalized = normalizeMnemonic(mnemonic);
-  const hash = sha256(new TextEncoder().encode(normalized));
-  return bytesToHex(hash).slice(0, 16);
-}
+export { getSparkWalletId };
 
 /**
  * Get the backup d-tag for a wallet
@@ -171,6 +155,13 @@ function isDeletedBackupEvent(event: NDKEvent): boolean {
   );
 }
 
+/** A signer's odd reply must not be backed up, or name the wrong backup. */
+function assertPhrase(text: string): void {
+  if (!looksLikePhrase(text)) {
+    throw new SignerReadError("Your saved Spark wallet couldn't be read. Try again.");
+  }
+}
+
 /**
  * Backup Spark mnemonic to Nostr relays.
  * Uses NIP-78 (kind 30078) replaceable events with NIP-44 encryption.
@@ -186,6 +177,7 @@ export async function backupSparkToNostr(
   if (!mnemonicToBackup) {
     throw new Error("No mnemonic to backup");
   }
+  assertPhrase(mnemonicToBackup);
 
   if (!hasEncryptionSupport()) {
     throw new Error(
@@ -400,6 +392,7 @@ export async function deleteSparkBackupFromNostr(
 
   // Get wallet ID from stored mnemonic
   const mnemonic = await loadMnemonic(pubkey);
+  if (mnemonic) assertPhrase(mnemonic);
   const walletId = mnemonic ? getSparkWalletId(mnemonic) : null;
 
   console.log(
