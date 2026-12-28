@@ -1,4 +1,6 @@
+import { useRef } from "react";
 import { nip19 } from "nostr-tools";
+import { TbPhotoPlus, TbX } from "react-icons/tb";
 import { getShareToNostrDefault } from "../settings/appSettings";
 import { MEDIA_SLOT } from "../nostr/moveCardPost";
 import type { ShareMode } from "../nostr/share";
@@ -123,6 +125,8 @@ export function NotePreview({
   mentionNames = {},
   image,
   uploading = false,
+  imageName = "snapshot",
+  onImageToggle,
   gameLink,
   meta = "now · via Words With Zaps",
 }: {
@@ -135,77 +139,121 @@ export function NotePreview({
   image?: { src: string; alt: string } | null;
   /** The image is on its way up: stripes move over it. */
   uploading?: boolean;
+  /** What the image is called on its buttons. */
+  imageName?: string;
+  /**
+   * Lets the player leave the image out (an × on it) or put it back (a button
+   * under the note). Pass it only while there is an image to choose about.
+   */
+  onImageToggle?: (include: boolean) => void;
   gameLink?: string;
   /** Subtitle line under the author name. */
   meta?: string;
 }) {
+  // Each button replaces the other, so keyboard focus moves to the new one,
+  // even if the image takes a moment to be drawn.
+  const chosen = useRef<boolean | null>(null);
+  const keepFocus = (button: HTMLButtonElement | null, included: boolean) => {
+    if (!button || chosen.current !== included) return;
+    chosen.current = null;
+    button.focus({ preventScroll: true });
+  };
+  const toggleImage = (include: boolean) => {
+    chosen.current = include;
+    onImageToggle?.(include);
+  };
   const parts = text.split(NOTE_PART);
   const isBlock = (part: string | undefined) =>
     Boolean(part && (part.startsWith(MEDIA_SLOT) || (gameLink && part === gameLink)));
   return (
-    <div className="note-preview">
-      <div className="note-preview-header">
-        <img
-          className="note-preview-avatar"
-          src={authorPicture || "/assets/default-avatar.png"}
-          alt=""
-          onError={(event) => {
-            event.currentTarget.src = "/assets/default-avatar.png";
-          }}
-        />
-        <div className="note-preview-who">
-          <div className="note-preview-name">{authorName}</div>
-          <div className="note-preview-meta">{meta}</div>
+    <>
+      <div className="note-preview">
+        <div className="note-preview-header">
+          <img
+            className="note-preview-avatar"
+            src={authorPicture || "/assets/default-avatar.png"}
+            alt=""
+            onError={(event) => {
+              event.currentTarget.src = "/assets/default-avatar.png";
+            }}
+          />
+          <div className="note-preview-who">
+            <div className="note-preview-name">{authorName}</div>
+            <div className="note-preview-meta">{meta}</div>
+          </div>
+        </div>
+        <div className="note-preview-body">
+          {parts.map((part, i) => {
+            if (i % 2 === 0) {
+              // Blocks bring their own spacing; drop the blank lines around them.
+              let textPart = part;
+              if (isBlock(parts[i - 1])) textPart = textPart.replace(/^\n+/, "");
+              if (isBlock(parts[i + 1])) textPart = textPart.replace(/\n+$/, "");
+              return textPart ? <span key={i}>{textPart}</span> : null;
+            }
+            if (part.startsWith(MEDIA_SLOT)) {
+              return image ? (
+                <div key={i} className={`note-preview-image${uploading ? " t-uploading" : ""}`}>
+                  <img src={image.src} alt={image.alt} />
+                  {onImageToggle && !uploading && (
+                    <button
+                      ref={(button) => keepFocus(button, true)}
+                      type="button"
+                      className="note-preview-remove"
+                      aria-label={`Remove ${imageName}`}
+                      title={`Remove ${imageName}`}
+                      onClick={() => toggleImage(false)}
+                    >
+                      <TbX aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              ) : null;
+            }
+            if (gameLink && part === gameLink) {
+              return (
+                <div key={i} className="share-link-card note-preview-block" title={part}>
+                  <img src="/assets/wwz_social_image.png" alt="" className="share-link-card-image" />
+                  <div className="share-link-card-text">
+                    <div className="share-link-card-title">Words With Zaps</div>
+                    <div className="share-link-card-url">{hostOf(part)} · game link</div>
+                  </div>
+                </div>
+              );
+            }
+            if (part.startsWith("nostr:")) {
+              return (
+                <span key={i} className="note-preview-mention">
+                  @{mentionName(part.slice(6), mentionNames)}
+                </span>
+              );
+            }
+            if (part.startsWith("#")) {
+              return (
+                <span key={i} className="note-preview-tag">
+                  {part}
+                </span>
+              );
+            }
+            return (
+              <span key={i} className="note-preview-link" title={part}>
+                {displayUrl(part)}
+              </span>
+            );
+          })}
         </div>
       </div>
-      <div className="note-preview-body">
-        {parts.map((part, i) => {
-          if (i % 2 === 0) {
-            // Blocks bring their own spacing; drop the blank lines around them.
-            let textPart = part;
-            if (isBlock(parts[i - 1])) textPart = textPart.replace(/^\n+/, "");
-            if (isBlock(parts[i + 1])) textPart = textPart.replace(/\n+$/, "");
-            return textPart ? <span key={i}>{textPart}</span> : null;
-          }
-          if (part.startsWith(MEDIA_SLOT)) {
-            return image ? (
-              <div key={i} className={`note-preview-image${uploading ? " t-uploading" : ""}`}>
-                <img src={image.src} alt={image.alt} />
-              </div>
-            ) : null;
-          }
-          if (gameLink && part === gameLink) {
-            return (
-              <div key={i} className="share-link-card note-preview-block" title={part}>
-                <img src="/assets/wwz_social_image.png" alt="" className="share-link-card-image" />
-                <div className="share-link-card-text">
-                  <div className="share-link-card-title">Words With Zaps</div>
-                  <div className="share-link-card-url">{hostOf(part)} · game link</div>
-                </div>
-              </div>
-            );
-          }
-          if (part.startsWith("nostr:")) {
-            return (
-              <span key={i} className="note-preview-mention">
-                @{mentionName(part.slice(6), mentionNames)}
-              </span>
-            );
-          }
-          if (part.startsWith("#")) {
-            return (
-              <span key={i} className="note-preview-tag">
-                {part}
-              </span>
-            );
-          }
-          return (
-            <span key={i} className="note-preview-link" title={part}>
-              {displayUrl(part)}
-            </span>
-          );
-        })}
-      </div>
-    </div>
+      {onImageToggle && !image && !uploading && (
+        <button
+          ref={(button) => keepFocus(button, false)}
+          type="button"
+          className="note-preview-add"
+          onClick={() => toggleImage(true)}
+        >
+          <TbPhotoPlus aria-hidden="true" />
+          Add {imageName}
+        </button>
+      )}
+    </>
   );
 }

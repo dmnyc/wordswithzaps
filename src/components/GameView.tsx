@@ -289,6 +289,8 @@ export function GameView({
     description: string;
   } | null>(null);
   const [moveImageStatus, setMoveImageStatus] = useState<ImageStatus>("none");
+  // The move whose snapshot was asked for with images in posts turned off.
+  const [moveImageAskedFor, setMoveImageAskedFor] = useState<object | null>(null);
   const uploadedMoveImageRef = useRef<{ png: Blob; media: MediaAttachment } | null>(null);
   // The result card for the game-over post (winner or tie), drawn when the
   // game-over screen opens; uploaded only when the player shares.
@@ -299,6 +301,7 @@ export function GameView({
     description: string;
   } | null>(null);
   const [resultImageStatus, setResultImageStatus] = useState<ImageStatus>("none");
+  const [resultImageAsked, setResultImageAsked] = useState(false);
   const uploadedResultImageRef = useRef<{ png: Blob; media: MediaAttachment } | null>(null);
   const [confirmAction, setConfirmAction] = useState<
     "forfeit" | "delete" | "pass" | "hint" | "abandon" | null
@@ -1243,11 +1246,15 @@ export function GameView({
       showVictoryCelebration ||
       showGameOverModal ||
       (!challenge && !summary.board) ||
-      !getMoveCardsEnabled() ||
       !getTurnScreenEnabled()
     ) {
       setMoveImage(null);
       setMoveImageStatus("none");
+      return;
+    }
+    if (!getMoveCardsEnabled() && moveImageAskedFor !== summary) {
+      setMoveImage(null);
+      setMoveImageStatus("off");
       return;
     }
     let canceled = false;
@@ -1319,6 +1326,7 @@ export function GameView({
   }, [
     isPractice,
     pendingMoveSummary,
+    moveImageAskedFor,
     showVictoryCelebration,
     showGameOverModal,
     myDisplayName,
@@ -1337,11 +1345,16 @@ export function GameView({
       isPractice ||
       !showGameOverModal ||
       !gameState ||
-      !(won || tied) ||
-      !getMoveCardsEnabled()
+      !(won || tied)
     ) {
       setResultImage(null);
       setResultImageStatus("none");
+      setResultImageAsked(false);
+      return;
+    }
+    if (!getMoveCardsEnabled() && !resultImageAsked) {
+      setResultImage(null);
+      setResultImageStatus("off");
       return;
     }
     const scores = devOverride?.scores ?? gameEndScores;
@@ -1392,6 +1405,7 @@ export function GameView({
   }, [
     isPractice,
     showGameOverModal,
+    resultImageAsked,
     gameState,
     devOverride,
     myPubkey,
@@ -2662,6 +2676,7 @@ export function GameView({
           mentionNames={opponentPubkey ? { [opponentPubkey]: opponentLabel } : undefined}
           moveImage={moveImage}
           moveImageStatus={moveImageStatus}
+          onDrawMoveImage={() => setMoveImageAskedFor(pendingMoveSummary)}
           gameThread={gameThread}
           onConfirm={handleConfirmPlay}
           onClose={() => {
@@ -2751,6 +2766,7 @@ export function GameView({
           previewLink={leaderboardEnabled ? GAMESTR_LINK_PLACEHOLDER : appLink}
           resultImage={isPractice ? null : resultImage}
           resultImageStatus={isPractice ? "none" : resultImageStatus}
+          onDrawResultImage={() => setResultImageAsked(true)}
           onUploadResultImage={isPractice ? undefined : uploadResultImage}
           onClose={() => {
             setShowGameOverModal(false);

@@ -55,6 +55,8 @@ interface GameOverModalProps {
   /** The winner's or tie card, drawn when the modal opens. */
   resultImage?: { src: string; alt: string } | null;
   resultImageStatus?: ImageStatus;
+  /** Draws the card when its status is "off". */
+  onDrawResultImage?: () => void;
   onUploadResultImage?: () => Promise<MediaAttachment>;
   onOpenCreatorZap?: () => void;
   onOpenWalletSettings?: () => void;
@@ -170,6 +172,7 @@ export function GameOverModal({
   previewLink,
   resultImage,
   resultImageStatus = "none",
+  onDrawResultImage,
   onUploadResultImage,
   onOpenCreatorZap,
   onOpenWalletSettings,
@@ -204,6 +207,7 @@ export function GameOverModal({
   const [willShare, setWillShare] = useState(
     () => canShare && getShareToNostrDefault(),
   );
+  const [includeImage, setIncludeImage] = useState(true);
   const [postTarget, setPostTarget] = useState<ResultPostTarget>("thread");
 
   useEffect(() => {
@@ -217,6 +221,7 @@ export function GameOverModal({
     );
     setIsSending(false);
     setWillShare(canShare && getShareToNostrDefault());
+    setIncludeImage(true);
     setPostTarget("thread");
   }, [open, canShare]);
 
@@ -240,10 +245,20 @@ export function GameOverModal({
 
   const imageReady = resultImageStatus === "ready" && Boolean(resultImage);
   const withImage =
-    canShare && willShare && imageReady && Boolean(onUploadResultImage);
+    canShare && willShare && imageReady && includeImage && Boolean(onUploadResultImage);
+
+  const waitingForImage =
+    canShare && willShare && includeImage && resultImageStatus === "drawing";
+  const canChooseImage =
+    Boolean(onUploadResultImage) &&
+    (imageReady || (resultImageStatus === "off" && Boolean(onDrawResultImage)));
+  const chooseImage = (include: boolean) => {
+    setIncludeImage(include);
+    if (include && resultImageStatus === "off") onDrawResultImage?.();
+  };
 
   const handleSend = async () => {
-    if (isSending) return;
+    if (isSending || waitingForImage) return;
 
     if (!isAbandoned && walletConnected) {
       if (selectedAmount !== "custom" || customAmountValue > 0) {
@@ -381,7 +396,10 @@ export function GameOverModal({
           type="button"
           onClick={hasAction ? () => void handleSend() : onRematch}
           disabled={
-            isSending || rematchBusy || (hasZap && customAmountInvalid)
+            isSending ||
+            waitingForImage ||
+            rematchBusy ||
+            (hasZap && customAmountInvalid)
           }
         >
           {hasAction
@@ -407,7 +425,7 @@ export function GameOverModal({
           className="gameover-action-btn"
           type="button"
           onClick={hasAction ? () => void handleSend() : onClose}
-          disabled={isSending || (hasZap && customAmountInvalid)}
+          disabled={isSending || waitingForImage || (hasZap && customAmountInvalid)}
         >
           {isSending ? (withImage ? "Uploading snapshot…" : "Sending…") : buttonLabel}
         </button>
@@ -552,6 +570,7 @@ export function GameOverModal({
                 authorPicture={myPicture}
                 mentionNames={mentionNames}
                 image={withImage ? resultImage : null}
+                onImageToggle={canChooseImage ? chooseImage : undefined}
                 uploading={isSending}
                 gameLink={previewLink}
               />

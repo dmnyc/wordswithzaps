@@ -180,7 +180,10 @@ export function setZapAnimationEnabled(enabled: boolean): void {
 
 const MOVE_CARDS_KEY = "wordswithzaps_move_cards";
 
-/** Whether move posts carry an image of the move (uploaded to Blossom). */
+/**
+ * Whether posts start with their image: moves, final scores and prize tiles.
+ * Each post can still go the other way. Images upload to Blossom.
+ */
 export function getMoveCardsEnabled(): boolean {
   if (typeof window === "undefined") return true;
   try {
