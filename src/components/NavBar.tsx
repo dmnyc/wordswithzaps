@@ -27,6 +27,7 @@ import UserAvatar from "./UserAvatar";
 import {
   TbAccessPoint,
   TbArrowLeft,
+  TbRotate,
   TbBolt,
   TbBook,
   TbChevronRight,
@@ -72,6 +73,8 @@ interface NavBarProps {
   onKeepAccount?: () => void;
   onBackUpKey?: () => void;
   onOpenAbout?: () => void;
+  /** Forget wins against the computer. Only for testing them again. */
+  onResetComputerPlay?: () => void;
   onOpenPrizeTiles?: () => void;
   onOpenRules?: () => void;
   onShareGame?: () => void;
@@ -117,6 +120,7 @@ export function NavBar({
   onKeepAccount,
   onBackUpKey,
   onOpenAbout,
+  onResetComputerPlay,
   onOpenPrizeTiles,
   onOpenRules,
   onShareGame,
@@ -156,6 +160,10 @@ export function NavBar({
   const [menuOpen, setMenuOpen] = useState(false);
   /** The menu's second page, in place of the first. */
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Leaving the settings page forgets a half-made choice.
+  useEffect(() => {
+    if (!settingsOpen) setResetStep(null);
+  }, [settingsOpen]);
   const settingsRowRef = useRef<HTMLButtonElement>(null);
   const settingsBackRef = useRef<HTMLButtonElement>(null);
   const wasSettingsOpen = useRef(false);
@@ -168,6 +176,7 @@ export function NavBar({
   }, [settingsOpen]);
   const stealthOn = useStealth();
   const [zapAnimationOn, setZapAnimationOn] = useState(getZapAnimationEnabled);
+  const [resetStep, setResetStep] = useState<"ask" | "done" | null>(null);
   const [devToolsOn, setDevToolsOn] = useState(getDevToolsVisible);
   const [moveCardsOn, setMoveCardsOn] = useState(getMoveCardsEnabled);
   const [turnScreenOn, setTurnScreenOn] = useState(getTurnScreenEnabled);
@@ -519,6 +528,28 @@ export function NavBar({
                     </select>
                   </label>
                 </div>
+
+                {onResetComputerPlay && (
+                  <div className="menu-group">
+                    <button
+                      className={`menu-item icon-row${resetStep === "ask" ? " danger" : ""}`}
+                      disabled={resetStep === "done"}
+                      onClick={() => {
+                        if (resetStep === "ask") {
+                          onResetComputerPlay();
+                          setResetStep("done");
+                        } else setResetStep("ask");
+                      }}
+                    >
+                      <TbRotate className="menu-icon" aria-hidden="true" />
+                      {resetStep === "ask"
+                        ? "Tap again to reset"
+                        : resetStep === "done"
+                          ? "Computer wins reset"
+                          : "Reset computer wins"}
+                    </button>
+                  </div>
+                )}
 
                 {onOpenAbout && (
                   <div className="menu-group">

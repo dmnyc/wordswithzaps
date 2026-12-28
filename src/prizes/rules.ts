@@ -76,10 +76,13 @@ export function computeProgress(
     }
   }
 
-  // Practice wins: played to the end with more points than the computer.
+  // Practice wins: played to the end with more points than the computer,
+  // since the last time the player started over.
+  const resetAt = ledger.computerResetAt ?? 0;
   const practiceWins = new Set(
     counted
       .filter((g) => g.source === "practice" && g.finish === "played-out" && g.outcome === "won")
+      .filter((g) => (g.endedAt ?? 0) > resetAt || resetAt === 0)
       .map((g) => g.difficulty),
   );
 

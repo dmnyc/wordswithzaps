@@ -34,6 +34,7 @@ import { DEFAULT_RELAYS } from "../types/nostr";
 import {
   emptyLedger,
   mergeLedgers,
+  resetComputerPlay,
   tallyGame,
   type GameSource,
   type PracticeDifficulty,
@@ -454,6 +455,12 @@ export function recordGameState(
   if (next === prev || JSON.stringify(next) === JSON.stringify(prev)) return [];
   const justEnded = !!next.finish && !prev?.finish;
   return commit({ ..._ledger, games: { ..._ledger.games, [gameId]: next } }, { sync: justEnded });
+}
+
+/** Forget the player's computer wins, on all their devices. */
+export function resetComputerWins(): void {
+  if (!_pubkey) return;
+  commit(resetComputerPlay(_ledger, Math.floor(Date.now() / 1000)), { sync: true });
 }
 
 /** The player has seen these newly earned prize tiles. */

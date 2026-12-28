@@ -23,6 +23,7 @@ export async function decodeLedger(text: string): Promise<PrizeLedger | null> {
       earned: parsed.earned ?? {},
       sent: parsed.sent ?? [],
       unseen: parsed.unseen ?? [],
+      ...(parsed.computerResetAt ? { computerResetAt: parsed.computerResetAt } : {}),
     };
   } catch {
     return null;
