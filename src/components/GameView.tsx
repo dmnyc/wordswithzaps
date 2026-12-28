@@ -348,9 +348,16 @@ export function GameView({
   showZapModalRef.current = showZapModal;
   const devBonusPreviewToggleRef = useRef(0);
 
-  /** Open Share & Zap for the move just made, unless it's switched off in the menu. */
+  // Read after a move is sent: the game can end while its last step is still saving.
+  const gameOverRef = useRef(false);
+  gameOverRef.current = !!gameState && gameState.meta.status !== "active";
+
+  /**
+   * Open Share & Zap for the move just made, unless it's switched off in the
+   * menu or the game is over, which has its own screen.
+   */
   const openTurnScreen = useCallback(() => {
-    if (getTurnScreenEnabled()) setShowZapModal(true);
+    if (getTurnScreenEnabled() && !gameOverRef.current) setShowZapModal(true);
     else setPendingMoveSummary(null);
   }, []);
 
@@ -1174,6 +1181,8 @@ export function GameView({
       }
 
       triggerWordScorePop(points);
+      // The game-over screen takes it from here.
+      if (!isPractice && gameOverRef.current) return;
       if (!isPractice) {
         setPendingMoveSummary(moveSummary);
         pendingPostMoveShareRef.current = true;
@@ -2686,7 +2695,7 @@ export function GameView({
         />
       )}
 
-      {!isPractice && pendingMoveSummary && !showVictoryCelebration && !showGameOverModal && (
+      {!isPractice && !gameEnded && pendingMoveSummary && !showVictoryCelebration && !showGameOverModal && (
         <ZapNudgeModal
           open={showZapModal}
           word={pendingMoveSummary.word}
