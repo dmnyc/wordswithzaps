@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { nip19 } from "nostr-tools";
 import { getCurrentUser } from "../nostr/client";
-import { fetchProfileMetadata, updateProfile } from "../nostr/profiles";
+import { changedFields, readOwnProfile, updateProfile } from "../nostr/profileEdit";
 import { uploadImage } from "../nostr/imageUpload";
 import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
 import { CameraIcon } from "./icons/LoginIcons";
@@ -27,6 +27,12 @@ interface FormState {
   lud16: string;
 }
 
+/** The form as profile fields. */
+const fieldsOf = ({ displayName, ...rest }: FormState) => ({
+  ...rest,
+  display_name: displayName,
+});
+
 const DISPLAY_NAME_LIMIT = 50;
 const NAME_LIMIT = 30;
 
@@ -44,6 +50,8 @@ const initialFormState: FormState = {
 export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
   useBodyScrollLock(true);
   const [formState, setFormState] = useState<FormState>(initialFormState);
+  // What was loaded, so a save sends only what changed. null: not loaded.
+  const [loaded, setLoaded] = useState<FormState | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   // A restore publishes a profile too; saving at the same time would race it.
@@ -63,7 +71,7 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
   const [copiedNpub, setCopiedNpub] = useState(false);
 
   const showProfile = useCallback((metadata: Record<string, unknown>) => {
-    setFormState({
+    const shown = {
       displayName: String(metadata.display_name || metadata.displayName || ""),
       name: String(metadata.name || ""),
       about: String(metadata.about || ""),
@@ -72,7 +80,9 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
       nip05: String(metadata.nip05 || ""),
       website: String(metadata.website || ""),
       lud16: String(metadata.lud16 || ""),
-    });
+    };
+    setLoaded(shown);
+    setFormState(shown);
   }, []);
 
   const loadProfile = useCallback(async () => {
@@ -86,20 +96,10 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
     setError(null);
 
     try {
-      // First try NDK's fetchProfile (same as NavBar, reliably fresh)
-      await user.fetchProfile();
-      const ndkProfile = user.profile as Record<string, unknown> | undefined;
-
-      // Fall back to relay query if NDK profile is empty
-      const metadata =
-        ndkProfile && Object.keys(ndkProfile).length > 0
-          ? ndkProfile
-          : await fetchProfileMetadata(user.pubkey);
-
-      if (metadata) showProfile(metadata);
+      showProfile((await readOwnProfile(user.pubkey)).fields ?? {});
     } catch (err) {
       console.error("[ProfileSettings] Failed to load profile:", err);
-      setError("Failed to load profile");
+      setError("Couldn't load your profile.");
     } finally {
       setLoading(false);
     }
@@ -175,8 +175,13 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
   );
 
   const handleSave = useCallback(async () => {
-    if (!user?.pubkey) {
+    if (!user?.pubkey || !loaded) {
       setError("Not logged in");
+      return;
+    }
+    const changes = changedFields(fieldsOf(loaded), fieldsOf(formState));
+    if (Object.keys(changes).length === 0) {
+      onClose();
       return;
     }
 
@@ -184,16 +189,7 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
     setError(null);
 
     try {
-      await updateProfile({
-        display_name: formState.displayName,
-        name: formState.name,
-        about: formState.about,
-        picture: formState.picture,
-        banner: formState.banner,
-        nip05: formState.nip05,
-        website: formState.website,
-        lud16: formState.lud16,
-      });
+      await updateProfile(changes);
 
       onToast?.("Profile updated!", "success");
       onClose();
@@ -204,7 +200,7 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
     } finally {
       setSaving(false);
     }
-  }, [user?.pubkey, formState, onClose, onToast]);
+  }, [user?.pubkey, loaded, formState, onClose, onToast]);
 
   const handleOverlayClick = useCallback(
     (e: React.MouseEvent) => {
@@ -217,6 +213,20 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
 
   const displayNameForPreview =
     formState.displayName || formState.name || "You";
+
+  const recovery = user?.pubkey && (
+    <details className="profile-drawer">
+      <summary>Recover your profile or follows</summary>
+      <div className="profile-drawer-body">
+        <ProfileRecovery
+          pubkey={user.pubkey}
+          onProfileRestored={showProfile}
+          onRestoring={setRestoring}
+          onToast={onToast}
+        />
+      </div>
+    </details>
+  );
 
   return (
     <div className="profile-settings-overlay t-overlay-in" onClick={handleOverlayClick}>
@@ -235,6 +245,22 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
           >
             <Shimmer text="Loading profile..." />
           </div>
+        ) : !loaded ? (
+          <>
+            {recovery}
+            <div className="profile-actions">
+              <button className="profile-btn secondary" onClick={onClose}>
+                Close
+              </button>
+              <button
+                className="profile-btn primary"
+                onClick={loadProfile}
+                disabled={restoring}
+              >
+                Try Again
+              </button>
+            </div>
+          </>
         ) : (
           <>
             {/* Banner */}
@@ -485,19 +511,7 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
                 </div>
               </details>
 
-              {user?.pubkey && (
-                <details className="profile-drawer">
-                  <summary>Recover your profile or follows</summary>
-                  <div className="profile-drawer-body">
-                    <ProfileRecovery
-                      pubkey={user.pubkey}
-                      onProfileRestored={showProfile}
-                      onRestoring={setRestoring}
-                      onToast={onToast}
-                    />
-                  </div>
-                </details>
-              )}
+              {recovery}
             </div>
 
             {/* Actions */}

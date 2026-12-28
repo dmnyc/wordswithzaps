@@ -18,7 +18,8 @@ import {
   ensureNDK,
   initializeNDK,
 } from "../../src/nostr/client";
-import { fetchProfile, updateProfileLightningAddress } from "../../src/nostr/profiles";
+import { fetchProfile } from "../../src/nostr/profiles";
+import { updateProfileLightningAddress } from "../../src/nostr/profileEdit";
 
 const profileEvent = (secret: Uint8Array, content: object, createdAt: number) =>
   finalizeEvent({ kind: 0, created_at: createdAt, tags: [], content: JSON.stringify(content) }, secret);

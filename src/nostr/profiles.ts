@@ -3,14 +3,10 @@ import { nip19, verifyEvent, type Event as NostrEvent } from "nostr-tools";
 import { DEFAULT_RELAYS, METADATA_RELAYS, type NostrProfile } from "../types/nostr";
 import {
   fetchEvents,
-  getCurrentUser,
   getNDK,
   getRelayUrls,
   mergeRelayUrls,
-  createEvent,
-  publishEvent,
 } from "./client";
-import { getGameLabel } from "../utils/gameLabel";
 
 const PROFILE_KIND = 0;
 export const BRAINSTORM_SEARCH_RELAY = "wss://search.brainstorm.world/";
@@ -495,8 +491,8 @@ async function fetchNewestProfileEvent(pubkey: string, graceMs: number) {
   );
 }
 
-/** Longer wait before editing a profile: missing it would overwrite it. */
-const EDIT_GRACE_MS = 3000;
+/** Longer wait when a missed profile would be a wrong answer. */
+const METADATA_GRACE_MS = 3000;
 const SHOW_GRACE_MS = 1500;
 
 export async function fetchProfile(
@@ -571,12 +567,12 @@ function ndkProfileToNostrProfile(
 
 /**
  * Fetch raw profile metadata as a plain object
- * Used for profile editing to preserve all fields
+ * Editing goes through nostr/profileEdit.ts
  */
 export async function fetchProfileMetadata(
   pubkey: string,
 ): Promise<Record<string, unknown> | null> {
-  const latest = await fetchNewestProfileEvent(pubkey, EDIT_GRACE_MS);
+  const latest = await fetchNewestProfileEvent(pubkey, METADATA_GRACE_MS);
   if (!latest) return null;
 
   try {
@@ -584,180 +580,6 @@ export async function fetchProfileMetadata(
   } catch {
     return null;
   }
-}
-
-/**
- * Update the current user's profile lightning address (lud16)
- * This fetches the existing profile, updates only the lud16 field, and publishes
- */
-export async function updateProfileLightningAddress(
-  newLud16: string,
-): Promise<void> {
-  const currentUser = getCurrentUser();
-  if (!currentUser?.pubkey) {
-    throw new Error("Must be logged in to update profile");
-  }
-
-  // Fetch the existing profile to preserve all other fields
-  const latest = await fetchNewestProfileEvent(currentUser.pubkey, EDIT_GRACE_MS);
-
-  // A profile we've already seen but can't read now would be replaced by a
-  // nearly empty one.
-  if (!latest && getCachedProfile(currentUser.pubkey)) {
-    throw new Error("Couldn't read your profile, so nothing was changed.");
-  }
-
-  let existingMetadata: Record<string, unknown> = {};
-
-  if (latest) {
-    try {
-      existingMetadata = JSON.parse(latest.content) as Record<string, unknown>;
-    } catch {
-      // If we can't parse existing profile, we'll create a minimal one
-      console.warn(
-        "[Profiles] Could not parse existing profile, creating minimal update",
-      );
-    }
-  }
-
-  // If no existing profile, create a default one
-  if (Object.keys(existingMetadata).length === 0) {
-    const defaultName = getGameLabel(currentUser.pubkey);
-    existingMetadata = {
-      display_name: defaultName,
-      about: "Words With Zaps player",
-      picture: "https://i.nostr.build/NfbS2gOmKYOfo52V.png",
-      banner: "https://i.nostr.build/NAxPhmBYGM68t3ca.png",
-      website: "https://wordswithzaps.top",
-    };
-  }
-
-  existingMetadata.lud16 = newLud16;
-
-  // Create and publish the updated profile event
-  const event = createEvent(PROFILE_KIND, JSON.stringify(existingMetadata), []);
-  await publishEvent(event);
-
-  // Invalidate cached profile for current user
-  profileCache.delete(currentUser.pubkey);
-}
-
-export interface ProfileUpdates {
-  name?: string;
-  display_name?: string;
-  about?: string;
-  picture?: string;
-  banner?: string;
-  nip05?: string;
-  website?: string;
-  lud16?: string;
-}
-
-/**
- * Update the current user's profile with multiple fields
- * Fetches existing profile, merges updates, and publishes
- */
-export async function updateProfile(updates: ProfileUpdates): Promise<void> {
-  const currentUser = getCurrentUser();
-  if (!currentUser?.pubkey) {
-    throw new Error("Must be logged in to update profile");
-  }
-
-  // Fetch the existing profile to preserve all other fields
-  const latest = await fetchNewestProfileEvent(currentUser.pubkey, EDIT_GRACE_MS);
-
-  // A profile we've already seen but can't read now would lose every field
-  // that isn't in `updates`.
-  if (!latest && getCachedProfile(currentUser.pubkey)) {
-    throw new Error("Couldn't read your profile, so nothing was changed.");
-  }
-
-  let existingMetadata: Record<string, unknown> = {};
-
-  if (latest) {
-    try {
-      existingMetadata = JSON.parse(latest.content) as Record<string, unknown>;
-    } catch {
-      console.warn(
-        "[Profiles] Could not parse existing profile, starting fresh",
-      );
-    }
-  }
-
-  // Merge updates with existing metadata
-  // Only overwrite fields that are explicitly provided
-  const updatedMetadata = { ...existingMetadata };
-
-  if (updates.name !== undefined) {
-    if (updates.name.trim()) {
-      updatedMetadata.name = updates.name.trim();
-    } else {
-      delete updatedMetadata.name;
-    }
-  }
-
-  if (updates.display_name !== undefined) {
-    if (updates.display_name.trim()) {
-      updatedMetadata.display_name = updates.display_name.trim();
-    } else {
-      delete updatedMetadata.display_name;
-    }
-  }
-
-  if (updates.about !== undefined) {
-    if (updates.about.trim()) {
-      updatedMetadata.about = updates.about.trim();
-    } else {
-      delete updatedMetadata.about;
-    }
-  }
-
-  if (updates.picture !== undefined) {
-    if (updates.picture.trim()) {
-      updatedMetadata.picture = updates.picture.trim();
-    } else {
-      delete updatedMetadata.picture;
-    }
-  }
-
-  if (updates.banner !== undefined) {
-    if (updates.banner.trim()) {
-      updatedMetadata.banner = updates.banner.trim();
-    } else {
-      delete updatedMetadata.banner;
-    }
-  }
-
-  if (updates.nip05 !== undefined) {
-    if (updates.nip05.trim()) {
-      updatedMetadata.nip05 = updates.nip05.trim();
-    } else {
-      delete updatedMetadata.nip05;
-    }
-  }
-
-  if (updates.website !== undefined) {
-    if (updates.website.trim()) {
-      updatedMetadata.website = updates.website.trim();
-    } else {
-      delete updatedMetadata.website;
-    }
-  }
-
-  if (updates.lud16 !== undefined) {
-    if (updates.lud16.trim()) {
-      updatedMetadata.lud16 = updates.lud16.trim();
-    } else {
-      delete updatedMetadata.lud16;
-    }
-  }
-
-  // Create and publish the updated profile event
-  const event = createEvent(PROFILE_KIND, JSON.stringify(updatedMetadata), []);
-  await publishEvent(event);
-
-  // Invalidate cached profile for current user
-  profileCache.delete(currentUser.pubkey);
 }
 
 // Search profiles by query string (name, display_name, nip05) via Brainstorm NIP-50

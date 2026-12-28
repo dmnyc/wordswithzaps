@@ -1519,6 +1519,13 @@ export async function fetchEvents(
      * the full timeout. Omit to wait for every relay (up to `timeoutMs`).
      */
     graceAfterFirstAnswerMs?: number;
+    /** Start that wait only once one of these relays has answered. */
+    graceAfterRelays?: string[];
+    /**
+     * With `waitForAllRelays`: called at the end with the relays that answered
+     * the whole query. One that refused it (CLOSED) isn't among them.
+     */
+    onAnswered?: (urls: Set<string>) => void;
   } = {},
 ): Promise<NDKEvent[]> {
   const ndk = await ensureNDK();
@@ -1551,6 +1558,8 @@ export async function fetchEvents(
       .map((r) => normalizeRelayUrl(r.url)),
   );
 
+  const graceRelays = options.graceAfterRelays?.map(normalizeRelayUrl);
+
   return new Promise((resolve) => {
     const events = new Map<string, NDKEvent>();
     const closedRelays = new Set<string>();
@@ -1568,6 +1577,9 @@ export async function fetchEvents(
       clearTimeout(timeoutId);
       if (pollId) clearInterval(pollId);
       if (graceId) clearTimeout(graceId);
+      options.onAnswered?.(
+        new Set(Array.from(subscription.eosesSeen ?? []).map((r) => normalizeRelayUrl(r.url))),
+      );
       subscription.stop();
       resolve(Array.from(events.values()));
     };
@@ -1600,7 +1612,9 @@ export async function fetchEvents(
         if (
           options.graceAfterFirstAnswerMs !== undefined &&
           !graceId &&
-          (eosed.size > 0 || closedRelays.size > 0)
+          (graceRelays
+            ? graceRelays.some((url) => eosed.has(url))
+            : eosed.size > 0 || closedRelays.size > 0)
         ) {
           graceId = setTimeout(finalize, options.graceAfterFirstAnswerMs);
         }
@@ -1875,7 +1889,8 @@ export async function publishEvent(
  *
  * Fail-closed (modeled on Sidecar):
  * - `"published"`   => Relays returned a valid kind:10002 with at least one `r` tag.
- * - `"none"`        => Every connected relay answered (EOSE/CLOSED, at least one EOSE)
+ * - `"none"`        => Every connected relay answered (EOSE/CLOSED), at least two with
+ *                      EOSE, one of those a relay-list directory (METADATA_RELAYS),
  *                      and none returned a kind:10002.
  * - `"unreachable"` => No relays connected, or any connected relay failed to answer
  *                      before the timeout.
@@ -1906,10 +1921,11 @@ export async function checkNip65RelayListStatus(
     const ndk = ndkInstance ?? (await initializeNDK());
     // The user's own relays plus defaults and indexers, not the whole pool:
     // temporary relays (opponents' inboxes etc.) would only add ways to stall.
+    // The directories come first, so the pool's limit can't drop them.
     const relayUrls = mergeRelayUrls(
+      METADATA_RELAYS,
       getCoreRelayUrls(),
       DEFAULT_RELAYS,
-      METADATA_RELAYS,
     );
     const relaySet = NDKRelaySet.fromRelayUrls(limitRelayUrls(relayUrls), ndk, true);
 
@@ -2036,8 +2052,12 @@ export async function checkNip65RelayListStatus(
     }
 
     // Fail closed: "none" requires that every relay connected at query time
-    // answered (EOSE or CLOSED) and at least one confirmed via EOSE.
-    if (everyRelayAnswered && eoseRelays.size > 0) {
+    // answered (EOSE or CLOSED), and that at least two really looked, one of them
+    // a directory: a list often isn't on the big relays.
+    const directoryAnswered = METADATA_RELAYS.some((url) =>
+      eoseRelays.has(normalizeRelayUrl(url)),
+    );
+    if (everyRelayAnswered && eoseRelays.size >= 2 && directoryAnswered) {
       return {
         status: "none",
         relays: { read: [], write: [], all: [] },

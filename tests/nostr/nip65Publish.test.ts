@@ -183,18 +183,21 @@ describe("Sidecar-modeled NIP-65 starter relay policy", () => {
 
 describe("NIP-65 status check & publishing against dummy relay", () => {
   const relay = new DummyNostrRelay();
+  // "No list" takes two relays' word.
+  const second = new DummyNostrRelay();
   let relayUrl = "";
 
   beforeAll(async () => {
-    relayUrl = await relay.start();
-    dummyRelays.splice(0, dummyRelays.length, relayUrl);
-    await initializeNDK({ relays: [relayUrl], autoConnect: true });
+    const urls = await Promise.all([relay.start(), second.start()]);
+    relayUrl = urls[0];
+    dummyRelays.splice(0, dummyRelays.length, ...urls);
+    await initializeNDK({ relays: urls, autoConnect: true });
     await ensureNDK();
   }, 15000);
 
   afterAll(async () => {
     disconnect();
-    await relay.close();
+    await Promise.all([relay.close(), second.close()]);
   });
 
   beforeEach(() => {
@@ -297,8 +300,8 @@ describe("NIP-65 status check & publishing against dummy relay", () => {
     const offlineAccount = generateKeypair();
     await connectWithPrivateKey(offlineAccount.secretKeyHex);
 
-    // Shut down the only relay in the pool so no relay can answer
-    await relay.close();
+    // Shut down every relay in the pool so none can answer
+    await Promise.all([relay.close(), second.close()]);
     // Wait briefly for the WebSocket close event to propagate to NDK's pool
     await new Promise((resolve) => setTimeout(resolve, 150));
 
