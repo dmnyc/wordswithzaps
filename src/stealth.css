@@ -1,7 +1,7 @@
 /* Stealth mode, for playing where a bright screen would draw attention:
    obsidian black and gray, a faint tint on the board's special squares, and
    nothing that moves, glows or fills the screen. Dark mode is every other stylesheet; this one layers on top of it
-   (html:root outranks the 2.0 look's :root rules). Settings turn it on. */
+   (html:root outranks the 2.0 look's :root rules). The menu turns it on. */
 html:root[data-theme="stealth"] {
     --bg: #030304;
     --bg-soft: #0a0a0c;
