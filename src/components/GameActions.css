@@ -61,10 +61,6 @@
     flex: none;
 }
 
-.game-menu-item.hint .action-icon {
-    color: #ffcc00;
-}
-
 .game-menu-item.share .action-icon {
     color: #68d391;
 }
@@ -94,4 +90,28 @@
 .game-menu-item:disabled {
     opacity: 0.5;
     cursor: not-allowed;
+}
+
+/* The menu's only item, as a button of its own. */
+.game-only-btn {
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+}
+
+.game-only-btn:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.2);
+}
+
+.game-only-btn.forfeit {
+    background: rgba(255, 91, 91, 0.14);
+    color: #ff7b7b;
+}
+
+.game-only-btn.forfeit:hover:not(:disabled) {
+    background: rgba(255, 91, 91, 0.26);
+}
+
+.game-only-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
 }

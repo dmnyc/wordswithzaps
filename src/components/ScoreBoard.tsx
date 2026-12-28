@@ -78,10 +78,8 @@ export function ScoreBoard({
     };
   }, [player1.pubkey, player2.pubkey]);
 
-  // The opponent's picture beside their name, where the scoreboard has room
-  // (hidden by a container query when it is narrow). Same target as the name.
-  const opponentAvatar = (pubkey: string) => {
-    if (pubkey === currentUserPubkey) return null;
+  // Same target as the name.
+  const renderAvatar = (pubkey: string) => {
     if (isComputerPlayerId(pubkey)) {
       return (
         <span className="player-avatar-static" aria-hidden="true">
@@ -138,8 +136,39 @@ export function ScoreBoard({
 
   return (
     <div className="scoreboard">
-      {/* Row 1: Scores */}
+      {/* Row 1: a player at each end, scores toward the middle */}
       <div className="scoreboard-scores">
+        <div className={`player-score ${player1.isActive ? "active" : ""}`}>
+          {renderAvatar(player1.pubkey)}
+          {renderPlayerName(player1.pubkey)}
+          <PopNumber className="player-points" value={player1.score} />
+        </div>
+
+        <div className="tiles-remaining tiles-center" title="Tiles in bag">
+          <svg
+            className="tiles-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
+            <rect x="3" y="3" width="7" height="7" rx="1" />
+            <rect x="14" y="3" width="7" height="7" rx="1" />
+            <rect x="3" y="14" width="7" height="7" rx="1" />
+            <rect x="14" y="14" width="7" height="7" rx="1" />
+          </svg>
+          <span className="tiles-count">{tilesRemaining}</span>
+        </div>
+
+        <div className={`player-score ${player2.isActive ? "active" : ""}`}>
+          <PopNumber className="player-points" value={player2.score} />
+          {renderPlayerName(player2.pubkey)}
+          {renderAvatar(player2.pubkey)}
+        </div>
+      </div>
+
+      {/* Row 2: back on the left, the rest on the right */}
+      <div className="scoreboard-status-row">
         {onBackToLobby && (
           <button
             className="back-btn"
@@ -168,71 +197,8 @@ export function ScoreBoard({
             )}
           </button>
         )}
-        <div className={`player-score ${player1.isActive ? "active" : ""}`}>
-          {opponentAvatar(player1.pubkey)}
-          {renderPlayerName(player1.pubkey)}
-          <PopNumber className="player-points" value={player1.score} />
-        </div>
-
-        {/* Tiles in center - visible on both desktop and mobile */}
-        <div className="tiles-remaining tiles-center" title="Tiles in bag">
-          <svg
-            className="tiles-icon"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-          >
-            <rect x="3" y="3" width="7" height="7" rx="1" />
-            <rect x="14" y="3" width="7" height="7" rx="1" />
-            <rect x="3" y="14" width="7" height="7" rx="1" />
-            <rect x="14" y="14" width="7" height="7" rx="1" />
-          </svg>
-          <span className="tiles-count">{tilesRemaining}</span>
-        </div>
-
-        <div className={`player-score ${player2.isActive ? "active" : ""}`}>
-          {opponentAvatar(player2.pubkey)}
-          {renderPlayerName(player2.pubkey)}
-          <PopNumber className="player-points" value={player2.score} />
-        </div>
-
-        {/* Actions - desktop only */}
-        <div className="scoreboard-actions actions-desktop">
+        <div className="scoreboard-actions">
           <GameActions {...actions} />
-        </div>
-      </div>
-
-      {/* Row 2: Back + Actions (mobile only) */}
-      <div className="scoreboard-status-row">
-        {onBackToLobby && (
-          <button
-            className="back-btn"
-            onClick={onBackToLobby}
-            title={backLabel}
-            aria-label={backLabel}
-            type="button"
-          >
-            <svg
-              className="action-icon"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <polyline points="15 18 9 12 15 6" />
-            </svg>
-            {otherWaitingGamesCount > 0 && (
-              <span className="back-turn-badge" aria-hidden="true">
-                {backBadgeText}
-              </span>
-            )}
-          </button>
-        )}
-        <div className="scoreboard-actions actions-mobile">
-          <GameActions {...actions} roomy />
         </div>
       </div>
 

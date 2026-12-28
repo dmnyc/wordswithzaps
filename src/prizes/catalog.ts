@@ -226,7 +226,7 @@ export const PRIZE_FAMILIES: PrizeFamily[] = [
   {
     id: "great-wordsmith",
     name: "The Great Wordsmith",
-    blurb: "Beat Wordtron 2100.",
+    blurb: "Beat Wordtron 9000.",
     symbol: "anvil",
     color: { c: "#e5342b", a: "#ff8a70", b: "#ffcc00" },
     practiceOnly: true,
@@ -235,7 +235,7 @@ export const PRIZE_FAMILIES: PrizeFamily[] = [
       {
         id: "great-wordsmith",
         name: "The Great Wordsmith",
-        goal: "Beat Wordtron 2100.",
+        goal: "Beat Wordtron 9000.",
         shareGoal: "Some prize tiles you have to find.",
         target: 1,
       },
