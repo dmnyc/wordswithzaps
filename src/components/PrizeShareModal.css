@@ -82,19 +82,19 @@
     padding: 12px 24px;
     border: none;
     border-radius: 10px;
-    background: rgba(255, 204, 0, 0.18);
-    color: var(--accent);
+    background: linear-gradient(180deg, #ffcc00, #e6b800);
+    color: #0b0b0b;
     font-size: 14px;
     font-weight: 700;
     cursor: pointer;
-    transition: background 0.15s;
+    transition: filter 0.15s;
 }
 
 .prize-share-post:hover:not(:disabled) {
-    background: rgba(255, 204, 0, 0.3);
+    filter: brightness(1.08);
 }
 
 .prize-share-post:disabled {
-    opacity: 0.55;
+    opacity: 0.45;
     cursor: not-allowed;
 }
