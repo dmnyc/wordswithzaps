@@ -36,7 +36,7 @@ import {
   stopUserGamesSync,
 } from "./stores/userGamesStore";
 import { startPracticeSync, stopPracticeSync } from "./practice/practiceSync";
-import { startPrizeLedger, stopPrizeLedger } from "./prizes/prizeStore";
+import { resetComputerWins, startPrizeLedger, stopPrizeLedger } from "./prizes/prizeStore";
 import type { PracticeDifficulty } from "./prizes/ledger";
 import {
   createPracticeSession,
@@ -52,6 +52,7 @@ import { getZapAnimationEnabled } from "./settings/appSettings";
 import { getSignerDisplayLabel } from "./utils/signerEnvironment";
 import { publishAnonymousAccount } from "./nostr/anonymousAccount";
 import { clearAnonymousAccount, useAnonymousAccount } from "./stores/anonymousStore";
+import { prefersCalm } from "./utils/calm";
 import { otherPlayer } from "./utils/otherPlayer";
 import "./index.css";
 import "./gold.css";
@@ -59,12 +60,9 @@ import "./gold.css";
 /** Longest the lobby says "Looking for your wallet" before offering setup. */
 const WALLET_CHECK_MAX_MS = 15_000;
 
-/** The zap animation plays unless the user turned it off or prefers reduced motion. */
+/** The zap animation plays unless the user turned it off or wants less movement. */
 function zapAnimationAllowed(): boolean {
-  const reducedMotion =
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  return getZapAnimationEnabled() && !reducedMotion;
+  return getZapAnimationEnabled() && !prefersCalm();
 }
 
 // Rarely opened, heavy panels load on first use instead of with the app.
@@ -189,8 +187,9 @@ function App() {
   const handleBackUpKey = useCallback(() => setShowKeyBackup(true), []);
   const handleKeepAccount = useCallback(() => setAnonymousDialog("keep"), []);
   const [showNoteComposer, setShowNoteComposer] = useState(false);
+  const isOwner = !isAnonymous && user?.pubkey === ANNOUNCER_PUBKEY;
   // For announcements from the app.
-  const canAnnounce = !isAnonymous && user?.pubkey === ANNOUNCER_PUBKEY;
+  const canAnnounce = isOwner;
   const isTester = useListedKey(isAnonymous ? null : user?.pubkey);
   // Prize tiles and Practice: testers only for now. Never anonymous players.
   const hasPrizesAndPractice = !isAnonymous && (!EARLY_ACCESS || isTester);
@@ -770,6 +769,17 @@ function App() {
     setScreen("game");
   }, []);
 
+  // Shown from the lobby only, so no computer game is open.
+  const handleResetComputerPlay = useCallback(() => {
+    const current = getCurrentUser();
+    if (!current?.pubkey) return;
+    resetComputerWins();
+    // A fresh game takes the place of any underway, so a synced copy of that
+    // one doesn't come back.
+    const fresh = createPracticeSession(current.pubkey, "easy");
+    savePracticeSession(current.pubkey, { ...fresh, inGame: false });
+  }, []);
+
   const handleStartPractice = useCallback((difficulty: PracticeDifficulty) => {
     const current = getCurrentUser();
     if (!current?.pubkey) return;
@@ -886,6 +896,9 @@ function App() {
             onOpenWalletSettings={isAnonymous ? undefined : handleOpenWalletSettings}
             onOpenProfileSettings={isAnonymous ? undefined : handleOpenProfileSettings}
             onOpenAbout={handleOpenAbout}
+            onResetComputerPlay={
+              isOwner && hasPrizesAndPractice ? handleResetComputerPlay : undefined
+            }
             onOpenPrizeTiles={hasPrizesAndPractice ? handleOpenPrizeTiles : undefined}
             onOpenRules={handleOpenRules}
             connectionMethod={authMethod}

@@ -6,11 +6,12 @@
  * capped, so prize tiles can't be rebuilt from old games later. Each move is
  * keyed by its turn number, so seeing the same game again never counts a
  * move twice. Ledgers from different devices merge as a union, so nothing
- * that was counted (or earned) is ever taken away.
+ * that was counted (or earned) is ever taken away. The one exception is a
+ * reset of computer play (see resetComputerPlay), which merges too.
  */
 
 import type { GameState } from "../types/game";
-import { CORNER_SQUARES, bonusWordBase } from "./catalog";
+import { CORNER_SQUARES, PRIZE_FAMILIES, bonusWordBase } from "./catalog";
 
 export type GameSource = "people" | "practice";
 export type PracticeDifficulty = "easy" | "medium" | "hard" | "max";
@@ -94,6 +95,8 @@ export interface PrizeLedger {
   sent: string[];
   /** Prize IDs earned but not shown to the player yet. */
   unseen: string[];
+  /** Computer wins up to this moment (Unix seconds) no longer count. */
+  computerResetAt?: number;
 }
 
 export function emptyLedger(): PrizeLedger {
@@ -270,8 +273,34 @@ function mergeGame(a: LedgerGame, b: LedgerGame): LedgerGame {
   return out.finish ? settle(out) : out;
 }
 
+const COMPUTER_PRIZE_IDS = new Set(
+  PRIZE_FAMILIES.filter((f) => f.practiceOnly).flatMap((f) => f.levels.map((l) => l.id)),
+);
+
+/**
+ * Start computer play over: the prize tiles for beating the computer go, and
+ * wins up to `at` stop counting toward them. The games themselves stay, so
+ * other prize tiles keep their progress. The reset travels with the ledger, so
+ * a copy that still has the old wins can't bring them back.
+ */
+export function resetComputerPlay(ledger: PrizeLedger, at: number): PrizeLedger {
+  const since = Math.max(at, ledger.computerResetAt ?? 0);
+  const gone = (id: string) => COMPUTER_PRIZE_IDS.has(id) && (ledger.earned[id] ?? 0) <= since;
+  return {
+    ...ledger,
+    earned: Object.fromEntries(Object.entries(ledger.earned).filter(([id]) => !gone(id))),
+    unseen: ledger.unseen.filter((id) => !gone(id)),
+    computerResetAt: since,
+  };
+}
+
 /** Union of two ledgers (from different devices). Order doesn't matter. */
 export function mergeLedgers(a: PrizeLedger, b: PrizeLedger): PrizeLedger {
+  const resetAt = Math.max(a.computerResetAt ?? 0, b.computerResetAt ?? 0);
+  if (resetAt > 0) {
+    a = resetComputerPlay(a, resetAt);
+    b = resetComputerPlay(b, resetAt);
+  }
   const games: Record<string, LedgerGame> = { ...a.games };
   for (const [id, g] of Object.entries(b.games)) {
     games[id] = games[id] ? mergeGame(games[id], g) : g;
@@ -285,5 +314,5 @@ export function mergeLedgers(a: PrizeLedger, b: PrizeLedger): PrizeLedger {
   const seenSomewhere = (id: string) =>
     (id in a.earned && !a.unseen.includes(id)) || (id in b.earned && !b.unseen.includes(id));
   const unseen = [...new Set([...a.unseen, ...b.unseen])].filter((id) => !seenSomewhere(id));
-  return { v: 1, games, earned, sent, unseen };
+  return { v: 1, games, earned, sent, unseen, ...(resetAt > 0 ? { computerResetAt: resetAt } : {}) };
 }

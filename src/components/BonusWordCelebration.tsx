@@ -1,8 +1,11 @@
+import { prefersCalm } from "../utils/calm";
 import { useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { LETTER_VALUES } from "../engine/constants";
 import { bonusKind, OSTRICH_PATH, type BonusKind } from "../utils/moveCard";
 import { presenceClass, usePresence } from "../hooks/usePresence";
 import { CelebrationKicker } from "./CelebrationKicker";
+import { QuietNote } from "./QuietNote";
+import { useStealth } from "../settings/theme";
 import "./BonusWordCelebration.css";
 
 interface BonusWordCelebrationProps {
@@ -21,14 +24,6 @@ const HOLD_MS = 1950;
 const REDUCED_HOLD_MS = 1350;
 const EXIT_MS = 280;
 const TAP_GUARD_MS = 220;
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
-}
 
 function FamilySymbol({ kind }: { kind: BonusKind }) {
   if (kind === "nostr") {
@@ -62,6 +57,7 @@ export function BonusWordCelebration({
   onRequestClose,
   onExited,
 }: BonusWordCelebrationProps) {
+  const stealth = useStealth();
   const { mounted, state } = usePresence(open, EXIT_MS);
   const onRequestCloseRef = useRef(onRequestClose);
   onRequestCloseRef.current = onRequestClose;
@@ -91,7 +87,7 @@ export function BonusWordCelebration({
   useEffect(() => {
     if (!open) return;
     openedAtRef.current = performance.now();
-    const hold = prefersReducedMotion() ? REDUCED_HOLD_MS : HOLD_MS;
+    const hold = prefersCalm() ? REDUCED_HOLD_MS : HOLD_MS;
     const timer = window.setTimeout(() => {
       onRequestCloseRef.current();
     }, hold);
@@ -127,6 +123,13 @@ export function BonusWordCelebration({
   }, [open, words]);
 
   if (!mounted || entries.length === 0) return null;
+
+  if (stealth) {
+    const names = entries.map((e) => e.word).join(", ");
+    return (
+      <QuietNote player={player} text={`Bonus word ${names}`} points={displayRef.current.points} />
+    );
+  }
 
   const families = new Set(entries.map((e) => e.kind));
   const primaryKind: BonusKind =

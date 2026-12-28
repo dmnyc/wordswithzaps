@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { prefersCalm } from "../utils/calm";
 import { playConfetti } from "../effects/confettiCanvas";
 import type { ConfettiShowName } from "../effects/confettiPhysics";
 
@@ -7,7 +8,7 @@ export function ConfettiCanvas({ show }: { show: ConfettiShowName }) {
 
   useEffect(() => {
     if (!canvasRef.current) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (prefersCalm()) return;
     return playConfetti(canvasRef.current, show);
   }, [show]);
 

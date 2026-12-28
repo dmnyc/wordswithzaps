@@ -1,14 +1,7 @@
+import { prefersCalm } from "../utils/calm";
 import { useEffect, useState } from "react";
 
 export type PresenceState = "opening" | "open" | "closing";
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
-}
 
 /**
  * Keeps an element mounted long enough to animate in and out.
@@ -44,7 +37,7 @@ export function usePresence(
     }
 
     setState("closing");
-    const delay = prefersReducedMotion() ? 0 : exitMs;
+    const delay = prefersCalm() ? 0 : exitMs;
     const timer = window.setTimeout(() => setMounted(false), delay);
     return () => window.clearTimeout(timer);
   }, [open, exitMs]);

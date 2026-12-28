@@ -13,6 +13,7 @@ import {
 import {
   emptyLedger,
   mergeLedgers,
+  resetComputerPlay,
   tallyGame,
   type LedgerGame,
   type LedgerMove,
@@ -376,5 +377,43 @@ describe("mergeLedgers", () => {
     const a = { ...emptyLedger(), games: { g: game(1, { finish: "deleted", outcome: "none" }) } };
     const b = { ...emptyLedger(), games: { g: game(1) } };
     expect(mergeLedgers(a, b).games.g.finish).toBe("played-out");
+  });
+});
+
+describe("resetting computer play", () => {
+  const win = (difficulty: "easy" | "medium", endedAt: number) =>
+    game(4, { source: "practice", opponent: undefined, difficulty, finish: "played-out", outcome: "won", endedAt }, { placed: 7 });
+  const before: PrizeLedger = awardPrizes(
+    { ...emptyLedger(), games: { e: win("easy", 100), m: win("medium", 200) } },
+    200,
+    0,
+  ).ledger;
+
+  it("takes back only the prize tiles for beating the computer", () => {
+    expect(before.earned).toHaveProperty("word-nerd");
+    const after = resetComputerPlay(before, 300);
+    expect(computeProgress(after, 0)["get-good"].level).toBe(0);
+    expect(newlyEarned(computeProgress(after, 0), after.earned)).toEqual([]);
+    const others = Object.keys(before.earned).filter((id) => !["shuffler", "word-nerd"].includes(id));
+    expect(others.length).toBeGreaterThan(0);
+    expect(Object.keys(after.earned)).toEqual(others);
+    expect(computeProgress(after, 0).zapathon).toEqual(computeProgress(before, 0).zapathon);
+  });
+
+  it("isn't undone by a copy that still has the old wins, either way around", () => {
+    const after = resetComputerPlay(before, 300);
+    for (const merged of [mergeLedgers(after, before), mergeLedgers(before, after)]) {
+      expect(merged.computerResetAt).toBe(300);
+      expect(merged.earned).not.toHaveProperty("shuffler");
+      expect(computeProgress(merged, 0)["get-good"].level).toBe(0);
+    }
+  });
+
+  it("lets you earn them again, and keeps the new date", () => {
+    const after = resetComputerPlay(before, 300);
+    const { ledger, awarded } = awardPrizes({ ...after, games: { ...after.games, n: win("easy", 400) } }, 400, 0);
+    expect(awarded).toEqual(["shuffler"]);
+    expect(mergeLedgers(before, ledger).earned.shuffler).toBe(400);
+    expect(mergeLedgers(ledger, before).earned).not.toHaveProperty("word-nerd");
   });
 });

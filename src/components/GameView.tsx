@@ -87,6 +87,7 @@ import {
   ZapathonCelebration,
 } from "./Celebrations";
 import GameOverModal, { type GameZapExchange, type ResultPostTarget } from "./GameOverModal";
+import { isStealth, useStealth } from "../settings/theme";
 import OpponentMoveCelebration from "./OpponentMoveCelebration";
 import GameRulesModal from "./GameRulesModal";
 import MoveHistoryModal from "./MoveHistoryModal";
@@ -713,7 +714,7 @@ export function GameView({
       if (alreadySeen) return;
 
       const iWon = gameState.meta.winner === myPubkey;
-      if (iWon) {
+      if (iWon && !isStealth()) {
         setShowVictoryCelebration(true);
         victoryCelebrationRef.current = window.setTimeout(
           () => {
@@ -728,6 +729,16 @@ export function GameView({
       }
     }
   }, [gameState?.meta.status, gameId, isPractice, myPubkey]);
+
+  // Stealth switched on mid-celebration: go straight to the results.
+  const stealth = useStealth();
+  useEffect(() => {
+    if (!stealth || victoryCelebrationRef.current === null) return;
+    window.clearTimeout(victoryCelebrationRef.current);
+    victoryCelebrationRef.current = null;
+    setShowVictoryCelebration(false);
+    setShowGameOverModal(true);
+  }, [stealth]);
 
   useEffect(() => {
     return () => {

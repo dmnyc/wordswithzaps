@@ -50,7 +50,7 @@ Object.defineProperty(globalThis, "localStorage", {
 });
 
 const store = await import("../../src/prizes/prizeStore");
-const { encodeLedger } = await import("../../src/prizes/ledgerCodec");
+const { decodeLedger, encodeLedger } = await import("../../src/prizes/ledgerCodec");
 const { emptyLedger } = await import("../../src/prizes/ledger");
 
 function move(player: string, coords: string[], extra: Partial<MoveHistory> = {}): MoveHistory {
@@ -221,5 +221,26 @@ describe("prize store", () => {
     await vi.advanceTimersByTimeAsync(5000);
     await vi.waitFor(() => expect(published).toHaveLength(1));
     expect(signer.decrypts).toBe(1);
+  });
+
+  it("sends a reset of computer wins, and the relays' old copy can't undo it", async () => {
+    const id = "practice:computer:easy";
+    const won = game(fiveMoves, { playerTwo: id, status: "completed", winner: ME });
+    store.recordGameState(won, { source: "practice", difficulty: "easy", createdAt: 1_700_000_000 });
+    expect(store.getPrizeLedger().earned).toHaveProperty("shuffler");
+    const old = await encodeLedger(store.getPrizeLedger());
+
+    store.resetComputerWins();
+    expect(store.getPrizeLedger().earned).not.toHaveProperty("shuffler");
+    // The finished game is still saved in this browser, and gets counted again.
+    store.recordGameState(won, { source: "practice", difficulty: "easy", createdAt: 1_700_000_000 });
+    expect(store.getPrizeLedger().earned).not.toHaveProperty("shuffler");
+    await vi.advanceTimersByTimeAsync(5000);
+    await vi.waitFor(() => expect(published).toHaveLength(1));
+    expect((await decodeLedger(published[0].content))?.computerResetAt).toBeGreaterThan(1_700_000_000);
+
+    relay.events = [{ id: "old", created_at: 2_000_000_000, content: old }];
+    await reopen();
+    expect(store.getPrizeLedger().earned).not.toHaveProperty("shuffler");
   });
 });

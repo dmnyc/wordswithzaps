@@ -210,3 +210,17 @@ a.note-game-link:hover .note-game-chevron {
     color: #ffcc00;
     transform: translateX(2px);
 }
+
+/* Stealth mode: a GIF that hasn't been loaded yet. */
+.note-gif-wait {
+    display: block;
+    margin: 8px 0;
+    padding: 8px 14px;
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 8px;
+    color: var(--text-muted);
+    font-size: 13px;
+    white-space: nowrap;
+    cursor: pointer;
+}
