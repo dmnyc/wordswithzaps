@@ -79,7 +79,7 @@ import {
 } from "../stores/nudgeCooldownStore";
 import GameThreadModal from "./GameThreadModal";
 import { nextSquare } from "../utils/nextSquare";
-import { buildShareLink } from "../utils/shareUrl";
+import { addressFor, buildGameLink, buildShareLink } from "../utils/shareUrl";
 import type { RackReturnFlight } from "../utils/rackMotion";
 import {
   VICTORY_CELEBRATION_MS,
@@ -682,18 +682,13 @@ export function GameView({
 
   // Shared links always use the public site, even when playing on localhost
   // or a preview deploy.
-  const gameLink = useMemo(
-    () => buildShareLink({ gameId, p: myPubkey }),
-    [gameId, myPubkey],
-  );
+  const gameLink = useMemo(() => buildGameLink(gameId), [gameId]);
 
   const appLink = useMemo(() => buildShareLink(), []);
 
   useEffect(() => {
     if (isPractice) return;
-    const url = new URL(window.location.href);
-    url.searchParams.set("gameId", gameId);
-    window.history.replaceState({}, "", url.toString());
+    window.history.replaceState({}, "", addressFor(gameId, window.location.href));
   }, [isPractice, gameId]);
 
   const victoryCelebrationRef = useRef<number | null>(null);

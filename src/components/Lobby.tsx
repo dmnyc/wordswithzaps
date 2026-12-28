@@ -59,7 +59,8 @@ import {
   subscribeToNudgeCooldowns,
 } from "../stores/nudgeCooldownStore";
 import "./Lobby.css";
-import { buildShareLink } from "../utils/shareUrl";
+import { gameOfCode } from "../utils/gameCode";
+import { buildGameLink, gameIdOfLink } from "../utils/shareUrl";
 
 interface LobbyProps {
   onGameStart: (gameId: string, opponentPubkey: string) => void;
@@ -235,7 +236,9 @@ export function Lobby({
       return;
     }
 
-    onGameStart(joinGameId.trim(), pubkey);
+    // The id, the end of a short link, or the whole link.
+    const typed = joinGameId.trim();
+    onGameStart(gameIdOfLink(typed) ?? gameOfCode(typed) ?? typed, pubkey);
   }, [joinGameId, joinOpponent, onGameStart]);
 
   const getOpponentName = (pubkey: string) => {
@@ -570,11 +573,8 @@ export function Lobby({
 
   const nudgeGameLink = useMemo(() => {
     if (!nudgeTarget) return "";
-    return buildShareLink({
-      gameId: nudgeTarget.game.gameId,
-      p: user?.pubkey,
-    });
-  }, [nudgeTarget, user?.pubkey]);
+    return buildGameLink(nudgeTarget.game.gameId);
+  }, [nudgeTarget]);
 
   const nudgeGameContext = useMemo<GameThreadContext | undefined>(() => {
     if (!nudgeTarget) return undefined;

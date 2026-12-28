@@ -3,6 +3,7 @@ import {
   fallbackHtml,
   gameAddresses,
   gameIdFromUrl,
+  gamePageUrl,
   gamePlayers,
   injectGamePreview,
   isPreviewBot,
@@ -78,6 +79,14 @@ describe("isPreviewBot", () => {
 describe("gameIdFromUrl", () => {
   it("reads a well-formed gameId", () => {
     expect(gameIdFromUrl(`https://www.wordswithzaps.top/?gameId=${GAME_ID}&p=${A}`)).toBe(GAME_ID);
+  });
+
+  it("reads a short link, and points the preview at it", () => {
+    const page = gamePageUrl(GAME_ID);
+    expect(page).toMatch(/^https:\/\/wordswithzaps\.top\/g\/\w{22}$/);
+    expect(gameIdFromUrl(page)).toBe(GAME_ID);
+    expect(gameIdFromUrl("https://www.wordswithzaps.top/g/k7m2xq9rtd")).toBe("k7m2xq9rtd");
+    expect(gamePageUrl(null)).toBe("https://wordswithzaps.top/");
   });
 
   it("rejects missing or malformed ids", () => {

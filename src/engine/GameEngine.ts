@@ -1,5 +1,5 @@
 import { HINT_WORD } from "./hint";
-import { v4 as uuidv4 } from "uuid";
+import { newGameId } from "../utils/gameCode";
 import type {
   GameState,
   TilePlacement,
@@ -27,7 +27,7 @@ export class GameEngine {
    * Initialize a new game between two players
    */
   static initializeGame(playerOne: string, playerTwo: string): GameState {
-    const gameId = uuidv4();
+    const gameId = newGameId();
     const shuffledBag = shuffleArray(createTileBag());
 
     return {

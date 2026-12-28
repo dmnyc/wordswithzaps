@@ -1,6 +1,6 @@
 /**
  * Serves index.html with a game's card in its Open Graph tags. Middleware
- * sends link-preview fetchers here for `/?gameId=…`; players never reach it.
+ * sends link-preview fetchers here for game links; players never reach it.
  * Any failure falls back to the default tags, so a preview is never broken.
  */
 import { verifyEvent, type Event } from "nostr-tools/pure";
@@ -8,11 +8,11 @@ import {
   GAME_KIND,
   PREVIEW_METADATA_RELAYS,
   PREVIEW_RELAYS,
-  SITE_ORIGIN,
   fallbackHtml,
   gameAddresses,
   gameDTag,
   gameIdFromUrl,
+  gamePageUrl,
   gamePlayers,
   injectGamePreview,
   pickGamePreview,
@@ -155,14 +155,13 @@ function html(body: string, cache: string): Response {
 export async function GET(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const gameId = gameIdFromUrl(url);
-  const pageUrl = new URL("/", SITE_ORIGIN);
-  if (gameId) pageUrl.searchParams.set("gameId", gameId);
+  const pageUrl = gamePageUrl(gameId);
 
   const [index, preview] = await Promise.all([
     loadIndexHtml(url.origin),
     gameId ? findGamePreview(gameId).catch(() => null) : Promise.resolve(null),
   ]);
-  const page = index ?? fallbackHtml(pageUrl.toString());
+  const page = index ?? fallbackHtml(pageUrl);
   if (!preview) return html(page, DEFAULT_CACHE);
-  return html(injectGamePreview(page, preview, pageUrl.toString()), FOUND_CACHE);
+  return html(injectGamePreview(page, preview, pageUrl), FOUND_CACHE);
 }

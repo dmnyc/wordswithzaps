@@ -70,7 +70,8 @@ describe("verifyNip05", () => {
     expect(await verifyNip05(address("ann@primal.net"), KEY)).toBe(true);
     expect(fetchMock.mock.calls[0][0]).toBe("/nip05/primal.net?name=ann");
     const { rewrites } = JSON.parse(readFileSync("vercel.json", "utf8"));
-    expect(rewrites).toEqual(
+    const nip05 = rewrites.filter((r: { source: string }) => r.source.startsWith("/nip05/"));
+    expect(nip05).toEqual(
       PASSED_THROUGH.map((domain) => ({
         source: `/nip05/${domain}`,
         destination: `https://${domain}/.well-known/nostr.json`,

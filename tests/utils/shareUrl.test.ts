@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   PUBLIC_APP_ORIGIN,
+  addressFor,
+  buildGameLink,
   buildShareLink,
   gameIdOfLink,
   getShareOrigin,
@@ -45,6 +47,27 @@ describe("buildShareLink", () => {
     expect(buildShareLink({}, at("http://localhost:5191"))).toBe(
       "https://wordswithzaps.top/",
     );
+  });
+});
+
+describe("buildGameLink", () => {
+  it("is short for new and older games, and opens the same game", () => {
+    expect(buildGameLink("k7m2xq9rtd")).toBe("https://wordswithzaps.top/g/k7m2xq9rtd");
+    const old = "98194de1-a6d3-4002-b028-efa72df5c0e9";
+    expect(buildGameLink(old)).toHaveLength(50);
+    expect(gameIdOfLink(buildGameLink(old))).toBe(old);
+  });
+});
+
+describe("addressFor", () => {
+  const old = "98194de1-a6d3-4002-b028-efa72df5c0e9";
+
+  it("shows the short link while a game is open, and drops it after", () => {
+    const open = addressFor(old, `https://www.wordswithzaps.top/?gameId=${old}&p=${"e".repeat(64)}&x=1`);
+    expect(open).toMatch(/^https:\/\/www\.wordswithzaps\.top\/g\/\w{22}\?x=1$/);
+    expect(gameIdOfLink(open)).toBe(old);
+    expect(addressFor("k7m2xq9rtd", open)).toBe("https://www.wordswithzaps.top/g/k7m2xq9rtd?x=1");
+    expect(addressFor(null, open)).toBe("https://www.wordswithzaps.top/?x=1");
   });
 });
 
