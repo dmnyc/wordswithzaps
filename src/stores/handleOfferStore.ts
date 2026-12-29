@@ -63,11 +63,23 @@ function dismiss(change: Omit<Dismissed, "handle">): void {
   } catch {
     /* Offered again next time. */
   }
+  show(_offer, next);
+}
+
+function show(offer: HandleOffer, dismissed: Dismissed): void {
   set({
-    ..._offer,
-    inLobby: _offer.inLobby && !next.lobby,
-    inBell: _offer.inBell && !next.bell,
-    unread: _offer.unread && !next.read && !next.bell,
+    ...offer,
+    inLobby: offer.inLobby && !dismissed.lobby,
+    inBell: offer.inBell && !dismissed.bell,
+    unread: offer.unread && !dismissed.read && !dismissed.bell,
+  });
+}
+
+// Read or dismissed in another tab.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (!_offer || event.key !== storageKey(_offer.pubkey)) return;
+    show(_offer, loadDismissed(_offer.pubkey, _offer.handle));
   });
 }
 

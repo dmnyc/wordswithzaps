@@ -212,19 +212,22 @@ export function GameView({
 
   // Set further down, once the celebration state exists.
   const [celebrating, setCelebrating] = useState(false);
-  const nostrGame = useGame();
+  const dropTurnInProgress = () => {
+    setPendingPlacements([]);
+    setPendingBlankPosition(null);
+    setSelectedTileIndex(null);
+    setExchangeMode(false);
+    setExchangeSelection([]);
+    setConfirmAction(null);
+  };
+  const nostrGame = useGame({ onTurnGone: dropTurnInProgress });
   const practiceGame = usePracticeGame({
     enabled: isPractice,
     gameId,
     difficulty: practiceDifficulty,
     onComputerAction: handleComputerAction,
     paused: celebrating,
-    onPlayedElsewhere: () => {
-      setPendingPlacements([]);
-      setSelectedTileIndex(null);
-      setExchangeMode(false);
-      setExchangeSelection([]);
-    },
+    onPlayedElsewhere: dropTurnInProgress,
     onReplaced: onBackToLobby,
   });
 

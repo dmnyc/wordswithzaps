@@ -379,7 +379,7 @@ describe("Board", () => {
       ];
       const result = validateMove(board, placements);
       expect(result.valid).toBe(false);
-      expect(result.error).toContain("Invalid word");
+      expect(result.error).toContain("Not playable");
     });
   });
 
