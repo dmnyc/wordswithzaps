@@ -25,18 +25,27 @@
     line-height: 1.35;
 }
 
+.move-banner-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #ffcc00;
+    white-space: nowrap;
+}
+
 .move-banner-name {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 600;
     color: #fff;
 }
 
 .move-banner-score {
     font-size: 13px;
-    color: #ffcc00;
+    color: #c8c8c8;
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
 }
 
@@ -45,6 +54,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    white-space: nowrap;
     min-height: 40px;
     padding: 0 14px;
     border: none;
@@ -82,5 +92,17 @@
 @media (max-width: 520px) {
     .move-banner {
         width: calc(100vw - 24px);
+    }
+}
+
+/* Room for a long word beside the button. */
+@media (max-width: 350px) {
+    .move-banner {
+        gap: 8px;
+        padding-left: 12px;
+    }
+
+    .move-banner-zap img {
+        display: none;
     }
 }
