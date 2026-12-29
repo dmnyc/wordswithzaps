@@ -1,3 +1,4 @@
+import { whileBusy } from "../utils/busy";
 import { hashtagTags } from "./threadReply";
 import { ExtensionSigner } from "./extensionSigner";
 import { beginSignerCheck, endSignerCheck, type SignerCheck } from "./signerCheck";
@@ -1786,10 +1787,8 @@ export async function signWithTimeout(
       ? { filters: { excludeTypes: ["hashtag" as const] } }
       : undefined;
   if (event.kind === 1) event.tags = withNoteHashtags(event.tags, event.content);
-  await withVisibleTimeout(
-    event.sign(signer, opts),
-    SIGNER_TIMEOUT_MS,
-    SIGNER_SILENT,
+  await whileBusy(() =>
+    withVisibleTimeout(event.sign(signer, opts), SIGNER_TIMEOUT_MS, SIGNER_SILENT),
   );
 }
 
@@ -1806,7 +1805,13 @@ const MIN_COPIES = 2;
  * it, the retries go to the usual wide set; if only one does, the wide set gets
  * a copy in the background, so nothing important rests on a single relay.
  */
-export async function publishEvent(
+export function publishEvent(
+  ...args: Parameters<typeof publishAndRetry>
+): ReturnType<typeof publishAndRetry> {
+  return whileBusy(() => publishAndRetry(...args));
+}
+
+async function publishAndRetry(
   event: NDKEvent,
   options: {
     maxRetries?: number;

@@ -5,6 +5,7 @@
  * Routes operations to Spark (embedded) or Bitcoin Connect (external).
  */
 
+import { whileBusy } from "../utils/busy";
 import {
   checkExtensionWallet,
   getExtensionBalance,
@@ -1169,7 +1170,11 @@ async function requestZapInvoice(params: ZapParams): Promise<string> {
   return askForInvoice({ comment: moveDescription });
 }
 
-export async function zapUser(params: ZapParams): Promise<string> {
+export function zapUser(params: ZapParams): Promise<string> {
+  return whileBusy(() => sendZap(params));
+}
+
+async function sendZap(params: ZapParams): Promise<string> {
   const { recipientPubkey, amountSats, moveDescription } = params;
   const invoice = params.invoice ?? (await requestZapInvoice(params));
 

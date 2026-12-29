@@ -427,21 +427,21 @@ export function validateMove(
   if (placements.length > 1) {
     const direction = getMoveDirection(placements);
     if (!direction) {
-      return { valid: false, error: "Tiles must be placed in a straight line" };
+      return { valid: false, error: "Tiles must be placed in a straight line", hint: "Keep your tiles in one line" };
     }
   }
 
   // Check tiles are continuous
   if (!areTilesContinuous(board, placements)) {
-    return { valid: false, error: "Tiles must form a continuous line" };
+    return { valid: false, error: "Tiles must form a continuous line", hint: "Fill the gap between your tiles" };
   }
 
   // Check connection to existing tiles
   if (!connectsToExisting(board, placements)) {
     if (isBoardEmpty(board)) {
-      return { valid: false, error: "First move must cover center square" };
+      return { valid: false, error: "First move must cover center square", hint: "Cover the center square" };
     }
-    return { valid: false, error: "Move must connect to existing tiles" };
+    return { valid: false, error: "Move must connect to existing tiles", hint: "Connect to a tile on the board" };
   }
 
   // Find all words formed
@@ -458,7 +458,11 @@ export function validateMove(
   }
   for (const w of words) {
     if (!dictionary.isValidWord(w.word)) {
-      return { valid: false, error: `Invalid word: ${w.word}` };
+      return {
+        valid: false,
+        error: `Invalid word: ${w.word}`,
+        hint: `${w.word} isn't a word`,
+      };
     }
   }
 

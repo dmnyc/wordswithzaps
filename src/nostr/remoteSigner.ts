@@ -11,6 +11,7 @@
  * - `switch_relays` moves the pairing to the signer's own relays. If we miss
  *   that answer the two sides never meet again, so we never ask for it.
  */
+import { whileBusy } from "../utils/busy";
 import {
   BunkerSigner,
   parseBunkerInput,
@@ -247,7 +248,11 @@ export class RemoteSession {
   }
 
   /** Send a request to the paired signer. */
-  async request<T>(run: (signer: BunkerSigner) => Promise<T>): Promise<T> {
+  request<T>(run: (signer: BunkerSigner) => Promise<T>): Promise<T> {
+    return whileBusy(() => this.ask(run));
+  }
+
+  private async ask<T>(run: (signer: BunkerSigner) => Promise<T>): Promise<T> {
     const signer = await this.ready();
     if (this.introduceNext) {
       this.introduceNext = false;

@@ -1,4 +1,5 @@
 .game-controls {
+    position: relative;
     display: flex;
     align-items: stretch;
     gap: 8px;
@@ -9,6 +10,35 @@
     background: rgba(255, 255, 255, 0.04);
     border-radius: 8px;
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+.move-hint {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    padding-top: 6px;
+    color: #ffcc00;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 18px;
+    text-align: center;
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 2;
+}
+
+.move-hint.above {
+    top: auto;
+    padding-top: 0;
+}
+
+.move-hint.above .move-hint-text {
+    display: inline-block;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: #0a0a0c;
+    box-shadow: 0 0 0 1px rgba(255, 204, 0, 0.35);
 }
 
 .control-btn {
