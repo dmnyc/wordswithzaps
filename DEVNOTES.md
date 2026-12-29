@@ -165,7 +165,7 @@ This follows the convention used by other Nostr clients to identify the publishi
 
 The app ships `wwzwords1.txt` as its primary word list. Custom words (e.g. YOLO, FOMO, PUBKEY) are added directly to this file rather than injected at runtime, ensuring both players validate against the same dictionary regardless of client version.
 
-Set `VITE_DICTIONARY_URL` to use another list. The build adds a hash of the contents to the file name, so browsers keep their copy without asking whether it changed. If it does not load, the app keeps trying.
+The build adds a hash of the contents to the file name, so browsers keep their copy without asking whether it changed. If it does not load, the app keeps trying.
 
 ## Achievements
 

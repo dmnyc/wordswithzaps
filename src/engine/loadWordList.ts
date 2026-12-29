@@ -24,9 +24,7 @@ function waitToRetry(ms: number): Promise<void> {
 let loading: Promise<void> | null = null;
 
 /** Load the word list, trying until it arrives. Nobody can play without it. */
-export function loadWordList(
-  url: string = import.meta.env.VITE_DICTIONARY_URL || builtInUrl,
-): Promise<void> {
+export function loadWordList(url: string = builtInUrl): Promise<void> {
   loading ??= (async () => {
     const dictionary = getDictionary();
     let wait = FIRST_WAIT_MS;

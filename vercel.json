@@ -6,6 +6,10 @@
       "destination": "https://primal.net/.well-known/nostr.json"
     },
     {
+      "source": "/dictionaries/wwzwords1.txt",
+      "destination": "/assets/wwzwords1-CselI36j.txt"
+    },
+    {
       "source": "/g/:code",
       "destination": "/index.html"
     },

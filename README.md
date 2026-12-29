@@ -99,7 +99,7 @@ The dev server has pages that render real components with fake data. They're lef
 
 The app uses `src/dictionaries/wwzwords1.txt`, a word list with game-specific additions like NOSTR, PUBKEY, and ZAP.
 
-To use a different list, set `VITE_DICTIONARY_URL`. The app keeps trying until the list loads.
+To use a different list, replace that file. The app keeps trying until the list loads.
 
 ## Project layout
 
