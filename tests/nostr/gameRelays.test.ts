@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import * as nip44 from "nostr-tools/nip44";
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import { DummyNostrRelay } from "../helpers/dummyRelay";
 import type { GameState } from "../../src/types/game";
@@ -19,7 +20,13 @@ import {
 } from "../../src/nostr/client";
 import { getGameRelays, isRefusal, pickGameRelays } from "../../src/nostr/gameRelays";
 import { NostrSync } from "../../src/nostr/NostrSync";
-import { RELAY_LIST_KIND } from "../../src/types/nostr";
+import * as encryption from "../../src/nostr/encryption";
+import {
+  GAME_D_TAG_PREFIX,
+  GAME_KIND,
+  RACK_D_TAG_PREFIX,
+  RELAY_LIST_KIND,
+} from "../../src/types/nostr";
 
 const list = (...urls: string[]) => ({ read: urls, write: urls, all: urls });
 const D = ["wss://d1.example", "wss://d2.example", "wss://d3.example", "wss://d4.example", "wss://d5.example"];
@@ -148,14 +155,76 @@ describe("playing on the short list, over real sockets", () => {
 
   it("never replaces a rack with an older copy", async () => {
     const sync = new NostrSync("g5", opp);
+    const newest = { rack: ["N", "E", "W"] };
     await sync.savePlayerRack({ rack: ["O", "L", "D"] });
     await settle(1100);
     const old = d1.events.filter((e) => e.kind !== RELAY_LIST_KIND);
-    await sync.savePlayerRack({ rack: ["N", "E", "W"] });
+    await sync.savePlayerRack(newest);
     await settle();
     for (const r of relays) r.events = r.events.filter((e) => e.kind === RELAY_LIST_KIND);
     outside.events.push(...old);
-    expect(await sync.fetchPlayerRack({ wide: true })).toBeNull();
+    expect(await sync.fetchPlayerRack({ wide: true })).toEqual(newest);
+    expect(await sync.fetchPlayerRack({ wide: true, newerOnly: true })).toBeNull();
+  }, 20000);
+
+  const now = () => Math.floor(Date.now() / 1000);
+  /** A game event by either player, dated as if their clock were off. */
+  const move = (key: Uint8Array, gameId: string, index: number, drift: number, lastMoveHash = "") => {
+    const state = stateAt(gameId, index);
+    state.turn.lastMoveHash = lastMoveHash;
+    const other = key === meKey ? opp : me;
+    return finalizeEvent(
+      {
+        kind: GAME_KIND,
+        created_at: now() + drift,
+        tags: [["d", `${GAME_D_TAG_PREFIX}${gameId}`], ["p", me], ["p", opp]],
+        content: nip44.encrypt(JSON.stringify(state), nip44.getConversationKey(key, other)),
+      },
+      key,
+    );
+  };
+
+  it("follows the later turn, not the later date", async () => {
+    d1.events.push(move(meKey, "g7", 4, 0), move(oppKey, "g7", 5, -120));
+    const latest = await new NostrSync("g7", opp).fetchLatestGameState();
+    expect(latest?.state.turn.index).toBe(5);
+  }, 20000);
+
+  it("ignores a stranger's event under the game's name", async () => {
+    d1.events.push(move(oppKey, "g8", 5, -120), move(generateSecretKey(), "g8", 99, 0));
+    const latest = await new NostrSync("g8", opp).fetchLatestGameState();
+    expect(latest?.state.turn.index).toBe(5);
+  }, 20000);
+
+  it("reads each event once, and not the one the latest answers", async () => {
+    const mine = move(meKey, "g9", 4, -60);
+    d1.events.push(mine, move(oppKey, "g9", 5, 0, mine.id));
+    const reads = vi.spyOn(encryption, "decryptGameState");
+    const sync = new NostrSync("g9", opp);
+    await sync.fetchLatestGameState();
+    await sync.fetchLatestGameState();
+    expect(reads).toHaveBeenCalledTimes(1);
+    reads.mockRestore();
+  }, 20000);
+
+  it("dates a move after the player's last one, from a device with a faster clock", async () => {
+    const fast = move(meKey, "g10", 4, 90);
+    d1.events.push(fast);
+    const sync = new NostrSync("g10", opp);
+    await sync.fetchLatestGameState();
+    const id = await sync.publishGameState(stateAt("g10", 6));
+    await settle();
+    expect(d1.events.find((e) => e.id === id)?.created_at).toBe(fast.created_at + 1);
+  }, 20000);
+
+  it("says when there's a rack it can't read", async () => {
+    d1.events.push(
+      finalizeEvent(
+        { kind: GAME_KIND, created_at: now(), tags: [["d", `${RACK_D_TAG_PREFIX}g11`]], content: "junk" },
+        meKey,
+      ),
+    );
+    await expect(new NostrSync("g11", opp).fetchPlayerRack()).rejects.toThrow("Couldn't read your tiles.");
   }, 20000);
 
   it("stops picking a relay that refuses the player's moves", async () => {

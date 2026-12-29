@@ -453,11 +453,12 @@ export function validateMove(
 
   // Validate all words against dictionary
   const dictionary = getDictionary();
-  if (dictionary.isLoaded()) {
-    for (const w of words) {
-      if (!dictionary.isValidWord(w.word)) {
-        return { valid: false, error: `Invalid word: ${w.word}` };
-      }
+  if (!dictionary.isLoaded()) {
+    return { valid: false, error: "The word list is still loading. Try again in a moment." };
+  }
+  for (const w of words) {
+    if (!dictionary.isValidWord(w.word)) {
+      return { valid: false, error: `Invalid word: ${w.word}` };
     }
   }
 

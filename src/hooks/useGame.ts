@@ -4,6 +4,7 @@ import type { DecryptedGameEvent } from "../types/nostr";
 import { GameEngine } from "../engine/GameEngine";
 import { TILE_DISTRIBUTION, RACK_SIZE } from "../engine/constants";
 import { NostrSync } from "../nostr/NostrSync";
+import { compareGameStates } from "../nostr/gameStates";
 import { getCurrentUser } from "../nostr/client";
 import {
   loadCachedGames,
@@ -15,11 +16,27 @@ import {
   type CreditedBonusWord,
 } from "../utils/moveHistory";
 import { askToNotify, notifyTurn } from "../utils/turnNotice";
+import {
+  bothRacksDrawn,
+  loadLocalRack,
+  noRackDrawn,
+  rackChanges,
+  rackFor,
+  sameRack,
+  saveLocalRack,
+  takeOpeningTiles,
+  type SavedRack,
+} from "../utils/savedRack";
 
-const TOTAL_TILES_IN_BAG = Object.values(TILE_DISTRIBUTION).reduce(
-  (sum, count) => sum + count,
-  0,
-);
+/** A turn is only sent from a game checked this recently. */
+const FRESH_MS = 45_000;
+/** How long that check may hold up a turn. */
+const CHECK_WAIT_MS = 5000;
+/** The other device's rack may land a moment after its move. */
+const RACK_RETRY_MS = 1500;
+
+const OUT_OF_DATE = "This game moved on somewhere else. You're up to date now.";
+const NO_RACK = "Your tiles haven't loaded yet.";
 
 // Every tenth backup poll (about every 5 minutes) looks on every relay we know,
 // not just the game's own.
@@ -32,6 +49,8 @@ export interface UseGameReturn {
   isLoading: boolean;
   error: string | null;
   lastEventId: string | null;
+  /** The player's tiles couldn't be loaded: no turns until they are. */
+  rackMissing: boolean;
 
   // Actions
   createGame: (opponentPubkey: string) => Promise<string>;
@@ -59,6 +78,7 @@ export function useGame(): UseGameReturn {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastEventId, setLastEventId] = useState<string | null>(null);
+  const [rackMissing, setRackMissing] = useState(false);
 
   const syncRef = useRef<NostrSync | null>(null);
   const gameIdRef = useRef<string | null>(null);
@@ -69,19 +89,33 @@ export function useGame(): UseGameReturn {
   // Each loadGame call gets a number; a load that's been superseded (another
   // load started, or the view unmounted) stops before it subscribes or polls.
   const loadSeqRef = useRef(0);
+  /** Looks for a later state now, and shows it. */
+  const checkRef = useRef<((wide?: boolean) => Promise<void>) | null>(null);
+  const checkedAtRef = useRef(0);
+  const visibilityRef = useRef<(() => void) | null>(null);
+  // The rack was put right but not saved yet.
+  const rackUnsavedRef = useRef(false);
 
   const user = getCurrentUser();
   const myPubkey = user?.pubkey || "";
 
   const isMyTurn = gameState?.turn.activePlayer === myPubkey;
 
-  useEffect(() => {
-    gameStateRef.current = gameState;
-  }, [gameState]);
+  /** Put a state on screen. The refs change at once, for whatever arrives next. */
+  const show = useCallback((state: GameState, eventId: string) => {
+    gameStateRef.current = state;
+    lastEventIdRef.current = eventId;
+    setGameState(state);
+    setLastEventId(eventId);
+    if (state.meta.status !== "active") {
+      saveLocalRack(state.meta.gameId, getCurrentUser()?.pubkey ?? "", null);
+    }
+  }, []);
 
-  useEffect(() => {
-    lastEventIdRef.current = lastEventId;
-  }, [lastEventId]);
+  const showRack = useCallback((rack: string[] | null) => {
+    setPlayerRack(rack ?? []);
+    setRackMissing(rack === null);
+  }, []);
 
   const deriveOpponentRack = useCallback(
     (state: GameState, myRack: string[]): string[] => {
@@ -134,27 +168,207 @@ export function useGame(): UseGameReturn {
     prevIsMyTurnRef.current = isMyTurn;
   }, [isMyTurn]);
 
-  // Handle incoming game updates
-  const handleGameUpdate = useCallback((event: DecryptedGameEvent) => {
-    // Validate the update
-    const currentState = gameStateRef.current;
-    const currentEventId = lastEventIdRef.current;
-    if (currentState && currentEventId) {
-      const validation = syncRef.current?.validateStateUpdate(
-        currentState,
-        event,
-        currentEventId,
+  /** The rack that goes with a state, from the relays or this device. */
+  const findRack = useCallback(
+    async (sync: NostrSync, state: GameState, first?: SavedRack | null) => {
+      const local = loadLocalRack(state.meta.gameId, myPubkey);
+      const pick = (saved: SavedRack | null) => rackFor(state, myPubkey, [saved, local]);
+      const found = pick(
+        first !== undefined ? first : await sync.fetchPlayerRack().catch(() => null),
       );
+      if (found) return found;
+      await new Promise((resolve) => setTimeout(resolve, RACK_RETRY_MS));
+      return pick(await sync.fetchPlayerRack({ wide: true }).catch(() => null));
+    },
+    [myPubkey],
+  );
 
-      if (validation && !validation.valid) {
-        console.warn("Invalid state update:", validation.error);
-        return;
+  /** Take player two's opening tiles out of the bag when that didn't happen. */
+  const settleOpening = useCallback(
+    async (sync: NostrSync, state: GameState, eventId: string, rack: string[]) => {
+      const settled = takeOpeningTiles(state, myPubkey, rack);
+      if (!settled) return { state, eventId, rack };
+      if (settled.changed) {
+        rackUnsavedRef.current = true;
+        await sync
+          .savePlayerRack({ rack: settled.rack, movedAt: 0 })
+          .then(() => {
+            rackUnsavedRef.current = false;
+          })
+          .catch((err) => console.warn("Opening tiles not saved:", err));
       }
-    }
+      let newEventId = eventId;
+      // The other player is about to draw from this bag, so tell them. When it's
+      // our turn, our move carries it.
+      if (state.turn.activePlayer !== myPubkey) {
+        newEventId = await sync.publishGameState(settled.state, eventId).catch((err) => {
+          console.warn("Opening tiles not taken from the bag yet:", err);
+          return eventId;
+        });
+      }
+      return { state: settled.state, eventId: newEventId, rack: settled.rack };
+    },
+    [myPubkey],
+  );
 
-    setGameState(event.state);
-    setLastEventId(event.event.id);
+  /** Show a later state, and the rack that goes with it if that changed too. */
+  const adopt = useCallback(
+    async (sync: NostrSync, event: DecryptedGameEvent) => {
+      const before = gameStateRef.current;
+      const { state } = event;
+      show(state, event.event.id);
+      const isStillShown = () =>
+        syncRef.current === sync && lastEventIdRef.current === event.event.id;
+      if (!before || !sameRack(before, state, myPubkey)) {
+        // Our own turn, played on another device.
+        const rack = await findRack(sync, state);
+        if (!isStillShown()) return;
+        showRack(rack);
+      } else if (
+        myPubkey === state.meta.playerTwo &&
+        !bothRacksDrawn(state) &&
+        rackChanges(state, myPubkey).count === 0
+      ) {
+        const rack = await findRack(sync, state);
+        if (!rack || !isStillShown()) return;
+        const settled = await settleOpening(sync, state, event.event.id, rack);
+        if (!isStillShown()) return;
+        show(settled.state, settled.eventId);
+        showRack(settled.rack);
+      }
+    },
+    [myPubkey, show, showRack, findRack, settleOpening],
+  );
+
+  // Handle incoming game updates
+  const handleGameUpdate = useCallback(
+    (event: DecryptedGameEvent) => {
+      const sync = syncRef.current;
+      if (!sync) return;
+      // Validate the update
+      const currentState = gameStateRef.current;
+      const currentEventId = lastEventIdRef.current;
+      if (currentState && currentEventId) {
+        if (event.event.id === currentEventId) return;
+        const validation = sync.validateStateUpdate(currentState, event, currentEventId);
+        if (!validation.valid) {
+          // It may follow a turn this tab missed: look at everything there is.
+          if (event.state.turn.index > currentState.turn.index) void checkRef.current?.();
+          else console.warn("Invalid state update:", validation.error);
+          return;
+        }
+      }
+      void adopt(sync, event);
+    },
+    [adopt],
+  );
+
+  const stopUpdates = useCallback(() => {
+    syncRef.current?.stopSubscription();
+    checkRef.current = null;
+    if (pollIntervalRef.current) {
+      clearInterval(pollIntervalRef.current);
+      pollIntervalRef.current = null;
+    }
+    if (visibilityRef.current) {
+      document.removeEventListener("visibilitychange", visibilityRef.current);
+      visibilityRef.current = null;
+    }
   }, []);
+
+  /** Listen for moves, and check for missed ones on a timer and on coming back. */
+  const startUpdates = useCallback(
+    (sync: NostrSync) => {
+      stopUpdates();
+      sync.subscribeToGameUpdates(handleGameUpdate, (err) => setError(err.message), {
+        heartbeatMs: 45000,
+      });
+
+      const check = async (wide = false): Promise<void> => {
+        if (syncRef.current !== sync) return;
+        // Nothing comes after the end.
+        if (gameStateRef.current && gameStateRef.current.meta.status !== "active") return;
+        try {
+          const polled = await sync.fetchLatestGameState({ wide });
+          const current = gameStateRef.current;
+          if (syncRef.current !== sync || !polled) return;
+          checkedAtRef.current = Date.now();
+          if (polled.event.id === lastEventIdRef.current) return;
+          // Never go back a turn when the relay with the latest one drops out. A
+          // date alone doesn't make the same turn newer.
+          const later =
+            !current ||
+            compareGameStates(
+              { state: polled.state, createdAt: 0 },
+              { state: current, createdAt: 0 },
+            ) > 0;
+          if (!later) return;
+          await adopt(sync, polled);
+        } catch (err) {
+          console.warn("Polling error:", err);
+        }
+      };
+      checkRef.current = check;
+
+      let polls = 0;
+      pollIntervalRef.current = setInterval(() => {
+        if (document.hidden) return;
+        polls += 1;
+        void check(polls % WIDE_POLL_EVERY === 0);
+      }, 30000);
+      visibilityRef.current = () => {
+        if (!document.hidden) void check();
+      };
+      document.addEventListener("visibilitychange", visibilityRef.current);
+    },
+    [adopt, handleGameUpdate, stopUpdates],
+  );
+
+  /**
+   * Before a turn goes out: a tab that slept, or lost its relays, could be
+   * behind, and its turn would replace later ones.
+   */
+  const makeSureCurrent = useCallback(async (eventId: string | null) => {
+    if (Date.now() - checkedAtRef.current >= FRESH_MS) {
+      await Promise.race([
+        checkRef.current?.(),
+        new Promise((resolve) => setTimeout(resolve, CHECK_WAIT_MS)),
+      ]);
+    }
+    if (lastEventIdRef.current !== eventId) throw new Error(OUT_OF_DATE);
+  }, []);
+
+  /** Publish a turn. After a failure, look again: a relay may have it anyway. */
+  const publishTurn = useCallback(async (state: GameState): Promise<string> => {
+    try {
+      return await syncRef.current!.publishGameState(state, lastEventIdRef.current || "");
+    } catch (err) {
+      checkedAtRef.current = 0;
+      throw err;
+    }
+  }, []);
+
+  /**
+   * Save the rack a turn leads to, before the turn itself. If this fails the
+   * turn isn't sent, so played tiles can't come back.
+   */
+  const saveRackFor = useCallback(
+    async (before: GameState, after: GameState, rack: string[], newRack: string[]) => {
+      try {
+        await syncRef.current!.savePlayerRack({
+          rack: newRack,
+          movedAt: rackChanges(after, myPubkey).last,
+          previous: { rack, movedAt: rackChanges(before, myPubkey).last },
+        });
+        rackUnsavedRef.current = false;
+      } catch (err) {
+        console.error("Rack not saved, so the turn wasn't sent:", err);
+        const reason = err instanceof Error ? err.message : "";
+        throw new Error(`Turn not sent. Try again.${/signer/i.test(reason) ? ` ${reason}` : ""}`);
+      }
+    },
+    [myPubkey],
+  );
 
   // Create a new game (draws Player 1's rack before publishing once)
   const createGame = useCallback(
@@ -168,11 +382,7 @@ export function useGame(): UseGameReturn {
 
       try {
         // Stop any existing sync before creating a new game
-        syncRef.current?.stopSubscription();
-        if (pollIntervalRef.current) {
-          clearInterval(pollIntervalRef.current);
-          pollIntervalRef.current = null;
-        }
+        stopUpdates();
 
         const { gameId, state, playerOneRack, eventId } =
           await NostrSync.createGame(myPubkey, opponentPubkey);
@@ -181,18 +391,9 @@ export function useGame(): UseGameReturn {
         syncRef.current = new NostrSync(gameId, opponentPubkey);
         gameIdRef.current = gameId;
 
-        setGameState(state);
-        setPlayerRack(playerOneRack);
-        setLastEventId(eventId);
-
-        // Subscribe to updates
-        syncRef.current.subscribeToGameUpdates(
-          handleGameUpdate,
-          (err) => {
-            setError(err.message);
-          },
-          { heartbeatMs: 45000 },
-        );
+        show(state, eventId);
+        showRack(playerOneRack);
+        startUpdates(syncRef.current);
 
         return gameId;
       } catch (err) {
@@ -204,7 +405,7 @@ export function useGame(): UseGameReturn {
         setIsLoading(false);
       }
     },
-    [myPubkey, handleGameUpdate],
+    [myPubkey, show, showRack, startUpdates, stopUpdates],
   );
 
   // Load an existing game
@@ -218,12 +419,10 @@ export function useGame(): UseGameReturn {
       setError(null);
 
       // Tear down any previous subscription/poller before switching games
-      syncRef.current?.stopSubscription();
-      if (pollIntervalRef.current) {
-        clearInterval(pollIntervalRef.current);
-        pollIntervalRef.current = null;
-      }
+      stopUpdates();
 
+      // Refreshing the game on screen: it stays if this fails or finds less.
+      const isRefresh = gameStateRef.current?.meta.gameId === gameId;
       const seq = ++loadSeqRef.current;
       const isCurrent = () => seq === loadSeqRef.current;
 
@@ -236,7 +435,10 @@ export function useGame(): UseGameReturn {
         // Fetch the game state and this player's rack at the same time.
         const [found, firstRack] = await Promise.all([
           sync.fetchLatestGameState(),
-          sync.fetchPlayerRack().catch(() => null),
+          sync.fetchPlayerRack().then(
+            (rack) => ({ rack, unreadable: false }),
+            () => ({ rack: null, unreadable: true }),
+          ),
         ]);
         if (!isCurrent()) return;
         let latest = found;
@@ -257,134 +459,89 @@ export function useGame(): UseGameReturn {
           }
         }
 
-        let rackData = firstRack;
-        let rack = rackData?.rack || [];
+        checkedAtRef.current = Date.now();
+
         let updatedState = latest.state;
         let activeEventId = latest.event.id;
+        const onScreen = isRefresh ? gameStateRef.current : null;
+        if (
+          onScreen &&
+          lastEventIdRef.current &&
+          compareGameStates(
+            { state: onScreen, createdAt: 0 },
+            { state: updatedState, createdAt: 0 },
+          ) > 0
+        ) {
+          updatedState = onScreen;
+          activeEventId = lastEventIdRef.current;
+        }
 
-        // Check whether initial racks have already been drawn using the conserved
-        // total tile count (99 total; 92 after P1 draws, 85 after both draw).
-        const boardTileCount = Object.keys(updatedState.board).length;
-        const accountedTiles = updatedState.tileBag.length + boardTileCount;
-        const bothInitialRacksDrawn =
-          accountedTiles <= TOTAL_TILES_IN_BAG - 2 * RACK_SIZE;
-        const canDrawInitialRack =
-          (myPubkey === updatedState.meta.playerTwo && !bothInitialRacksDrawn) ||
-          (myPubkey === updatedState.meta.playerOne &&
-            accountedTiles === TOTAL_TILES_IN_BAG);
-
-        // If no rack exists and this player hasn't drawn their initial tiles yet, draw them
+        const isActive = updatedState.meta.status === "active";
         const drawLockKey = `wwz_drew_initial_${gameId}_${myPubkey}`;
-        const alreadyDrew = localStorage.getItem(drawLockKey) === "true";
-        const mightDrawInitialRack =
-          rack.length === 0 &&
-          !alreadyDrew &&
-          canDrawInitialRack &&
-          updatedState.meta.status === "active";
-        if (mightDrawInitialRack) {
+        // Tiles are only drawn when there's no rack at all. One that's there but
+        // can't be read is a reason to stop, not to draw another.
+        const canDraw =
+          isActive &&
+          !firstRack.rack &&
+          !firstRack.unreadable &&
+          !loadLocalRack(gameId, myPubkey) &&
+          localStorage.getItem(drawLockKey) !== "true" &&
+          rackChanges(updatedState, myPubkey).count === 0 &&
+          (myPubkey === updatedState.meta.playerTwo
+            ? !bothRacksDrawn(updatedState)
+            : noRackDrawn(updatedState));
+
+        let rack: string[] | null;
+        if (canDraw) {
           // Look for the rack once more before drawing, so a player returning on
           // another device doesn't draw a second rack.
           await new Promise((resolve) => setTimeout(resolve, 1000));
-          rackData = await sync
-            .fetchPlayerRack({ wide: true })
-            .catch(() => null);
+          const saved = await sync.fetchPlayerRack({ wide: true });
           if (!isCurrent()) return;
-          rack = rackData?.rack || [];
-        }
-        if (mightDrawInitialRack && rack.length === 0) {
-          const [drawnRack, remainingBag] = GameEngine.drawInitialRack(
-            updatedState.tileBag,
-          );
-          const nextState = { ...updatedState, tileBag: remainingBag };
-
-          // Save the rack and publish updated bag BEFORE setting the localStorage lock
-          await sync.savePlayerRack({ rack: drawnRack });
-          const newEventId = await sync.publishGameState(
-            nextState,
-            latest.event.id,
-          );
-          localStorage.setItem(drawLockKey, "true");
-
-          rack = drawnRack;
-          updatedState = nextState;
-          activeEventId = newEventId;
-        }
-
-        if (!isCurrent()) return;
-        setGameState(updatedState);
-        setLastEventId(activeEventId);
-        setPlayerRack(rack);
-
-        // Subscribe to updates
-        sync.subscribeToGameUpdates(
-          handleGameUpdate,
-          (err) => {
-            setError(err.message);
-          },
-          { heartbeatMs: 45000 },
-        );
-
-        const checkForNewer = async (wide: boolean) => {
-          if (syncRef.current !== sync || document.hidden) return;
-          try {
-            const polled = await sync.fetchLatestGameState({ wide });
-            if (syncRef.current !== sync) return;
-            const currentEventId = lastEventIdRef.current;
-            const currentState = gameStateRef.current;
-            if (!polled || polled.event.id === currentEventId) return;
-
-            // Never regress to an older turn if the newest relay temporarily dropped
-            if (currentState) {
-              const isForwardTurn =
-                polled.state.turn.index > currentState.turn.index;
-              const isSameTurnTerminal =
-                polled.state.turn.index === currentState.turn.index &&
-                currentState.meta.status === "active" &&
-                polled.state.meta.status !== "active";
-              const isSameTurnP2Draw =
-                polled.state.turn.index === currentState.turn.index &&
-                polled.state.tileBag.length ===
-                  currentState.tileBag.length - RACK_SIZE &&
-                Object.keys(polled.state.board).length ===
-                  Object.keys(currentState.board).length;
-
-              if (!isForwardTurn && !isSameTurnTerminal && !isSameTurnP2Draw) {
-                return;
-              }
+          rack = saved && rackFor(updatedState, myPubkey, [saved]);
+          if (!saved) {
+            const [drawn, remainingBag] = GameEngine.drawInitialRack(updatedState.tileBag);
+            await sync.savePlayerRack({ rack: drawn, movedAt: 0 });
+            localStorage.setItem(drawLockKey, "true");
+            rack = drawn;
+            if (myPubkey === updatedState.meta.playerOne) {
+              const nextState = { ...updatedState, tileBag: remainingBag };
+              activeEventId = await sync.publishGameState(nextState, activeEventId);
+              updatedState = nextState;
             }
-
-            setGameState(polled.state);
-            setLastEventId(polled.event.id);
-
-            // Also refresh the rack
-            const refreshedRack = await sync.fetchPlayerRack({ wide });
-            if (syncRef.current === sync && refreshedRack?.rack) {
-              setPlayerRack(refreshedRack.rack);
-            }
-          } catch (err) {
-            console.warn("Polling error:", err);
           }
-        };
+        } else {
+          rack = isActive
+            ? await findRack(sync, updatedState, firstRack.rack)
+            : (firstRack.rack?.rack ?? []);
+        }
+        if (!isCurrent()) return;
+        if (rack) {
+          const settled = await settleOpening(sync, updatedState, activeEventId, rack);
+          if (!isCurrent()) return;
+          ({ state: updatedState, eventId: activeEventId, rack } = settled);
+        }
 
-        // Backup polling (every 30 seconds, skipped while the tab is hidden)
-        if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
-        let polls = 0;
-        pollIntervalRef.current = setInterval(() => {
-          polls += 1;
-          void checkForNewer(polls % WIDE_POLL_EVERY === 0);
-        }, 30000);
+        show(updatedState, activeEventId);
+        showRack(rack);
+        startUpdates(sync);
 
         // The game is on screen; now make sure no other relay has a later move
         // or a newer rack.
-        void checkForNewer(true);
+        void checkRef.current?.(true);
         void sync
           .fetchPlayerRack({ wide: true, newerOnly: true })
           .then((newer) => {
-            if (syncRef.current === sync && newer?.rack) setPlayerRack(newer.rack);
+            const state = gameStateRef.current;
+            if (syncRef.current !== sync || !newer || !state) return;
+            const found = rackFor(state, myPubkey, [newer]);
+            if (found && takeOpeningTiles(state, myPubkey, found) === null) showRack(found);
           })
           .catch(() => {});
       } catch (err) {
         if (!isCurrent()) return;
+        // Still on screen from before: keep listening for moves.
+        if (isRefresh && syncRef.current) startUpdates(syncRef.current);
         const message =
           err instanceof Error ? err.message : "Failed to load game";
         setError(message);
@@ -393,7 +550,7 @@ export function useGame(): UseGameReturn {
         if (isCurrent()) setIsLoading(false);
       }
     },
-    [myPubkey, handleGameUpdate],
+    [myPubkey, show, showRack, startUpdates, stopUpdates, findRack, settleOpening],
   );
 
   // Validate a potential move
@@ -428,6 +585,8 @@ export function useGame(): UseGameReturn {
       setError(null);
 
       try {
+        await makeSureCurrent(lastEventId);
+
         // Apply the move
         const {
           state: newState,
@@ -462,23 +621,12 @@ export function useGame(): UseGameReturn {
             ? GameEngine.endGame(newState, p1Rack, p2Rack)
             : newState;
 
-        // Publish game state to Nostr (critical - failure means move is lost)
-        const eventId = await syncRef.current.publishGameState(
-          finalState,
-          lastEventId || "",
-        );
+        await saveRackFor(gameState, finalState, playerRack, newRack);
+        const eventId = await publishTurn(finalState);
 
         // Game state confirmed on relay(s). Update local state.
-        setGameState(finalState);
-        setLastEventId(eventId);
-
-        // Save rack (non-critical - can be re-derived on reload)
-        try {
-          await syncRef.current.savePlayerRack({ rack: newRack });
-        } catch (rackErr) {
-          console.error("Failed to save rack after successful move:", rackErr);
-        }
-        setPlayerRack(newRack);
+        show(finalState, eventId);
+        showRack(newRack);
 
         // Optimistically update lobby cache
         const opponent =
@@ -518,6 +666,11 @@ export function useGame(): UseGameReturn {
       playerRack,
       deriveOpponentRack,
       validateMoveAction,
+      makeSureCurrent,
+      saveRackFor,
+      publishTurn,
+      show,
+      showRack,
     ],
   );
 
@@ -530,11 +683,17 @@ export function useGame(): UseGameReturn {
     if (!isMyTurn) {
       throw new Error("Not your turn");
     }
+    // The last pass settles the scores, which takes the real tiles.
+    if (rackMissing) throw new Error(NO_RACK);
 
     setIsLoading(true);
     setError(null);
 
     try {
+      await makeSureCurrent(lastEventId);
+      if (rackUnsavedRef.current) {
+        await saveRackFor(gameState, gameState, playerRack, playerRack);
+      }
       const apply = kind === "hint" ? "applyHint" : "applyPass";
       const newState = GameEngine[apply](gameState, myPubkey, lastEventId || "");
       const opponentRack = deriveOpponentRack(newState, playerRack);
@@ -545,13 +704,9 @@ export function useGame(): UseGameReturn {
       const finalState = GameEngine.isGameOver(newState, p1Rack, p2Rack)
         ? GameEngine.endGame(newState, p1Rack, p2Rack)
         : newState;
-      const eventId = await syncRef.current.publishGameState(
-        finalState,
-        lastEventId || "",
-      );
+      const eventId = await publishTurn(finalState);
 
-      setGameState(finalState);
-      setLastEventId(eventId);
+      show(finalState, eventId);
 
       // Optimistically update lobby cache
       const opponent =
@@ -581,7 +736,12 @@ export function useGame(): UseGameReturn {
     isMyTurn,
     lastEventId,
     playerRack,
+    rackMissing,
     deriveOpponentRack,
+    makeSureCurrent,
+    saveRackFor,
+    publishTurn,
+    show,
   ]);
 
   const pass = useCallback(() => skipTurn("pass"), [skipTurn]);
@@ -602,6 +762,7 @@ export function useGame(): UseGameReturn {
       setError(null);
 
       try {
+        await makeSureCurrent(lastEventId);
         const { state: newState, newTiles } = GameEngine.exchangeTiles(
           gameState,
           tiles,
@@ -618,23 +779,12 @@ export function useGame(): UseGameReturn {
         }
         newRack.push(...newTiles);
 
-        // Publish game state (critical - failure means exchange is lost)
-        const eventId = await syncRef.current.publishGameState(
-          newState,
-          lastEventId || "",
-        );
+        await saveRackFor(gameState, newState, playerRack, newRack);
+        const eventId = await publishTurn(newState);
 
         // Game state confirmed on relay(s). Update local state.
-        setGameState(newState);
-        setLastEventId(eventId);
-
-        // Save rack (non-critical - can be re-derived on reload)
-        try {
-          await syncRef.current.savePlayerRack({ rack: newRack });
-        } catch (rackErr) {
-          console.error("Failed to save rack after exchange:", rackErr);
-        }
-        setPlayerRack(newRack);
+        show(newState, eventId);
+        showRack(newRack);
 
         // Optimistically update lobby cache
         const opponent =
@@ -654,7 +804,18 @@ export function useGame(): UseGameReturn {
         setIsLoading(false);
       }
     },
-    [gameState, myPubkey, isMyTurn, lastEventId, playerRack],
+    [
+      gameState,
+      myPubkey,
+      isMyTurn,
+      lastEventId,
+      playerRack,
+      makeSureCurrent,
+      saveRackFor,
+      publishTurn,
+      show,
+      showRack,
+    ],
   );
 
   // Resign
@@ -667,14 +828,11 @@ export function useGame(): UseGameReturn {
     setError(null);
 
     try {
+      await makeSureCurrent(lastEventId);
       const newState = GameEngine.abandonGame(gameState, myPubkey);
-      const eventId = await syncRef.current.publishGameState(
-        newState,
-        lastEventId || "",
-      );
+      const eventId = await publishTurn(newState);
 
-      setGameState(newState);
-      setLastEventId(eventId);
+      show(newState, eventId);
       optimisticGameStatusUpdated(myPubkey, gameIdRef.current!, "abandoned");
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to resign";
@@ -683,7 +841,7 @@ export function useGame(): UseGameReturn {
     } finally {
       setIsLoading(false);
     }
-  }, [gameState, myPubkey, lastEventId]);
+  }, [gameState, myPubkey, lastEventId, makeSureCurrent, publishTurn, show]);
 
   // Declare abandoned (opponent idle 14+ days, no winner)
   const declareAbandoned = useCallback(async () => {
@@ -695,14 +853,11 @@ export function useGame(): UseGameReturn {
     setError(null);
 
     try {
+      await makeSureCurrent(lastEventId);
       const newState = GameEngine.declareAbandoned(gameState, myPubkey);
-      const eventId = await syncRef.current.publishGameState(
-        newState,
-        lastEventId || "",
-      );
+      const eventId = await publishTurn(newState);
 
-      setGameState(newState);
-      setLastEventId(eventId);
+      show(newState, eventId);
       optimisticGameStatusUpdated(myPubkey, gameIdRef.current!, "abandoned");
     } catch (err) {
       const message =
@@ -712,7 +867,7 @@ export function useGame(): UseGameReturn {
     } finally {
       setIsLoading(false);
     }
-  }, [gameState, myPubkey, lastEventId]);
+  }, [gameState, myPubkey, lastEventId, makeSureCurrent, publishTurn, show]);
 
   // Delete game (creator only)
   const deleteGame = useCallback(async () => {
@@ -728,11 +883,9 @@ export function useGame(): UseGameReturn {
     setError(null);
 
     try {
+      await makeSureCurrent(lastEventId);
       const newState = GameEngine.deleteGame(gameState, myPubkey);
-      const eventId = await syncRef.current.publishGameState(
-        newState,
-        lastEventId || "",
-      );
+      const eventId = await publishTurn(newState);
       // Best-effort deletion notice for creator's events
       try {
         await syncRef.current.publishDeletionForGame(
@@ -742,8 +895,7 @@ export function useGame(): UseGameReturn {
         console.warn("Failed to publish deletion event:", err);
       }
 
-      setGameState(newState);
-      setLastEventId(eventId);
+      show(newState, eventId);
       optimisticGameStatusUpdated(myPubkey, gameIdRef.current!, "deleted", {
         deletedBy: myPubkey,
       });
@@ -754,20 +906,16 @@ export function useGame(): UseGameReturn {
     } finally {
       setIsLoading(false);
     }
-  }, [gameState, myPubkey, lastEventId]);
+  }, [gameState, myPubkey, lastEventId, makeSureCurrent, publishTurn, show]);
 
   // Cleanup subscription and polling on unmount
   useEffect(() => {
     return () => {
       // Invalidate any load still in flight so it doesn't subscribe afterwards.
       loadSeqRef.current++;
-      syncRef.current?.stopSubscription();
-      if (pollIntervalRef.current) {
-        clearInterval(pollIntervalRef.current);
-        pollIntervalRef.current = null;
-      }
+      stopUpdates();
     };
-  }, []);
+  }, [stopUpdates]);
 
   // Dev: repair rack by drawing missing tiles from the bag
   const repairRack = useCallback(async (): Promise<string[]> => {
@@ -796,14 +944,16 @@ export function useGame(): UseGameReturn {
     );
 
     // Save repaired rack
-    await syncRef.current.savePlayerRack({ rack: repairedRack });
+    await syncRef.current.savePlayerRack({
+      rack: repairedRack,
+      movedAt: rackChanges(repairedState, myPubkey).last,
+    });
 
-    setGameState(repairedState);
-    setLastEventId(eventId);
-    setPlayerRack(repairedRack);
+    show(repairedState, eventId);
+    showRack(repairedRack);
 
     return repairedRack;
-  }, [gameState, playerRack]);
+  }, [gameState, playerRack, myPubkey, show, showRack]);
 
   // Dev: retroactively credit any uncredited Bitcoin/Nostr bonus words in history
   const repairBonusWords = useCallback(async (): Promise<
@@ -824,11 +974,10 @@ export function useGame(): UseGameReturn {
       lastEventIdRef.current,
     );
 
-    setGameState(repairedState);
-    setLastEventId(eventId);
+    show(repairedState, eventId);
 
     return credited;
-  }, [gameState]);
+  }, [gameState, show]);
 
   return {
     gameState,
@@ -837,6 +986,7 @@ export function useGame(): UseGameReturn {
     isLoading,
     error,
     lastEventId,
+    rackMissing,
     createGame,
     loadGame,
     makeMove,

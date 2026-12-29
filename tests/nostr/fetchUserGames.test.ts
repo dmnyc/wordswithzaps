@@ -113,4 +113,29 @@ describe("fetchUserGames", () => {
     const opponentCalls = getRelaysMock.mock.calls.filter(([pks]) => (pks?.length ?? 0) > 1);
     expect(opponentCalls).toEqual([[[ME, OPP]]]);
   });
+
+  it("shows the later turn when the player who made it has a slow clock", async () => {
+    const client = await import("../../src/nostr/client");
+    const encryption = await import("../../src/nostr/encryption");
+    const { fetchUserGames } = await import("../../src/nostr/games");
+    const now = Math.floor(Date.now() / 1000);
+    const mine = { ...ev("skew-mine", "skew", now), pubkey: ME, content: "turn-4" };
+    const theirs = { ...ev("skew-theirs", "skew", now - 90), content: "turn-5" };
+    vi.mocked(client.fetchEvents).mockImplementation(
+      async (filter) => (filter["#p"] ? [mine, theirs] : []) as never,
+    );
+    const read = vi.mocked(encryption.decryptGameState);
+    read.mockClear();
+    read.mockImplementation(async (_from, content) => ({
+      meta: { status: "active", playerOne: OPP, playerTwo: ME },
+      turn: { index: Number(content.slice(5)), activePlayer: ME, lastMoveHash: "" },
+      scoring: { p1Score: 10, p2Score: 20 },
+      tileBag: [],
+    }) as never);
+    const first = await fetchUserGames(ME, 200, []);
+    expect(first.map((g) => [g.eventId, g.turnIndex])).toEqual([["skew-theirs", 5]]);
+    const again = await fetchUserGames(ME, 200, first);
+    expect(again.map((g) => [g.eventId, g.turnIndex])).toEqual([["skew-theirs", 5]]);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
 });
