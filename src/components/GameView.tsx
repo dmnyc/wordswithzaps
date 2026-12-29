@@ -92,8 +92,6 @@ import {
 import GameOverModal, { type GameZapExchange, type ResultPostTarget } from "./GameOverModal";
 import {
   PaymentUnconfirmedError,
-  paymentErrorText,
-  paymentErrorTone,
   cantTakeZaps,
   showZapError,
   type ShowToast,
@@ -2003,36 +2001,34 @@ export function GameView({
   }, [gameState, myPubkey, gameEndStats, gameId, onToast]);
 
   const handleCongratsZap = useCallback(
-    (amount: number, message: string): Promise<boolean> => {
-      if (!isWalletConnected || !opponentPubkey) return Promise.resolve(false);
-      // The window shows progress and closes itself; closing it early doesn't
-      // stop the zap.
+    (amount: number, message: string): void => {
+      if (!isWalletConnected || !opponentPubkey) return;
       const opponentThreadEventId = getFreshOpponentZapTarget({
         thread: gameThread,
         opponentPubkey,
         myPubkey,
         alreadyZappedEventIds: getNoteActions(myPubkey).zaps,
       });
-      return zapUser({
-        recipientPubkey: opponentPubkey,
-        amountSats: amount,
-        gameId,
-        gameAddress,
-        eventId: opponentThreadEventId,
-        moveDescription: formatTurnZapComment(message, gameLink),
-      })
-        .then(() => {
-          if (opponentThreadEventId && myPubkey) {
-            recordZap(myPubkey, opponentThreadEventId, amount);
-          }
-          triggerZapAnimation();
-          onToast?.(`Sent ${amount} sat${amount === 1 ? "" : "s"}!`, "success");
-          return true;
+      const sendZap = (invoice?: string): Promise<void> =>
+        zapUser({
+          recipientPubkey: opponentPubkey,
+          amountSats: amount,
+          gameId,
+          gameAddress,
+          eventId: opponentThreadEventId,
+          moveDescription: formatTurnZapComment(message, gameLink),
+          invoice,
         })
-        .catch((err) => {
-          onToast?.(paymentErrorText(err), paymentErrorTone(err));
-          return false;
-        });
+          .then(() => {
+            if (opponentThreadEventId && myPubkey) {
+              recordZap(myPubkey, opponentThreadEventId, amount);
+            }
+            triggerZapAnimation();
+            onToast?.(`Sent ${amount} sat${amount === 1 ? "" : "s"}!`, "success");
+          })
+          .catch((err) => showZapError(onToast, err, sendZap));
+      onToast?.("Sending your zap…", "info");
+      void sendZap();
     },
     [
       gameId,
