@@ -15,7 +15,12 @@ import {
   subscribeToExtensionWallet,
   type ExtensionWalletName,
 } from "./extensionWallet";
-import { PaymentUnconfirmedError } from "./paymentOutcome";
+import {
+  NO_LIGHTNING_ADDRESS,
+  PaymentUnconfirmedError,
+  ZapPaymentError,
+  saysAlreadyPaid,
+} from "./paymentOutcome";
 import { gameAddressOf, gameIdFromAddress } from "../nostr/threadReply";
 import { fetchLnurl } from "./lnurlFetch";
 import {
@@ -1063,7 +1068,7 @@ function checkInvoiceAmount(invoice: string, amountSats: number): string {
 /**
  * Zap a user (game move notification)
  */
-export async function zapUser(params: ZapParams): Promise<string> {
+async function requestZapInvoice(params: ZapParams): Promise<string> {
   const { recipientPubkey, amountSats, moveDescription } = params;
 
   // Fetch recipient's Lightning address
@@ -1072,7 +1077,7 @@ export async function zapUser(params: ZapParams): Promise<string> {
   const lud06 = recipient?.lud06;
 
   if (!lud16 && !lud06) {
-    throw new Error("Recipient has no Lightning address configured");
+    throw new Error(NO_LIGHTNING_ADDRESS);
   }
 
   // Get LNURL pay endpoint
@@ -1086,8 +1091,6 @@ export async function zapUser(params: ZapParams): Promise<string> {
 
   // Fetch LNURL pay info
   const lnurlData = await fetchLnurl<LnurlPayInfo>(lnurlPayUrl);
-
-  let invoice: string;
 
   if (lnurlData.allowsNostr && lnurlData.nostrPubkey) {
     // Create zap request (NIP-57)
@@ -1129,7 +1132,7 @@ export async function zapUser(params: ZapParams): Promise<string> {
       );
     }
 
-    invoice = checkInvoiceAmount(invoiceData.pr, amountSats);
+    return checkInvoiceAmount(invoiceData.pr, amountSats);
   } else {
     // Regular payment without zap
     const callbackUrl = new URL(lnurlData.callback);
@@ -1144,8 +1147,13 @@ export async function zapUser(params: ZapParams): Promise<string> {
       );
     }
 
-    invoice = checkInvoiceAmount(invoiceData.pr, amountSats);
+    return checkInvoiceAmount(invoiceData.pr, amountSats);
   }
+}
+
+export async function zapUser(params: ZapParams): Promise<string> {
+  const { recipientPubkey, amountSats, moveDescription } = params;
+  const invoice = params.invoice ?? (await requestZapInvoice(params));
 
   // Pay the invoice
   const result = await sendPayment(invoice, {
@@ -1153,9 +1161,10 @@ export async function zapUser(params: ZapParams): Promise<string> {
     description: moveDescription,
   });
 
-  if (!result.success) {
+  // On another try, "already paid" means the first one went through after all.
+  if (!result.success && !(params.invoice && saysAlreadyPaid(result.error))) {
     if (result.unconfirmed) throw new PaymentUnconfirmedError();
-    throw new Error(result.error || "Payment failed");
+    throw new ZapPaymentError(result.error || "Payment failed", invoice);
   }
 
   const senderPubkey = getCurrentUser()?.pubkey;

@@ -219,11 +219,17 @@ describe("invite previews", () => {
     expect(inviterName([], A)).toBeNull();
   });
 
-  it("names the inviter in the title, as plain text", () => {
-    const out = injectInvitePreview(INDEX, `$'"<b>`, "https://wordswithzaps.top/with/theo");
-    const title = "$'&quot;&lt;b&gt; invited you to play Words With Zaps";
-    expect(out).toContain(`<meta property="og:title" content="${title}" />`);
-    expect(out).toContain(`<meta name="twitter:title" content="${title}" />`);
-    expect(out).toContain("wwz_social_image.png");
+  it("names the inviter in the title, text and image, as plain text", () => {
+    const link = "https://wordswithzaps.top/with/theo";
+    const out = injectInvitePreview(INDEX, `$'"<b>`, link, "theo&x");
+    const name = "$'&quot;&lt;b&gt;";
+    const title = `${name} invited you to play Words With Zaps`;
+    const text = `Start a game with ${name}. No Nostr account needed.`;
+    const image = "https://wordswithzaps.top/api/invite-image?with=theo%26x";
+    for (const [key, value] of [["title", title], ["description", text], ["image", image]]) {
+      expect(out).toContain(`<meta property="og:${key}" content="${value}" />`);
+      expect(out).toContain(`<meta name="twitter:${key}" content="${value}" />`);
+    }
+    expect(out).not.toContain("wwz_social_image.png");
   });
 });

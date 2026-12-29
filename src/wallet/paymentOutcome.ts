@@ -14,6 +14,27 @@ export class PaymentUnconfirmedError extends Error {
   }
 }
 
+/**
+ * A zap whose invoice reached the wallet and wasn't paid, as far as the wallet
+ * says. Another try pays the same invoice: it can only be paid once, so a wallet
+ * that was wrong about that can't make the player pay twice.
+ */
+export class ZapPaymentError extends Error {
+  constructor(
+    message: string,
+    readonly invoice: string,
+  ) {
+    super(message);
+    this.name = "ZapPaymentError";
+  }
+}
+
+/** A wallet turning down an invoice because it was paid the first time. */
+export const saysAlreadyPaid = (message: string | undefined): boolean =>
+  /already\b.{0,20}\bpaid|alreadypaid/i.test(message ?? "");
+
+export const NO_LIGHTNING_ADDRESS = "Recipient has no Lightning address configured";
+
 export const PAYMENT_FAILED = "The payment didn't go through. No sats were sent.";
 
 /** How long to wait for the wallet's history. */
@@ -81,3 +102,38 @@ export function paymentErrorText(err: unknown, label = "Zap failed"): string {
 
 export const paymentErrorTone = (err: unknown): "error" | "info" =>
   err instanceof PaymentUnconfirmedError ? "info" : "error";
+
+export type ToastTone = "success" | "error" | "info";
+/** A button in a toast. Pressing it closes the toast. */
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+export type ShowToast = (message: string, tone?: ToastTone, action?: ToastAction) => void;
+
+/**
+ * Say why a zap didn't go through, with a "Try again" button unless it may still
+ * arrive or can't work. `again` gets the invoice to pay, if there was one.
+ */
+export function showZapError(
+  onToast: ShowToast | undefined,
+  err: unknown,
+  again: (invoice: string | undefined) => unknown,
+): void {
+  const final =
+    err instanceof PaymentUnconfirmedError ||
+    (err instanceof Error && err.message === NO_LIGHTNING_ADDRESS);
+  onToast?.(
+    paymentErrorText(err),
+    paymentErrorTone(err),
+    final
+      ? undefined
+      : {
+          label: "Try again",
+          onClick: () => {
+            onToast("Sending your zap…", "info");
+            void again(err instanceof ZapPaymentError ? err.invoice : undefined);
+          },
+        },
+  );
+}
