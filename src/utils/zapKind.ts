@@ -8,7 +8,7 @@
  *   the label claims no more than that.
  * - "other": everything else, a plain zap.
  */
-import { loadCachedGames } from "../nostr/games";
+import { loadCachedGames, type GameSummary } from "../nostr/games";
 
 export type ZapKind = "game" | "opponent" | "other";
 
@@ -21,11 +21,14 @@ export function zapKindOf(
   return "other";
 }
 
-/** Everyone you've played, from the lobby's saved game list on this device. */
-export function opponentsOf(myPubkey: string | undefined): Set<string> {
+/** Everyone you've played: from `games`, or the lobby's saved list on this device. */
+export function opponentsOf(
+  myPubkey: string | undefined,
+  games: Pick<GameSummary, "opponentPubkey" | "players">[] = myPubkey ? loadCachedGames(myPubkey) : [],
+): Set<string> {
   const out = new Set<string>();
   if (!myPubkey) return out;
-  for (const game of loadCachedGames(myPubkey)) {
+  for (const game of games) {
     if (game.opponentPubkey && game.opponentPubkey !== myPubkey) out.add(game.opponentPubkey);
     for (const p of game.players ?? []) if (p && p !== myPubkey) out.add(p);
   }
