@@ -26,6 +26,8 @@ interface GameControlsProps {
   /** Why the tiles on the board can't be played. */
   moveHint?: string | null;
   pendingScore?: number;
+  /** Their last move is worth a zap: takes the play button until a tile is down. */
+  onNiceMove?: () => void;
   scorePop?: { id: number; points: number } | null;
   /** Replaces the play button once the game is over. */
   onPlayAgain?: () => void;
@@ -115,6 +117,7 @@ export function GameControls({
   moveHint = null,
   pendingScore,
   scorePop = null,
+  onNiceMove,
   onPlayAgain,
   playAgainLabel = "Rematch",
   playAgainBusy = false,
@@ -180,6 +183,15 @@ export function GameControls({
           >
             <TbHandFingerRight className="nudge-btn-icon" aria-hidden="true" />
             <SwapText text={nudgeLabel ?? "Nudge opponent"} />
+          </button>
+        ) : isMyTurn && !gameOver && !isLoading && onNiceMove ? (
+          <button
+            type="button"
+            className="control-btn primary play-btn nice-move-btn"
+            onClick={onNiceMove}
+          >
+            <img src="/assets/bolt.svg" alt="" />
+            Nice move!
           </button>
         ) : (
           <button

@@ -140,6 +140,19 @@
     flex-shrink: 0;
 }
 
+.nice-move-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+
+.nice-move-btn img {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+}
+
 .play-btn-wrap {
     position: relative;
     display: flex;
@@ -227,6 +240,17 @@
 
     .play-btn {
         font-size: 14px;
+    }
+
+    .nice-move-btn {
+        gap: 4px;
+        padding: 0 4px;
+        font-size: 13px;
+    }
+
+    .nice-move-btn img {
+        width: 12px;
+        height: 12px;
     }
 
     .play-score-pop {
