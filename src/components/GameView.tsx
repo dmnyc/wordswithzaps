@@ -337,6 +337,8 @@ export function GameView({
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   /** The opponent's last move, when it's worth celebrating. */
   const [opponentHighlights, setOpponentHighlights] = useState<MoveHighlights | null>(null);
+  /** The zap card, opened from the "Nice move!" button. */
+  const [niceMoveOpen, setNiceMoveOpen] = useState(false);
   const [showBingoCelebration, setShowBingoCelebration] = useState(false);
   /** Points for the "You landed on a ZAP SQUARE!" burst; null when hidden. */
   const [zapSquarePoints, setZapSquarePoints] = useState<number | null>(null);
@@ -879,12 +881,16 @@ export function GameView({
     if (!gameState) return;
     if (!isMyTurn) {
       setOpponentHighlights(null);
+      setNiceMoveOpen(false);
       return;
     }
 
     const currentTurnIndex = gameState.turn.index;
     if (lastAchievementTurnRef.current === currentTurnIndex) return;
     lastAchievementTurnRef.current = currentTurnIndex;
+    // A turn can pass on another device, so this may still hold an older move.
+    setOpponentHighlights(null);
+    setNiceMoveOpen(false);
 
     if (currentTurnIndex === 0) return;
     // Already seen; don't show it again when the game is reopened.
@@ -905,6 +911,7 @@ export function GameView({
 
   const closeOpponentMove = useCallback(() => {
     setOpponentHighlights(null);
+    setNiceMoveOpen(false);
     markAchievementSeen();
   }, [markAchievementSeen]);
 
@@ -1008,6 +1015,18 @@ export function GameView({
       pendingBlankPosition !== null ||
       pendingPlacements.length > 0,
   );
+
+  // Good moves without an animation: the play button offers a zap until a tile
+  // is down. Anonymous players have no wallet and can't set one up.
+  const offerNiceMove =
+    opponentHighlights !== null &&
+    !isBigMove(opponentHighlights) &&
+    !isPractice &&
+    !rackMissing &&
+    !opponentNoZaps &&
+    (isWalletConnected || Boolean(onOpenWalletSettings)) &&
+    pendingPlacements.length === 0 &&
+    pendingBlankPosition === null;
 
   // Where the word being placed continues. Tapping there with no tile selected
   // places the rack's first one, for players who line up a word before playing.
@@ -2725,6 +2744,7 @@ export function GameView({
         onExchange={handleExchange}
         onClear={handleClear}
         onShuffle={handleShuffle}
+        onNiceMove={offerNiceMove ? () => setNiceMoveOpen(true) : undefined}
         scorePop={wordScorePop}
       />
 
@@ -2923,8 +2943,9 @@ export function GameView({
         />
       )}
 
-      {/* Waits its turn behind my own celebration and Share & Zap. */}
-      {opponentHighlights && !gameEnded && !celebrating && !pendingMoveSummary && (
+      {/* Waits its turn behind my own celebration and Share & Zap. Moves
+          without an animation wait for a tap on "Nice move!". */}
+      {opponentHighlights && (isBigMove(opponentHighlights) || niceMoveOpen) && !gameEnded && !celebrating && !pendingMoveSummary && (
         <OpponentMoveCelebration
           highlights={opponentHighlights}
           opponentName={opponentLabel}
