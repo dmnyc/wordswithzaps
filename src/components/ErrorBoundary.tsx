@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import TileWord from "./TileWord";
 import "./ErrorBoundary.css";
 
 interface Props {
@@ -10,6 +11,7 @@ interface State {
   failed: boolean;
   where: string;
   copied: boolean;
+  showDetails: boolean;
 }
 
 /** What a player sends us: no keys, names or game data. */
@@ -30,7 +32,7 @@ export function crashReport(error: unknown, where: string): string {
 
 /** Shown instead of an empty page when the app crashes. */
 export class ErrorBoundary extends Component<Props, State> {
-  state: State = { error: null, failed: false, where: "", copied: false };
+  state: State = { error: null, failed: false, where: "", copied: false, showDetails: false };
 
   static getDerivedStateFromError(error: unknown): Partial<State> {
     return { error, failed: true };
@@ -55,15 +57,24 @@ export class ErrorBoundary extends Component<Props, State> {
     return (
       <div className="crash" role="alert">
         <div className="crash-panel">
-          <h1 className="crash-title">Something broke</h1>
+          <TileWord word="OOPS" />
+          <h1 className="crash-title">Let&apos;s try that again</h1>
           <p className="crash-text">Your games are safe.</p>
-          <pre className="crash-details">
-            {crashReport(this.state.error, this.state.where)}
-          </pre>
+          {this.state.showDetails && (
+            <pre className="crash-details">
+              {crashReport(this.state.error, this.state.where)}
+            </pre>
+          )}
           <div className="crash-actions">
-            <button className="crash-btn" onClick={this.copy}>
-              {this.state.copied ? "Copied" : "Copy error"}
-            </button>
+            {this.state.showDetails ? (
+              <button className="crash-btn" onClick={this.copy}>
+                {this.state.copied ? "Copied" : "Copy error"}
+              </button>
+            ) : (
+              <button className="crash-btn" onClick={() => this.setState({ showDetails: true })}>
+                Show error
+              </button>
+            )}
             <button
               className="crash-btn crash-btn--primary"
               onClick={() => window.location.reload()}

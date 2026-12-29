@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  checkUpdateNow,
   dismissUpdate,
   getReadyUpdate,
   isNewerVersion,
+  nameFailedLoads,
   startUpdateChecks,
 } from "../../src/stores/updateStore";
 
@@ -94,4 +96,19 @@ describe("update checks", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(getReadyUpdate()).toBeNull();
   });
+
+  it("checks at once when something didn't load, even after not now", async () => {
+    dismissUpdate();
+    expect(await checkUpdateNow("1.13.0+78")).toBe("2.0.0");
+    expect(await checkUpdateNow("2.0.0")).toBeNull();
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    expect(await checkUpdateNow("1.13.0+78")).toBeNull();
+    expect(getReadyUpdate()).toBeNull();
+  });
+});
+
+it("names a failed load in plain words", () => {
+  const payload = new TypeError("Failed to fetch dynamically imported module: https://x/a-1.js");
+  nameFailedLoads(Object.assign(new Event("vite:preloadError"), { payload }));
+  expect(payload.message).toBe("That didn't load. Reload the page and try again.");
 });

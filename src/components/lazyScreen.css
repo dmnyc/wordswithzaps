@@ -1,0 +1,8 @@
+.load-failed {
+  padding: 8px 0 4px;
+  text-align: center;
+}
+
+.load-failed p {
+  margin: 18px 0 0;
+}
