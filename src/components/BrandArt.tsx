@@ -15,10 +15,14 @@ type BrandArtProps = Omit<ImgHTMLAttributes<HTMLImageElement>, "src"> & {
   name: BrandArtName;
 };
 
+/** The file for a piece of art, in whichever look is on. */
+export function useBrandArtSrc(name: BrandArtName): string {
+  return `/assets/${name}${useNewLook() ? "_gold" : ""}.svg`;
+}
+
 /** A logo or word art made of tiles. Its yellow tiles are gold in the 2.0 look. */
 export function BrandArt({ name, alt = "", ...props }: BrandArtProps) {
-  const gold = useNewLook();
-  return <img {...props} src={`/assets/${name}${gold ? "_gold" : ""}.svg`} alt={alt} />;
+  return <img {...props} src={useBrandArtSrc(name)} alt={alt} />;
 }
 
 export default BrandArt;
