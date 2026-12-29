@@ -32,11 +32,16 @@ function demoLedger(): PrizeLedger {
 export default function PrizeTilesDemo() {
   const ledger = useMemo(demoLedger, []);
   const [open, setOpen] = useState(!new URLSearchParams(window.location.search).has("card"));
+  // ?old=waiting|counting|stopped: the button for games from before prize tiles.
+  const old = new URLSearchParams(window.location.search).get("old");
+  const oldGames = old
+    ? { waiting: 187, progress: old === "counting" ? { done: 149, total: 187 } : null, stopped: old === "stopped" }
+    : undefined;
   return (
     <div style={{ minHeight: "100vh", background: "#111", padding: 16, maxWidth: 560 }}>
       <PrizeTilesCard ledger={ledger} onOpen={() => setOpen(true)} />
       <PrizeTilesCard ledger={{ v: 1, games: {}, earned: {}, sent: [], unseen: [] }} onOpen={() => setOpen(true)} />
-      <PrizeTilesModal open={open} onClose={() => setOpen(false)} ledger={ledger} />
+      <PrizeTilesModal open={open} onClose={() => setOpen(false)} ledger={ledger} oldGames={oldGames} />
     </div>
   );
 }

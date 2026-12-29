@@ -352,4 +352,51 @@ describe("wallet auto-restore lifecycle", () => {
     expect(restoreSparkBackupMock).toHaveBeenCalledTimes(1);
     expect(importSparkMock).toHaveBeenCalledWith(PUBKEY_A);
   });
+
+  /** The app's modules as they are right after a page load. */
+  async function freshApp() {
+    vi.resetModules();
+    return import("../../src/wallet/walletManager");
+  }
+
+  it("looks for a wallet once, however many screens open", async () => {
+    mockState.currentPubkey = PUBKEY_A;
+    const app = await freshApp();
+    await app.initializeWalletManager();
+    expect(listSparkBackupsMock).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 5; i++) await app.initializeWalletManager();
+    expect(listSparkBackupsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("tries a saved wallet it couldn't reach again on another screen, after a while", async () => {
+    mockState.currentPubkey = PUBKEY_A;
+    mockState.sparkMnemonics.add(PUBKEY_A);
+    connectSparkMock.mockRejectedValueOnce(new Error("timed out"));
+    const app = await freshApp();
+    await app.initializeWalletManager();
+    expect(app.getWalletStoreState().unreachable).toBe(true);
+    await app.initializeWalletManager();
+    expect(connectSparkMock).toHaveBeenCalledTimes(1);
+
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 61_000);
+    await app.initializeWalletManager();
+    vi.mocked(Date.now).mockRestore();
+    expect(connectSparkMock).toHaveBeenCalledTimes(2);
+    expect(app.getWalletStoreState().unreachable).toBe(false);
+  });
+
+  it("doesn't ask again on another screen after the signer said no", async () => {
+    mockState.currentPubkey = PUBKEY_A;
+    mockState.sparkMnemonics.add(PUBKEY_A);
+    const app = await freshApp();
+    const { SignerReadError } = await import("../../src/nostr/signerCheck");
+    connectSparkMock.mockRejectedValueOnce(new SignerReadError("declined"));
+    await app.initializeWalletManager();
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 61_000);
+    await app.initializeWalletManager();
+    vi.mocked(Date.now).mockRestore();
+    expect(connectSparkMock).toHaveBeenCalledTimes(1);
+  });
 });

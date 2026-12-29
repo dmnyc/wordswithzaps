@@ -171,6 +171,11 @@ let nwcStateUnsubscribe: (() => void) | null = null;
 let restoredForPubkey: string | null = null;
 let restorePromise: Promise<boolean> | null = null;
 let restorePromisePubkey: string | null = null;
+/** The signer said no to the last restore, so it isn't asked again unasked. */
+let restoreRefused = false;
+let restoreEndedAt = 0;
+/** A saved wallet that couldn't be reached is tried again at most this often. */
+const RETRY_UNREACHABLE_MS = 60_000;
 /**
  * The restore is still opening a wallet, so others that need it should wait.
  * False once it has one: it then reads the balance, and must not wait on itself.
@@ -1440,6 +1445,7 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
   }
 
   restorePromisePubkey = pubkey;
+  restoreRefused = false;
   restoreOpening = true;
   const generation = walletSessionGeneration;
   /** Session is still the one this restore was started for. */
@@ -1505,7 +1511,11 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
       // Connect. Wait until it has confirmed the account; if it doesn't, the
       // wallet can still be connected by hand.
       if (pref !== "bitcoin-connect") {
-        if (!(await signerConfirmed(pubkey)) || !stillValid()) return false;
+        if (!(await signerConfirmed(pubkey))) {
+          restoreRefused = true;
+          return false;
+        }
+        if (!stillValid()) return false;
       }
 
       // 1. Local Spark wallet (NIP-44 encrypted mnemonic in localStorage)
@@ -1534,7 +1544,10 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
           }
         } catch (e) {
           // They said no (or didn't answer): don't ask about another wallet.
-          if (e instanceof SignerReadError) return false;
+          if (e instanceof SignerReadError) {
+            restoreRefused = true;
+            return false;
+          }
           console.warn("[WalletManager] Local Spark auto-restore failed:", e);
         }
       }
@@ -1559,7 +1572,10 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
         } catch (e) {
           // Superseded by a user connect, logout, or another wallet: stop here.
           if (e instanceof NwcConnectAbortedError) return false;
-          if (e instanceof SignerReadError) return false;
+          if (e instanceof SignerReadError) {
+            restoreRefused = true;
+            return false;
+          }
           console.warn("[WalletManager] Local NWC auto-restore failed:", e);
         }
       }
@@ -1686,6 +1702,7 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
       } catch (e) {
         // Superseded, declined, or the wallet didn't open. Don't quietly open
         // the other kind of wallet instead.
+        if (e instanceof SignerReadError) restoreRefused = true;
         if (!(e instanceof NwcConnectAbortedError || e instanceof SignerReadError)) {
           console.warn("[WalletManager] Restoring from an online backup failed:", e);
         }
@@ -1719,6 +1736,7 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
     return restored;
   } finally {
     if (restorePromise === thisRestore) {
+      restoreEndedAt = Date.now();
       restorePromise = null;
       restorePromisePubkey = null;
     }
@@ -1726,27 +1744,36 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
 }
 
 /**
- * Initialize wallet manager on app startup.
+ * Initialize wallet manager on app startup. Every screen that shows a wallet
+ * calls this, and only the first call does the work. Later ones at most try
+ * again to reach a saved wallet that didn't answer.
  * Sets up state bridges immediately; full per-user restore runs once a Nostr
  * user session is available (via restoreWalletForUser).
  */
-let followingExtension = false;
+let initialized = false;
 
 export async function initializeWalletManager(): Promise<void> {
   ensureSparkStateBridge();
-  if (!followingExtension) {
-    followingExtension = true;
-    // A wallet added in the extension while this is open.
-    subscribeToExtensionWallet(() => {
-      const pubkey = getCurrentUser()?.pubkey;
-      if (pubkey && restoredForPubkey === pubkey && extensionWalletInUse()) {
-        void readExtensionBalance("first");
-      }
-    });
-    startExtensionWallet();
-  }
-
   const currentUser = getCurrentUser();
+  if (initialized) {
+    const retry =
+      currentUser?.pubkey &&
+      getWalletStoreState().unreachable &&
+      !restoreRefused &&
+      Date.now() - restoreEndedAt >= RETRY_UNREACHABLE_MS;
+    if (retry) await restoreWalletForUser(currentUser.pubkey);
+    return;
+  }
+  initialized = true;
+  // A wallet added in the extension while this is open.
+  subscribeToExtensionWallet(() => {
+    const pubkey = getCurrentUser()?.pubkey;
+    if (pubkey && restoredForPubkey === pubkey && extensionWalletInUse()) {
+      void readExtensionBalance("first");
+    }
+  });
+  startExtensionWallet();
+
   if (currentUser?.pubkey) {
     await restoreWalletForUser(currentUser.pubkey);
     return;

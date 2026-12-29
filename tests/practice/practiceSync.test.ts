@@ -22,6 +22,7 @@ interface Filter {
 const relay = { events: new Map<string, Ev>(), subs: new Set<{ f: Filter; cb: (e: Ev) => void }>() };
 const signer = { approvals: 0, decrypts: 0, refuses: false };
 let online = true;
+let answering = ["one", "two"];
 let memory = new Map<string, string>();
 
 const matches = (f: Filter, e: Ev) =>
@@ -30,11 +31,16 @@ const stored = (f: Filter) => [...relay.events.values()].filter((e) => matches(f
 
 vi.mock("../../src/nostr/client", () => ({
   getCurrentUser: () => ({ pubkey: ME }),
-  getConnectedRelayCount: () => (online ? 1 : 0),
   getCoreRelayUrls: () => [],
   mergeRelayUrls: (...lists: string[][]) => lists.flat(),
-  fetchOwnEvents: async (pubkey: string, f: Filter) =>
-    online ? stored({ ...f, authors: [pubkey] }) : [],
+  fetchOwnEvents: async (
+    pubkey: string,
+    f: Filter,
+    options: { onAnswered?: (urls: Set<string>) => void },
+  ) => {
+    options.onAnswered?.(new Set(online ? answering : []));
+    return online ? stored({ ...f, authors: [pubkey] }) : [];
+  },
   createEvent: (kind: number, content: string, tags: string[][]) => ({ kind, content, tags }),
   subscribeToEvents: (f: Filter, cb: (e: Ev) => void, eose?: () => void) => {
     const sub = { f, cb };
@@ -123,6 +129,7 @@ beforeEach(() => {
   relay.subs.clear();
   Object.assign(signer, { approvals: 0, decrypts: 0, refuses: false });
   online = true;
+  answering = ["one", "two"];
   vi.stubGlobal("localStorage", {
     getItem: (k: string) => memory.get(k) ?? null,
     setItem: (k: string, v: string) => void memory.set(k, v),
@@ -283,6 +290,15 @@ describe("computer game sync", () => {
 
   it("never makes a second key while the relays can't be asked for the first", async () => {
     online = false;
+    const a = await browser();
+    await a.start();
+    a.save(played(a.create(), 2));
+    await settle();
+    expect(signer.approvals).toBe(0);
+  });
+
+  it("doesn't take one empty relay's word that there's no key", async () => {
+    answering = ["one"];
     const a = await browser();
     await a.start();
     a.save(played(a.create(), 2));

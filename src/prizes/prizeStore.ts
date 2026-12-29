@@ -21,7 +21,6 @@ import type { GameState } from "../types/game";
 import {
   createEvent,
   fetchOwnEvents,
-  getConnectedRelayCount,
   getCoreRelayUrls,
   getCurrentUser,
   mergeRelayUrls,
@@ -29,6 +28,7 @@ import {
   subscribeToEvents,
 } from "../nostr/client";
 import { decryptMessage, encryptMessage, hasNip44Support } from "../nostr/encryption";
+import { ENOUGH_ANSWERS } from "../nostr/relayAnswers";
 import { signerConfirmed } from "../nostr/signerCheck";
 import { DEFAULT_RELAYS } from "../types/nostr";
 import {
@@ -55,6 +55,8 @@ const syncKey = (pubkey: string) => `${storageKey(pubkey)}_sync2`;
 const PUBLISH_DEBOUNCE_MS = 3000;
 /** Coming back to the app asks the relays again, at most this often. */
 const RECHECK_MS = 30_000;
+/** How many relay copies to recognize without decrypting them again. */
+const MAX_KNOWN_COPIES = 50;
 
 interface RelayCopy {
   id: string;
@@ -69,7 +71,9 @@ interface Follow {
   known: boolean;
   /** The newest relay copy this device hasn't merged. */
   unread: RelayCopy | null;
-  /** When the copy last merged or sent was made. */
+  /** The first check is over. Until then copies are only collected, to read just the newest. */
+  collected: boolean;
+  /** When the newest copy merged or sent was made. */
   copyAt: number;
   /** What this device last sent, to recognize it coming back. */
   sentContent: string | null;
@@ -87,6 +91,8 @@ let _publishTimer: ReturnType<typeof setTimeout> | null = null;
 let _publishing: Promise<void> | null = null;
 let _publishAgain = false;
 let _lastCreatedAt = 0;
+/** Many games are being counted: send the result once, at the end. */
+let _held = false;
 const listeners = new Set<() => void>();
 
 function emit(): void {
@@ -135,6 +141,14 @@ function saveLocal(): boolean {
 interface SyncRecord {
   /** The relay copy this device's ledger already includes. */
   mergedId?: string;
+  /** Other copies it includes, read or sent. */
+  known?: string[];
+  /**
+   * When the newest copy read here was made. Whoever sent that one had merged
+   * the copies before it. A copy sent from here proves nothing of the kind:
+   * the relays asked first may not have had the player's wins.
+   */
+  readAt?: number;
   /** Changes meant for the relays haven't reached them yet. */
   unsent?: boolean;
 }
@@ -155,6 +169,16 @@ function saveSync(pubkey: string, change: SyncRecord): void {
   } catch {
     /* The next start decrypts the relay copy again. */
   }
+}
+
+const isKnown = (record: SyncRecord, id: string) =>
+  !!id && (id === record.mergedId || !!record.known?.includes(id));
+
+/** This device's ledger includes a copy. */
+function rememberCopy(pubkey: string, id: string, change: SyncRecord = {}): void {
+  const { mergedId, known = [] } = loadSync(pubkey);
+  const ids = [...new Set([...known, ...(mergedId ? [mergedId] : []), id])];
+  saveSync(pubkey, { mergedId: id, known: ids.slice(-MAX_KNOWN_COPIES), ...change });
 }
 
 /**
@@ -200,28 +224,35 @@ export function isPrizeSyncBlocked(): boolean {
 function noteCopy(f: Follow, copy: RelayCopy): void {
   f.known = true;
   _lastCreatedAt = Math.max(_lastCreatedAt, copy.createdAt);
-  // A relay that's behind.
-  if (copy.createdAt < Math.max(f.copyAt, f.unread?.createdAt ?? 0)) return;
-  if (copy.content === f.sentContent || (copy.id && copy.id === loadSync(f.pubkey).mergedId)) {
-    f.copyAt = copy.createdAt;
-    f.unread = null;
+  const record = loadSync(f.pubkey);
+  const readAt = record.readAt ?? 0;
+  if (copy.content === f.sentContent || isKnown(record, copy.id)) {
+    f.copyAt = Math.max(f.copyAt, copy.createdAt);
     // Perhaps merged by another tab.
     adoptStored();
-    setBlocked(f, false);
+    if (f.unread && (isKnown(record, f.unread.id) || f.unread.createdAt < readAt)) f.unread = null;
+    if (!f.unread) setBlocked(f, false);
     return;
   }
+  // A relay that's behind.
+  if (copy.createdAt < Math.max(readAt, f.unread?.createdAt ?? 0)) return;
   f.unread = copy;
 }
 
 /** Ask the relays for their newest copy. */
 async function checkRelays(f: Follow): Promise<void> {
   f.checkedAt = Date.now();
-  const events = await fetchOwnEvents(f.pubkey, { kinds: [KIND_APP_DATA], "#d": [D_TAG] });
+  let answered = 0;
+  const events = await fetchOwnEvents(
+    f.pubkey,
+    { kinds: [KIND_APP_DATA], "#d": [D_TAG] },
+    { onAnswered: (urls) => (answered = urls.size) },
+  );
   if (_follow !== f) return;
   const latest = events.sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))[0];
   if (latest) {
     noteCopy(f, { id: latest.id, createdAt: latest.created_at ?? 0, content: latest.content });
-  } else if (getConnectedRelayCount() > 0) {
+  } else if (answered >= ENOUGH_ANSWERS) {
     f.known = true;
   }
 }
@@ -245,11 +276,16 @@ async function readCopy(f: Follow, copy: RelayCopy, asked: boolean): Promise<voi
     const remote = await decodeLedger(await decryptMessage(f.pubkey, copy.content));
     if (!remote) throw new Error("The relay ledger couldn't be read; leaving it alone");
     if (_follow !== f) return;
+    // Older than what the relays hold by now, which may lack what it has.
+    const newest = copy.createdAt < f.copyAt ? _ledger : remote;
     f.copyAt = Math.max(f.copyAt, copy.createdAt);
     if (f.unread === copy) f.unread = null;
     const merged = mergeLedgers(_ledger, remote);
-    commit(merged, { sync: lacksResults(remote, merged) });
-    if (saveLocal()) saveSync(f.pubkey, { mergedId: copy.id });
+    commit(merged, { sync: lacksResults(newest, merged) });
+    if (saveLocal()) {
+      const readAt = Math.max(loadSync(f.pubkey).readAt ?? 0, copy.createdAt);
+      rememberCopy(f.pubkey, copy.id, { readAt });
+    }
     setBlocked(f, false);
   } catch (err) {
     console.warn("[Prizes] Couldn't read the relay ledger:", err);
@@ -265,7 +301,7 @@ async function readUnread(f: Follow, asked = false): Promise<void> {
   while (f.reading) await f.reading;
   const copy = f.unread;
   if (_follow !== f || !copy || (!asked && (f.blocked || isHidden()))) return;
-  if (copy.id && copy.id === loadSync(f.pubkey).mergedId) {
+  if (isKnown(loadSync(f.pubkey), copy.id)) {
     // Another tab read it first.
     noteCopy(f, copy);
     return;
@@ -285,7 +321,7 @@ function followRelays(f: Follow): void {
     (event) => {
       if (_follow !== f) return;
       noteCopy(f, { id: event.id, createdAt: event.created_at ?? 0, content: event.content });
-      void readUnread(f);
+      if (f.collected) void readUnread(f);
     },
     undefined,
     { relayUrls: mergeRelayUrls(getCoreRelayUrls(), DEFAULT_RELAYS) },
@@ -309,10 +345,18 @@ function followRelays(f: Follow): void {
     const recheck = !f.known || Date.now() - f.checkedAt >= RECHECK_MS;
     void (recheck ? checkRelays(f) : Promise.resolve())
       .then(() => readUnread(f))
+      .then(() => sendMissing(f))
       .catch((err) => console.warn("[Prizes] Couldn't check the relays:", err));
   };
   document.addEventListener("visibilitychange", onVisible);
   f.stops.push(() => document.removeEventListener("visibilitychange", onVisible));
+}
+
+/** Once everything the relays hold is merged, send what they don't have. */
+function sendMissing(f: Follow): void {
+  if (_follow !== f || !f.known || f.unread) return;
+  const none = f.copyAt === 0 && Object.keys(_ledger.games).length > 0;
+  if (none || loadSync(f.pubkey).unsent) schedulePublish();
 }
 
 /** The player asked to sync, so the signer may be asked again. */
@@ -357,12 +401,14 @@ async function publishNow(): Promise<void> {
   f.copyAt = Math.max(f.copyAt, event.created_at);
   // A change made while this was going out has its own publish waiting.
   const changedSince = _pubkey === pubkey && (_publishTimer !== null || _publishAgain);
-  saveSync(pubkey, { mergedId: event.id, ...(changedSince ? {} : { unsent: false }) });
+  rememberCopy(pubkey, event.id, changedSince ? {} : { unsent: false });
 }
 
 function schedulePublish(): void {
   if (_pubkey) saveSync(_pubkey, { unsent: true });
   if (_publishTimer) clearTimeout(_publishTimer);
+  _publishTimer = null;
+  if (_held) return;
   _publishTimer = setTimeout(() => {
     _publishTimer = null;
     if (_publishing) {
@@ -381,6 +427,12 @@ function schedulePublish(): void {
   }, PUBLISH_DEBOUNCE_MS);
 }
 
+/** Hold publishing while many games are counted, then send them together. */
+export function holdPrizePublish(held: boolean): void {
+  _held = held;
+  if (!held && _pubkey && loadSync(_pubkey).unsent) schedulePublish();
+}
+
 /**
  * Load the player's ledger from this device, then merge in the relay copy.
  * Publishes the merged ledger when this device had something the relays
@@ -396,6 +448,7 @@ export async function startPrizeLedger(pubkey: string): Promise<void> {
     pubkey,
     known: false,
     unread: null,
+    collected: false,
     copyAt: 0,
     sentContent: null,
     blocked: false,
@@ -407,13 +460,15 @@ export async function startPrizeLedger(pubkey: string): Promise<void> {
   try {
     followRelays(f);
     await checkRelays(f);
+    f.collected = true;
     await readUnread(f);
     if (_follow !== f || f.unread) return;
-    // Everything the relays hold is merged. Send what they don't have.
-    const none = f.known && f.copyAt === 0 && Object.keys(_ledger.games).length > 0;
-    commit(_ledger, { sync: none || loadSync(pubkey).unsent === true });
+    commit(_ledger, { sync: false });
+    sendMissing(f);
   } catch (err) {
     console.warn("[Prizes] Couldn't load the relay ledger:", err);
+  } finally {
+    f.collected = true;
   }
 }
 
@@ -424,6 +479,7 @@ export function stopPrizeLedger(): void {
     clearTimeout(_publishTimer);
     _publishTimer = null;
   }
+  _held = false;
   _pubkey = null;
   _ledger = emptyLedger();
   emit();
