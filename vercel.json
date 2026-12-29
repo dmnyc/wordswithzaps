@@ -7,7 +7,11 @@
     },
     {
       "source": "/dictionaries/wwzwords1.txt",
-      "destination": "/assets/wwzwords1-CselI36j.txt"
+      "destination": "/assets/wwzwords1-BpCjZpiY.txt"
+    },
+    {
+      "source": "/assets/wwzwords1-:old.txt",
+      "destination": "/assets/wwzwords1-BpCjZpiY.txt"
     },
     {
       "source": "/g/:code",

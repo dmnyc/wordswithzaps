@@ -96,6 +96,8 @@ import ComposeFab from "./components/ComposeFab";
 import { checkHandleOffer } from "./stores/handleOfferStore";
 import { lazyScreen } from "./components/lazyScreen";
 import { startUpdateChecks } from "./stores/updateStore";
+import { safeToReload } from "./utils/safeToReload";
+import { useBusy } from "./hooks/useBusy";
 import { setNewLook } from "./settings/newLook";
 import { loadListedKeys, useListedKey, wasListed } from "./hooks/useListedKey";
 import { ANNOUNCER_PUBKEY, EARLY_ACCESS } from "./settings/earlyAccess";
@@ -363,7 +365,9 @@ function App() {
     [],
   );
 
-  useEffect(() => startUpdateChecks(), []);
+  useEffect(() => startUpdateChecks(safeToReload), []);
+  // Signing in may mean a trip to a signer app and back.
+  useBusy(screen === "login" || Boolean(inviter));
 
   // Load the word list, then draw again so a word waiting on the board is checked.
   useEffect(() => {

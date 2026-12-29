@@ -1,6 +1,7 @@
 import { useState, useCallback, useMemo, useEffect, useRef, memo, useSyncExternalStore } from "react";
 import type { BoardTile, MoveHistory, TilePlacement } from "../types/game";
 import type { PracticeDifficulty } from "../prizes/ledger";
+import { useBusy } from "../hooks/useBusy";
 import { useGame } from "../hooks/useGame";
 import { useHintSquare } from "../hooks/useHintSquare";
 import { getDictionary } from "../engine/Dictionary";
@@ -166,6 +167,9 @@ const WORD_SCORE_POP_DURATION_MS = 900;
 const POST_MOVE_MODAL_DELAY_MS = 1000;
 const BONUS_INTRO_DELAY_MS = 260;
 const CELEBRATION_PAUSE_MS = 220;
+/** Tiles go down one by one, so most moves are wrong until the last one. */
+const HINT_DELAY_MS = 1_500;
+
 /** Sample zaps for the DevTools end-screen previews. */
 const DEV_ZAP_EXCHANGE: GameZapExchange = {
   sats: 4210,
@@ -981,6 +985,26 @@ export function GameView({
     return validateMove(pendingPlacements);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingPlacements, validateMove, wordsLoaded]);
+
+  // Say why Play is dim, once the player has stopped placing tiles.
+  const moveHint = isMyTurn && wordsLoaded ? validation?.hint : undefined;
+  const [shownHint, setShownHint] = useState<string | null>(null);
+  useEffect(() => {
+    setShownHint(null);
+    if (!moveHint) return;
+    const timer = window.setTimeout(() => setShownHint(moveHint), HINT_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [moveHint, pendingPlacements]);
+
+  useBusy(
+    isLoading ||
+      rematchBusy ||
+      celebrating ||
+      exchangeMode ||
+      selectedTileIndex !== null ||
+      pendingBlankPosition !== null ||
+      pendingPlacements.length > 0,
+  );
 
   // Where the word being placed continues. Tapping there with no tile selected
   // places the rack's first one, for players who line up a word before playing.
@@ -2683,6 +2707,7 @@ export function GameView({
               ? `${opponentLabel} is ${computerPlacements.length > 0 ? "playing" : "thinking"}...`
               : undefined
           }
+        moveHint={shownHint}
         pendingScore={validation?.score}
         onPlay={handlePlay}
         onNudge={

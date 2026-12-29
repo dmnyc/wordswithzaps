@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   TbArrowBackUp,
   TbArrowsShuffle,
@@ -23,6 +23,8 @@ interface GameControlsProps {
   nudgeLabel?: string;
   nudgeTitle?: string;
   waitingLabel?: string;
+  /** Why the tiles on the board can't be played. */
+  moveHint?: string | null;
   pendingScore?: number;
   scorePop?: { id: number; points: number } | null;
   /** Replaces the play button once the game is over. */
@@ -66,6 +68,37 @@ function ToolButton({
   );
 }
 
+/** Room the line needs under the controls. */
+const HINT_ROOM_PX = 30;
+
+/**
+ * Why the tiles can't be played: under the controls, or above the rack when
+ * the screen ends there. It floats, so the board never moves.
+ */
+function MoveHint({ text }: { text: string | null }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [lift, setLift] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const controls = ref.current?.parentElement;
+    if (!text || !controls) return;
+    const { top, bottom } = controls.getBoundingClientRect();
+    const rack = controls.previousElementSibling?.getBoundingClientRect();
+    setLift(
+      window.innerHeight - bottom >= HINT_ROOM_PX ? null : top - (rack?.top ?? top) + 6,
+    );
+  }, [text]);
+  return (
+    <div
+      ref={ref}
+      className={`move-hint${lift === null ? "" : " above"}`}
+      style={lift === null ? undefined : { bottom: `calc(100% + ${lift}px)` }}
+      role="status"
+    >
+      {text && <span className="move-hint-text">{text}</span>}
+    </div>
+  );
+}
+
 export function GameControls({
   canPlay,
   canPass,
@@ -79,6 +112,7 @@ export function GameControls({
   nudgeLabel,
   nudgeTitle,
   waitingLabel = "Waiting for opponent",
+  moveHint = null,
   pendingScore,
   scorePop = null,
   onPlayAgain,
@@ -103,6 +137,7 @@ export function GameControls({
 
   return (
     <div className="game-controls">
+      <MoveHint text={moveHint} />
       {!gameOver && (
         <ToolButton
           icon={<TbArrowsShuffle aria-hidden="true" />}
