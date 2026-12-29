@@ -334,6 +334,9 @@ export function attachTouchDrag(
   };
 
   const onTouchStart = (e: TouchEvent) => {
+    // The last touch ended without telling us (iOS can swallow the end): start over,
+    // or this tile would never drag again.
+    if (touchId !== null && !findTouch(e.touches)) reset();
     if (touchId !== null || e.touches.length > 1) {
       // A second finger means a pinch, not a drag.
       if (!dragging) reset();

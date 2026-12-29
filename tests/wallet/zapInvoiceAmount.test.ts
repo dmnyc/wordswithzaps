@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   pay: vi.fn<(invoice: string) => Promise<{ preimage: string }>>(async () => ({ preimage: "" })),
   sign: vi.fn(async () => {}),
+  profile: vi.fn(),
+  cached: vi.fn(),
 }));
 
 vi.mock("../../src/wallet/bitcoinConnect", async (importOriginal) => ({
@@ -12,7 +14,8 @@ vi.mock("../../src/wallet/bitcoinConnect", async (importOriginal) => ({
   refreshBitcoinConnectBalance: async () => null,
 }));
 vi.mock("../../src/nostr/profiles", () => ({
-  fetchProfile: async () => ({ lud16: "nami@wallet.example" }),
+  fetchProfile: mocks.profile,
+  getCachedProfile: mocks.cached,
 }));
 vi.mock("../../src/nostr/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/nostr/client")>()),
@@ -49,6 +52,8 @@ const zap = () =>
 
 beforeEach(() => {
   mocks.pay.mockClear();
+  mocks.profile.mockReset().mockResolvedValue({ name: "Nami", lud16: "nami@wallet.example" });
+  mocks.cached.mockReset().mockReturnValue(null);
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -153,5 +158,61 @@ describe("trying a failed zap again", () => {
     await send();
     expect(toasts).toHaveLength(1);
     expect(toasts[0].again).toBeUndefined();
+  });
+});
+
+describe("a zap that isn't the player's fault", () => {
+  /** What the player is shown after a turn that went out. */
+  async function shown() {
+    const err = await zap().then(
+      () => null,
+      (e: unknown) => e,
+    );
+    const toasts: unknown[] = [];
+    showZapError((message, tone, action) => void toasts.push([message, tone, action?.label]), err, () => {}, "Turn sent.");
+    expect(mocks.pay).not.toHaveBeenCalled();
+    return toasts;
+  }
+
+  it("says they aren't set up, with nothing to try again", async () => {
+    mocks.profile.mockResolvedValue({ name: "nami", displayName: "Nami" });
+    expect(await shown()).toEqual([["Turn sent. Nami isn't set up for zaps yet.", "info", undefined]]);
+  });
+
+  it.each([
+    ["is down", async () => new Response("<html>", { status: 502 })],
+    ["refuses", async () => new Response('{"status":"ERROR","reason":"no"}')],
+    ["can't be reached", async () => { throw new TypeError("Failed to fetch"); }],
+    ["answers without a way to pay", async () => new Response("{}")],
+  ])("says their wallet isn't answering when it %s", async (_case, fetch) => {
+    vi.stubGlobal("fetch", vi.fn(fetch));
+    expect(await shown()).toEqual([
+      ["Turn sent. Nami's wallet isn't answering. No sats were sent.", "info", "Try again"],
+    ]);
+  });
+
+  it("doesn't blame them when the player is offline", async () => {
+    vi.stubGlobal("navigator", { onLine: false });
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+    expect(await shown()).toEqual([
+      ["Turn sent. You seem to be offline. No sats were sent.", "info", "Try again"],
+    ]);
+  });
+
+  it("doesn't call them not set up when their profile didn't load", async () => {
+    mocks.profile.mockResolvedValue(null);
+    mocks.cached.mockReturnValue({ name: "Nami" });
+    expect(await shown()).toEqual([
+      ["Turn sent. Couldn't load Nami's profile. No sats were sent.", "info", "Try again"],
+    ]);
+  });
+
+  it("stays red when the player's own wallet can't pay", async () => {
+    serve("210n", true);
+    mocks.pay.mockRejectedValueOnce(new Error("Not enough sats"));
+    const err = await zap().catch((e: unknown) => e);
+    const toast = vi.fn();
+    showZapError(toast, err, () => {}, "Turn sent.");
+    expect(toast.mock.calls[0].slice(0, 2)).toEqual(["Zap failed: Not enough sats", "error"]);
   });
 });

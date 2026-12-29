@@ -2,6 +2,7 @@ import { useState } from "react";
 import { TbX } from "react-icons/tb";
 import { useWallet } from "../hooks/useWallet";
 import { recordZap } from "../stores/noteActionsStore";
+import { paymentErrorText, paymentErrorTone } from "../wallet/paymentOutcome";
 import AmountInput from "./AmountInput";
 
 // Sidecar's presets and limits.
@@ -39,7 +40,7 @@ export default function NoteZapForm({
   const [amount, setAmount] = useState("");
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const sats = Math.floor(Number(amount));
   const valid = Number.isFinite(sats) && sats > 0;
 
@@ -85,7 +86,7 @@ export default function NoteZapForm({
       onZapped?.(sats, trimmedMessage);
       onDone();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Zap failed");
+      setError(err ?? "Zap failed");
       setSending(false);
     }
   };
@@ -135,7 +136,11 @@ export default function NoteZapForm({
         disabled={sending}
         onChange={(event) => setMessage(event.target.value)}
       />
-      {error && <p className="note-zap-error">{error}</p>}
+      {error !== null && (
+        <p className={paymentErrorTone(error) === "error" ? "note-zap-error" : "note-zap-note"}>
+          {paymentErrorText(error)}
+        </p>
+      )}
       <button type="submit" className="note-zap-send" disabled={!valid || sending}>
         {sending
           ? `Zapping ${sats.toLocaleString()} sats…`

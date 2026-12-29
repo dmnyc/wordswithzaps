@@ -97,9 +97,9 @@ The dev server has pages that render real components with fake data. They're lef
 
 ### Dictionary
 
-The app uses `public/dictionaries/wwzwords1.txt`, a word list with game-specific additions like NOSTR, PUBKEY, and ZAP.
+The app uses `src/dictionaries/wwzwords1.txt`, a word list with game-specific additions like NOSTR, PUBKEY, and ZAP.
 
-To use a different list, set `VITE_DICTIONARY_URL` or add one of these files to `public/dictionaries/`: `sowpods.txt`, `csw21.txt`, `nwl2023.txt`, `twl06.txt`. If none can be loaded, the app falls back to a small built-in list meant for testing.
+To use a different list, set `VITE_DICTIONARY_URL`. The app keeps trying until the list loads.
 
 ## Project layout
 

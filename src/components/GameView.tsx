@@ -93,6 +93,7 @@ import {
   PaymentUnconfirmedError,
   paymentErrorText,
   paymentErrorTone,
+  cantTakeZaps,
   showZapError,
   type ShowToast,
 } from "../wallet/paymentOutcome";
@@ -287,6 +288,7 @@ export function GameView({
     null,
   );
   const [profilePicture, setProfilePicture] = useState<string | null>(null);
+  const [opponentNoZaps, setOpponentNoZaps] = useState(false);
   const opponentPicture = isPractice
     ? getComputerPicture(activePracticeDifficulty)
     : profilePicture;
@@ -618,6 +620,19 @@ export function GameView({
     showGameOverModal,
   ]);
 
+  // They may have set up a wallet since the game was opened.
+  useEffect(() => {
+    if (!opponentNoZaps || !opponentPubkey) return;
+    if (!showZapModal && !showNudgeModal && !showGameOverModal) return;
+    let live = true;
+    fetchProfile(opponentPubkey)
+      .then((profile) => live && setOpponentNoZaps(cantTakeZaps(profile)))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [opponentNoZaps, opponentPubkey, showZapModal, showNudgeModal, showGameOverModal]);
+
   const gameEndStats = useMemo(() => {
     if (!gameState || gameState.meta.status === "active") return null;
     return computeGameEndStats(gameState.scoring.history, myPubkey);
@@ -653,6 +668,7 @@ export function GameView({
     if (isPractice || !opponentPubkey) {
       setOpponentDisplayName(null);
       setProfilePicture(null);
+      setOpponentNoZaps(false);
       return;
     }
     fetchProfile(opponentPubkey)
@@ -660,6 +676,7 @@ export function GameView({
         if (canceled) return;
         setOpponentDisplayName(profile?.displayName || profile?.name || null);
         setProfilePicture(profile?.picture || null);
+        setOpponentNoZaps(cantTakeZaps(profile));
       })
       .catch(() => {
         if (!canceled) {
@@ -1522,6 +1539,8 @@ export function GameView({
       // The zap (if applicable); it's sent once the post is out, below
       const willZap =
         !zapsDisabled && options.zapAmount > 0 && isWalletConnected && Boolean(opponentPubkey);
+      // Said once: on another try the turn is old news.
+      let lead: string | undefined = "Turn sent.";
       const sendZap = async (invoice?: string): Promise<void> => {
         if (!opponentPubkey) return;
         try {
@@ -1536,7 +1555,8 @@ export function GameView({
           });
         } catch (err) {
           console.warn("Zap failed:", err);
-          showZapError(onToast, err, sendZap);
+          showZapError(onToast, err, sendZap, lead);
+          lead = undefined;
           return;
         }
         if (opponentThreadEventId && myPubkey) {
@@ -1727,31 +1747,34 @@ export function GameView({
   const handleSendGgZap = useCallback(
     async (amount: number) => {
       if (!isWalletConnected || !opponentPubkey) return;
-      try {
-        const message = formatTurnZapComment("Words With Zaps: GG!", gameLink);
-        const opponentThreadEventId = getFreshOpponentZapTarget({
-          thread: gameThread,
-          opponentPubkey,
-          myPubkey,
-          alreadyZappedEventIds: getNoteActions(myPubkey).zaps,
-        });
-        await zapUser({
-          recipientPubkey: opponentPubkey,
-          amountSats: amount,
-          gameId,
-          gameAddress,
-          eventId: opponentThreadEventId,
-          moveDescription: message,
-        });
+      const opponentThreadEventId = getFreshOpponentZapTarget({
+        thread: gameThread,
+        opponentPubkey,
+        myPubkey,
+        alreadyZappedEventIds: getNoteActions(myPubkey).zaps,
+      });
+      const sendZap = async (invoice?: string): Promise<void> => {
+        try {
+          await zapUser({
+            recipientPubkey: opponentPubkey,
+            amountSats: amount,
+            gameId,
+            gameAddress,
+            eventId: opponentThreadEventId,
+            moveDescription: formatTurnZapComment("Words With Zaps: GG!", gameLink),
+            invoice,
+          });
+        } catch (err) {
+          showZapError(onToast, err, sendZap);
+          return;
+        }
         if (opponentThreadEventId && myPubkey) {
           recordZap(myPubkey, opponentThreadEventId, amount);
         }
         triggerZapAnimation();
         onToast?.(`Sent ${amount} sat${amount === 1 ? "" : "s"}!`, "success");
-      } catch (err) {
-        onToast?.(paymentErrorText(err, "GG zap failed"), paymentErrorTone(err));
-        throw err;
-      }
+      };
+      await sendZap();
     },
     [
       gameId,
@@ -2506,23 +2529,24 @@ export function GameView({
             isPractice
               ? undefined
               : (pubkey, amount, message) => {
-                  zapUser({
-                    recipientPubkey: pubkey,
-                    amountSats: amount,
-                    gameId,
-                    gameAddress,
-                    moveDescription: message,
-                  })
-                    .then(() => {
-                      triggerZapAnimation();
-                      onToast?.(
-                        `Sent ${amount} sat${amount === 1 ? "" : "s"}!`,
-                        "success",
-                      );
+                  const sendZap = (invoice?: string): Promise<void> =>
+                    zapUser({
+                      recipientPubkey: pubkey,
+                      amountSats: amount,
+                      gameId,
+                      gameAddress,
+                      moveDescription: message,
+                      invoice,
                     })
-                    .catch((err) => {
-                      onToast?.(paymentErrorText(err), paymentErrorTone(err));
-                    });
+                      .then(() => {
+                        triggerZapAnimation();
+                        onToast?.(
+                          `Sent ${amount} sat${amount === 1 ? "" : "s"}!`,
+                          "success",
+                        );
+                      })
+                      .catch((err) => showZapError(onToast, err, sendZap));
+                  void sendZap();
                 }
           }
           onOpenWalletSettings={isPractice ? undefined : onOpenWalletSettings}
@@ -2629,6 +2653,7 @@ export function GameView({
         }
         isLoading={isLoading}
         isMyTurn={isMyTurn}
+        waitingForWords={!wordsLoaded && pendingPlacements.length > 0}
         gameOver={gameState.meta.status !== "active"}
         playAgainLabel={isPractice ? "Play Again" : rematchLabel}
         playAgainBusy={rematchBusy}
@@ -2690,6 +2715,7 @@ export function GameView({
           updatedAt={lastMoveUpdatedAt}
           decay={opponentDecay}
           walletConnected={isWalletConnected}
+          opponentNoZaps={opponentNoZaps}
           gameThread={gameThread}
           loadingThread={loadingGameThread}
           cooldownRemainingMs={opponentNudgeCooldownMs}
@@ -2732,6 +2758,7 @@ export function GameView({
           opponentPubkey={opponentPubkey || undefined}
           myPubkey={myPubkey}
           walletConnected={isWalletConnected}
+          opponentNoZaps={opponentNoZaps}
           zapsDisabled={zapsDisabled}
           shareText={shareText}
           defaultZapMemo={defaultZapMemo}
@@ -2804,6 +2831,7 @@ export function GameView({
           onOpenPrizeTiles={onOpenPrizeTiles}
           opponentLabel={opponentLabel}
           walletConnected={isPractice ? false : isWalletConnected}
+          opponentNoZaps={opponentNoZaps}
           winner={devOverride?.winner ?? gameState.meta.winner}
           myPubkey={myPubkey}
           gameStatus={devOverride?.status ?? gameState.meta.status}
@@ -2874,6 +2902,7 @@ export function GameView({
           opponentName={opponentLabel}
           animationOnly={isPractice}
           walletConnected={isWalletConnected}
+          opponentNoZaps={opponentNoZaps}
           gameLink={gameLink}
           onZap={handleCongratsZap}
           onDone={closeOpponentMove}

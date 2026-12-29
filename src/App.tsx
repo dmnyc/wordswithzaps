@@ -13,7 +13,7 @@ import { inviterInUrl, isInvitePath, keyOfName, keyOfNpub } from "./utils/invite
 import { nip19 } from "nostr-tools";
 import { useNostr } from "./hooks/useNostr";
 import { useWallet } from "./hooks/useWallet";
-import { getDictionary } from "./engine/Dictionary";
+import { loadWordList } from "./engine/loadWordList";
 import { fetchGamePlayers, loadCachedGames } from "./nostr/games";
 import { fetchProfile, normalizePubkey } from "./nostr/profiles";
 import type { ShowToast, ToastAction, ToastTone } from "./wallet/paymentOutcome";
@@ -132,7 +132,6 @@ function App() {
   const [screen, setScreen] = useState<Screen>("login");
   const [gameSession, setGameSession] = useState<GameSession | null>(null);
   const [, setDictionaryLoaded] = useState(false);
-  const [dictionaryError, setDictionaryError] = useState<string | null>(null);
   const [prefillGameId, setPrefillGameId] = useState<string | null>(null);
   const [prefillHintPubkey, setPrefillHintPubkey] = useState<string | null>(
     null,
@@ -366,96 +365,9 @@ function App() {
 
   useEffect(() => startUpdateChecks(), []);
 
-  // Load dictionary on mount
+  // Load the word list, then draw again so a word waiting on the board is checked.
   useEffect(() => {
-    const loadDictionary = async () => {
-      try {
-        const dict = getDictionary();
-        if (!dict.isLoaded()) {
-          const candidates = [
-            import.meta.env.VITE_DICTIONARY_URL,
-            "/dictionaries/wwzwords1.txt",
-            "/dictionaries/sowpods.txt",
-            "/dictionaries/csw21.txt",
-            "/dictionaries/nwl2023.txt",
-            "/dictionaries/twl06.txt",
-          ].filter(Boolean) as string[];
-
-          let loadedFrom: string | null = null;
-          let lastError: Error | null = null;
-
-          for (const url of candidates) {
-            try {
-              await dict.loadFromUrl(url);
-              loadedFrom = url;
-              break;
-            } catch (err) {
-              lastError = err instanceof Error ? err : new Error(String(err));
-            }
-          }
-
-          if (!loadedFrom) {
-            throw (
-              lastError ||
-              new Error("No dictionary file found in /public/dictionaries")
-            );
-          }
-        }
-        setDictionaryLoaded(true);
-      } catch (err) {
-        console.warn("Failed to load dictionary:", err);
-        // Load a minimal dictionary for testing
-        const dict = getDictionary();
-        dict.loadWords([
-          "CAT",
-          "CATS",
-          "DOG",
-          "DOGS",
-          "HAT",
-          "HATS",
-          "BAT",
-          "BATS",
-          "RAT",
-          "RATS",
-          "MAT",
-          "MATS",
-          "SAT",
-          "AT",
-          "IT",
-          "IS",
-          "AS",
-          "THE",
-          "AND",
-          "FOR",
-          "ARE",
-          "BUT",
-          "NOT",
-          "YOU",
-          "ALL",
-          "WORD",
-          "WORDS",
-          "PLAY",
-          "PLAYS",
-          "GAME",
-          "GAMES",
-          "QUIZ",
-          "QUIZZES",
-          "JAZZ",
-          "FIZZ",
-          "BUZZ",
-          "PA",
-          "PAR",
-          "PAIR",
-          "PAIRS",
-        ]);
-        setDictionaryLoaded(true);
-        setDictionaryError(
-          "Using limited dictionary. Add a word list file to /public/dictionaries/ (sowpods.txt, csw21.txt, nwl2023.txt, or twl06.txt).",
-        );
-      }
-    };
-
-    loadDictionary();
+    void loadWordList().then(() => setDictionaryLoaded(true));
   }, []);
 
   // Update screen based on connection status
@@ -984,10 +896,6 @@ function App() {
 
   return (
     <div className={`app ${screen === "game" ? "game-mode" : ""}`}>
-      {dictionaryError && (
-        <div className="dictionary-warning">{dictionaryError}</div>
-      )}
-
       {screen === "login" && (
         <LoginScreen
           onConnected={handleConnected}
