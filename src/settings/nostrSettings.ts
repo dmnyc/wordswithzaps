@@ -2,10 +2,17 @@
  * NIP-78 Settings Storage
  *
  * Syncs user preferences to Nostr relays using kind 30078 (addressable events).
- * Settings are encrypted for privacy and synced across devices.
+ * Settings are synced across devices. They are not encrypted.
  */
 
-import { getNDK, getCurrentUser, createEvent } from "../nostr/client";
+import {
+  createEvent,
+  fetchEvents,
+  getCurrentUser,
+  getDiscoveryRelayUrls,
+  getNDK,
+} from "../nostr/client";
+import { signerConfirmed } from "../nostr/signerCheck";
 
 const APP_IDENTIFIER = "wordswithzaps/settings";
 const KIND_APP_DATA = 30078;
@@ -39,7 +46,7 @@ const DEFAULT_SETTINGS: UserSettings = {
   saveShareSetting: true,
   zapNudgeDefaultAmount: 0,
   balanceHidden: false,
-  publishToLeaderboard: false,
+  publishToLeaderboard: true,
   zapAnimation: true,
   moveCards: true,
   turnScreen: true,
@@ -61,54 +68,55 @@ let syncTimer: ReturnType<typeof setTimeout> | null = null;
 let syncInFlight: Promise<void> | null = null;
 let lastPublishedCreatedAt = 0;
 
-/**
- * Fetch user settings from relays
- */
-export async function fetchSettingsFromRelays(): Promise<UserSettings | null> {
-  const ndk = getNDK();
-  const user = getCurrentUser();
+const READ_TIMEOUT_MS = 8000;
+/** This many relays must say they have nothing before we believe it. */
+const ENOUGH_ANSWERS = 2;
+const RETRY_MS = 30_000;
 
-  if (!ndk || !user?.pubkey) {
-    return null;
-  }
+type RelayRead =
+  | { state: "found"; settings: UserSettings }
+  /** Relays answered: this account has no saved settings. */
+  | { state: "none" }
+  /** Too few answered to tell, so nothing may be written over what's there. */
+  | { state: "unknown" };
 
+async function readRelaySettings(pubkey: string): Promise<RelayRead> {
   try {
-    const filter = {
-      kinds: [KIND_APP_DATA],
-      authors: [user.pubkey],
-      "#d": [APP_IDENTIFIER],
-      limit: 1,
-    };
-
-    const events = await ndk.fetchEvents(filter);
-    const eventsArray = Array.from(events);
-
-    if (eventsArray.length === 0) {
-      return null;
-    }
-
-    // Get the most recent event
-    const latestEvent = eventsArray.sort(
-      (a, b) => (b.created_at || 0) - (a.created_at || 0),
-    )[0];
-
-    // Parse content as JSON
-    const settings = JSON.parse(latestEvent.content) as Partial<UserSettings>;
+    let answered = 0;
+    const events = await fetchEvents(
+      { kinds: [KIND_APP_DATA], authors: [pubkey], "#d": [APP_IDENTIFIER] },
+      {
+        relayUrls: await getDiscoveryRelayUrls([pubkey]),
+        timeoutMs: READ_TIMEOUT_MS,
+        waitForAllRelays: true,
+        graceAfterFirstAnswerMs: 2500,
+        onAnswered: (urls) => (answered = urls.size),
+      },
+    );
+    const latest = events.sort((a, b) => (b.created_at || 0) - (a.created_at || 0))[0];
+    if (!latest) return { state: answered >= ENOUGH_ANSWERS ? "none" : "unknown" };
 
     // Track the latest timestamp we've seen so future publishes always sort newer.
-    if (latestEvent.created_at && latestEvent.created_at > lastPublishedCreatedAt) {
-      lastPublishedCreatedAt = latestEvent.created_at;
+    if (getCurrentUser()?.pubkey === pubkey) {
+      lastPublishedCreatedAt = Math.max(lastPublishedCreatedAt, latest.created_at || 0);
     }
-
+    const settings = JSON.parse(latest.content) as Partial<UserSettings>;
     // Merge with defaults to handle missing fields
-    return {
-      ...DEFAULT_SETTINGS,
-      ...settings,
-    };
+    return { state: "found", settings: { ...DEFAULT_SETTINGS, ...settings } };
   } catch (error) {
     console.error("[NostrSettings] Failed to fetch settings:", error);
-    return null;
+    return { state: "unknown" };
   }
+}
+
+/**
+ * Fetch user settings from relays. Null when there are none or it can't tell.
+ */
+export async function fetchSettingsFromRelays(): Promise<UserSettings | null> {
+  const pubkey = getCurrentUser()?.pubkey;
+  if (!pubkey) return null;
+  const read = await readRelaySettings(pubkey);
+  return read.state === "found" ? read.settings : null;
 }
 
 /**
@@ -116,11 +124,13 @@ export async function fetchSettingsFromRelays(): Promise<UserSettings | null> {
  */
 export async function saveSettingsToRelays(
   settings: UserSettings,
+  /** Whose settings these are: not saved if the account changed meanwhile. */
+  owner: string | undefined = getCurrentUser()?.pubkey,
 ): Promise<boolean> {
   const ndk = getNDK();
   const user = getCurrentUser();
 
-  if (!ndk || !user?.pubkey) {
+  if (!ndk || !user?.pubkey || user.pubkey !== owner) {
     console.warn("[NostrSettings] Cannot save: not logged in");
     return false;
   }
@@ -139,11 +149,14 @@ export async function saveSettingsToRelays(
 
     event.ndk = ndk;
     await event.sign();
+    if (getCurrentUser()?.pubkey !== owner) return false;
     await event.publish();
 
     // Update cache
-    cachedSettings = settings;
-    lastFetchTime = Date.now();
+    if (getCurrentUser()?.pubkey === owner) {
+      cachedSettings = settings;
+      lastFetchTime = Date.now();
+    }
 
     console.log("[NostrSettings] Settings saved to relays");
     return true;
@@ -195,15 +208,28 @@ export async function flushPendingSettingsSync(): Promise<void> {
     return;
   }
 
+  const owner = getCurrentUser()?.pubkey;
+  if (!owner) return;
+
   const run = async () => {
     while (Object.keys(pendingUpdates).length > 0) {
       const batch = pendingUpdates;
       pendingUpdates = {};
 
-      const base =
-        cachedSettings && Date.now() - lastFetchTime < CACHE_TTL_MS
-          ? cachedSettings
-          : (await fetchSettingsFromRelays()) ?? getLocalSettings();
+      let base = getLocalSettings();
+      if (cachedSettings && Date.now() - lastFetchTime < CACHE_TTL_MS) {
+        base = cachedSettings;
+      } else {
+        const read = await readRelaySettings(owner);
+        // Signed out or switched: these changes were the other account's.
+        if (getCurrentUser()?.pubkey !== owner) return;
+        if (read.state === "unknown") {
+          pendingUpdates = { ...batch, ...pendingUpdates };
+          scheduleRelaySync(RETRY_MS);
+          return;
+        }
+        if (read.state === "found") base = read.settings;
+      }
 
       const updated: UserSettings = {
         ...base,
@@ -215,7 +241,7 @@ export async function flushPendingSettingsSync(): Promise<void> {
       cachedSettings = updated;
       lastFetchTime = Date.now();
 
-      await saveSettingsToRelays(updated).catch((error) => {
+      await saveSettingsToRelays(updated, owner).catch((error) => {
         console.error("[NostrSettings] Background sync failed:", error);
       });
     }
@@ -227,14 +253,14 @@ export async function flushPendingSettingsSync(): Promise<void> {
   await syncInFlight;
 }
 
-function scheduleRelaySync(): void {
+function scheduleRelaySync(delayMs = RELAY_SYNC_DEBOUNCE_MS): void {
   if (syncTimer !== null) {
     clearTimeout(syncTimer);
   }
   syncTimer = setTimeout(() => {
     syncTimer = null;
     void flushPendingSettingsSync();
-  }, RELAY_SYNC_DEBOUNCE_MS);
+  }, delayMs);
 }
 
 /**
@@ -257,11 +283,16 @@ export async function updateSetting<K extends keyof UserSettings>(
 export async function syncSettingsOnLogin(): Promise<void> {
   const user = getCurrentUser();
   if (!user?.pubkey) return;
+  const pubkey = user.pubkey;
+  switchSettingsTo(pubkey);
 
   // First, try to fetch from relays
-  const relaySettings = await fetchSettingsFromRelays();
+  const read = await readRelaySettings(pubkey);
+  // Signed out or switched while the relays were answering.
+  if (getCurrentUser()?.pubkey !== pubkey) return;
 
-  if (relaySettings) {
+  if (read.state === "found") {
+    const relaySettings = read.settings;
     // Merge dismissed games: union of local + relay so locally-dismissed
     // games aren't lost if the relay version is stale. Also preserve any
     // pending local updates made while login sync was in flight.
@@ -285,16 +316,74 @@ export async function syncSettingsOnLogin(): Promise<void> {
     console.log("[NostrSettings] Synced settings from relays");
 
     // Push merged dismissed list back to relays if it grew
-    if (mergedDismissed.length > (relaySettings.dismissedGames || []).length) {
-      saveSettingsToRelays(merged).catch((error) => {
+    if (
+      mergedDismissed.length > (relaySettings.dismissedGames || []).length &&
+      (await signerConfirmed(pubkey))
+    ) {
+      saveSettingsToRelays(merged, pubkey).catch((error) => {
         console.error("[NostrSettings] Failed to push merged dismissed games:", error);
       });
     }
-  } else {
+  } else if (read.state === "none" && (await signerConfirmed(pubkey))) {
     // No relay settings - push local settings to relays
     const localSettings = { ...getLocalSettings(), ...pendingUpdates };
-    await saveSettingsToRelays(localSettings);
+    await saveSettingsToRelays(localSettings, pubkey);
     console.log("[NostrSettings] Pushed local settings to relays");
+  }
+}
+
+const OWNER_KEY = "wwz_settings_owner";
+const SET_ASIDE_PREFIX = "wwz_settings_";
+const SETTING_KEYS = [
+  "wordswithzaps_disable_gameplay_zaps",
+  "wordswithzaps_share_to_nostr_default",
+  "wordswithzaps_share_method_default",
+  "wordswithzaps_save_share_setting",
+  "wordswithzaps_zap_nudge_default_amount",
+  "wordswithzaps_balance_hidden",
+  "wordswithzaps_publish_leaderboard",
+  "wordswithzaps_zap_animation",
+  "wordswithzaps_move_cards",
+  "wordswithzaps_turn_screen",
+  "wordswithzaps_nostr_client",
+  "wwz_dismissed_games",
+];
+
+let onReplaced = () => {};
+/** Called when the settings on this device were swapped for another account's. */
+export function onSettingsReplaced(listener: () => void): void {
+  onReplaced = listener;
+}
+
+/**
+ * Settings live under the same names whoever is signed in. When it's someone
+ * else than last time, put the last account's aside and bring this one's back.
+ */
+function switchSettingsTo(pubkey: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const owner = localStorage.getItem(OWNER_KEY);
+    if (owner === pubkey) return;
+    if (owner) {
+      const theirs: Record<string, string> = {};
+      for (const key of SETTING_KEYS) {
+        const value = localStorage.getItem(key);
+        if (value !== null) theirs[key] = value;
+      }
+      localStorage.setItem(SET_ASIDE_PREFIX + owner, JSON.stringify(theirs));
+      const mine = JSON.parse(localStorage.getItem(SET_ASIDE_PREFIX + pubkey) ?? "{}") as Record<
+        string,
+        string
+      >;
+      for (const key of SETTING_KEYS) {
+        if (typeof mine[key] === "string") localStorage.setItem(key, mine[key]);
+        else localStorage.removeItem(key);
+      }
+    }
+    localStorage.setItem(OWNER_KEY, pubkey);
+    if (owner) onReplaced();
+  } catch {
+    // Ignore storage errors
   }
 }
 
@@ -326,7 +415,7 @@ function getLocalSettings(): UserSettings {
       balanceHidden:
         localStorage.getItem("wordswithzaps_balance_hidden") === "true",
       publishToLeaderboard:
-        localStorage.getItem("wordswithzaps_publish_leaderboard") === "true",
+        localStorage.getItem("wordswithzaps_publish_leaderboard") !== "false",
       zapAnimation:
         localStorage.getItem("wordswithzaps_zap_animation") !== "false",
       moveCards: localStorage.getItem("wordswithzaps_move_cards") !== "false",

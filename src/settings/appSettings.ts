@@ -1,4 +1,4 @@
-import { updateSetting } from "./nostrSettings";
+import { onSettingsReplaced, updateSetting } from "./nostrSettings";
 import { DEFAULT_NOSTR_CLIENT_ID, NOSTR_CLIENTS } from "../utils/nostrClients";
 
 const DISMISSED_GAMES_KEY = "wwz_dismissed_games";
@@ -49,6 +49,8 @@ function notifyListeners() {
     }
   });
 }
+
+onSettingsReplaced(notifyListeners);
 
 export function getDisableGameplayZaps(): boolean {
   if (typeof window === "undefined") return DEFAULT_DISABLE_GAMEPLAY_ZAPS;

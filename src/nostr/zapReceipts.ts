@@ -8,9 +8,11 @@
 
 import type { NDKEvent, NDKFilter } from "@nostr-dev-kit/ndk";
 import { fetchEvents, getDiscoveryRelayUrls, subscribeToEvents } from "./client";
-import { addNotification, setNotificationsSyncing } from "../stores/notificationStore";
+import { addNotification, openNotifications, setNotificationsSyncing } from "../stores/notificationStore";
 import { clearModeration, loadModeration } from "../stores/moderationStore";
 import { findGameIdForThreadRoot } from "./share";
+import { isGenuineReceipt } from "./zapProviders";
+import { readZapRequest } from "./zapRequest";
 import { gameAddressOf, gameIdFromAddress, isRelayHint, rootOf } from "./threadReply";
 
 type Unsub = { unsubscribe: () => void };
@@ -38,6 +40,7 @@ function once(fn: () => void): () => void {
 /** Start notification subscriptions for the signed-in user. */
 export function startSubscriptions(userPubkey: string): void {
   stopSubscriptions();
+  openNotifications(userPubkey);
   processedIds.clear();
   // The bell shows loading placeholders until both first fetches finish
   // (or give up), so an empty list isn't mistaken for "no notifications".
@@ -187,13 +190,11 @@ function subscribeZapReceipts(userPubkey: string, onFetched?: () => void): Unsub
     if (processedIds.has(event.id)) return;
     processedIds.add(event.id);
 
-    try {
-      const descriptionTag = event.tags.find((t) => t[0] === "description");
-      if (!descriptionTag?.[1]) return;
-
-      const zapRequest = JSON.parse(descriptionTag[1]);
-      const senderPubkey = zapRequest.pubkey;
-      if (!senderPubkey || senderPubkey === userPubkey) return;
+    const zapRequest = readZapRequest(event.tags);
+    if (!zapRequest || zapRequest.pubkey === userPubkey) return;
+    const mine = session;
+    void isGenuineReceipt(event).then((genuine) => {
+      if (!genuine || mine !== session) return;
 
       // Extract amount from bolt11
       let amountSats: number | undefined;
@@ -204,24 +205,21 @@ function subscribeZapReceipts(userPubkey: string, onFetched?: () => void): Unsub
 
       // Fall back to zap request amount tag
       if (!amountSats) {
-        const amountTag = zapRequest.tags?.find(
-          (t: string[]) => t[0] === "amount",
-        );
+        const amountTag = zapRequest.tags.find((t) => t[0] === "amount");
         if (amountTag?.[1]) {
-          amountSats = Math.floor(parseInt(amountTag[1], 10) / 1000);
+          amountSats = Math.floor(parseInt(amountTag[1], 10) / 1000) || undefined;
         }
       }
 
       const zapComment = zapRequest.content || undefined;
       // Zaps sent from a game carry the game's address (an `a` tag).
       const gameAddress =
-        gameAddressOf(event.tags) ??
-        gameAddressOf(Array.isArray(zapRequest.tags) ? zapRequest.tags : []);
+        gameAddressOf(event.tags) ?? gameAddressOf(zapRequest.tags);
 
       addNotification({
         id: `zap_${event.id}`,
         type: "zap",
-        fromPubkey: senderPubkey,
+        fromPubkey: zapRequest.pubkey,
         content: zapComment,
         amount: amountSats,
         createdAt: event.created_at || Math.floor(Date.now() / 1000),
@@ -229,13 +227,9 @@ function subscribeZapReceipts(userPubkey: string, onFetched?: () => void): Unsub
         gameAddress,
         gameId: gameIdFromAddress(gameAddress),
         // The zapped note's thread and hashtags, for mute matching.
-        tags: Array.isArray(zapRequest.tags)
-          ? replyTagsOf(zapRequest.tags).filter((t) => t[0] !== "p")
-          : undefined,
+        tags: replyTagsOf(zapRequest.tags).filter((t) => t[0] !== "p"),
       });
-    } catch {
-      // Ignore malformed zap receipts
-    }
+    });
   }, onFetched);
 }
 

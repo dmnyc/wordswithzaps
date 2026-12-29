@@ -6,10 +6,11 @@ import {
   zapsOutsidePosts,
 } from "../../src/nostr/gameZapTotals";
 import type { LocalZapMeta } from "../../src/wallet/zapHistory";
+import { person, zapRequest } from "../helpers/zaps";
 
-const A = "a".repeat(64);
-const B = "b".repeat(64);
-const C = "c".repeat(64);
+const people = [person(1), person(2), person(3)];
+const [A, B, C] = people.map((p) => p.pubkey);
+const by = (pubkey: string) => people.find((p) => p.pubkey === pubkey)!;
 
 function receipt(
   id: string,
@@ -23,7 +24,7 @@ function receipt(
     tags: [
       ["p", recipient],
       ["bolt11", invoice],
-      ["description", JSON.stringify({ pubkey: sender, tags: [["p", recipient], ...extraReqTags] })],
+      ["description", zapRequest(by(sender), recipient, { tags: extraReqTags })],
     ],
   };
 }
@@ -55,6 +56,15 @@ describe("summarizeGameZaps", () => {
         receipt("4", A, A, "lnbc1u1eee"), // self
         receipt("5", A, C, "lnbc1u1fff"), // to someone else
         { id: "6", tags: [["description", "not json"]] },
+        // Nobody signed this, so it isn't from A.
+        {
+          id: "7",
+          tags: [
+            ["p", B],
+            ["bolt11", "lnbc9u1ggg"],
+            ["description", JSON.stringify({ kind: 9734, pubkey: A, content: "", tags: [["p", B]] })],
+          ],
+        },
       ],
       [A, B],
     );
@@ -92,13 +102,13 @@ describe("summarizeGameZaps", () => {
 });
 
 describe("zaps in the game thread", () => {
-  const withRequest = (id: string, req: Record<string, unknown>, tags: string[][] = []) => ({
+  const withRequest = (id: string, req: { content?: string; created_at?: number }, tags: string[][] = []) => ({
     id,
     created_at: 999,
     tags: [
       ["p", B],
       ["bolt11", `lnbc1u1${id}`],
-      ["description", JSON.stringify({ pubkey: A, tags, ...req })],
+      ["description", zapRequest(by(A), B, { tags, ...req })],
     ],
   });
 
@@ -107,11 +117,10 @@ describe("zaps in the game thread", () => {
       [
         withRequest("late", { created_at: 20, content: " Nice! " }, [["e", "post1"]]),
         withRequest("early", { created_at: 10 }),
-        withRequest("undated", {}),
       ],
       [A, B],
     );
-    expect(zaps.map((z) => z.id)).toEqual(["early", "late", "undated"]);
+    expect(zaps.map((z) => z.id)).toEqual(["early", "late"]);
     expect(zaps[1]).toMatchObject({
       sender: A,
       recipient: B,
@@ -120,7 +129,6 @@ describe("zaps in the game thread", () => {
       createdAt: 20,
       noteIds: ["post1"],
     });
-    expect(zaps[2].createdAt).toBe(999);
   });
 
   it("gives a line only to zaps that aren't on a post shown in the thread", () => {

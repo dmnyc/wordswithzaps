@@ -8,6 +8,8 @@
  */
 
 import { fetchEvents, getDiscoveryRelayUrls } from "./client";
+import { withoutFakeZaps } from "./zapProviders";
+import { readZapRequest } from "./zapRequest";
 import { getGameThreadAddress, type GameThreadContext } from "./share";
 import {
   extractBolt11AmountSats,
@@ -71,16 +73,9 @@ interface LocalZaps {
 
 /** Sender, recipient and amount of a receipt, or null when it can't be read. */
 export function readGameZapReceipt(event: ReceiptLike): CountedZap | null {
-  const desc = event.tags.find((t) => t[0] === "description")?.[1];
-  if (!desc) return null;
-  let zapReq: { pubkey?: unknown; tags?: unknown; content?: unknown; created_at?: unknown };
-  try {
-    zapReq = JSON.parse(desc);
-  } catch {
-    return null;
-  }
-  if (typeof zapReq.pubkey !== "string") return null;
-  const reqTags = Array.isArray(zapReq.tags) ? (zapReq.tags as string[][]) : [];
+  const zapReq = readZapRequest(event.tags);
+  if (!zapReq) return null;
+  const reqTags = zapReq.tags;
 
   const invoice = event.tags.find((t) => t[0] === "bolt11")?.[1]?.trim().toLowerCase();
   let sats = extractBolt11AmountSats(invoice);
@@ -96,10 +91,10 @@ export function readGameZapReceipt(event: ReceiptLike): CountedZap | null {
   const noteIds = [...event.tags, ...reqTags].filter((t) => t[0] === "e" && t[1]).map((t) => t[1]);
   return {
     id: event.id,
-    comment: typeof zapReq.content === "string" ? zapReq.content.trim() || undefined : undefined,
-    createdAt: typeof zapReq.created_at === "number" ? zapReq.created_at : event.created_at,
+    comment: zapReq.content.trim() || undefined,
+    createdAt: zapReq.created_at,
     noteIds: Array.from(new Set(noteIds)),
-    sender: zapReq.pubkey.toLowerCase(),
+    sender: zapReq.pubkey,
     recipient: recipient?.toLowerCase(),
     sats,
     invoice: invoice || undefined,
@@ -206,7 +201,9 @@ async function fetchReceiptsAndLocal(
   const receipts = await fetchEvents(
     { kinds: [9735], "#a": [getGameThreadAddress(gameId, playerOne)], limit: 500 },
     { relayUrls, timeoutMs: 5000 },
-  ).catch(() => []);
+  )
+    .then(withoutFakeZaps)
+    .catch(() => []);
   return [
     receipts,
     [playerOne, playerTwo],

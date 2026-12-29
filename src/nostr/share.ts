@@ -1,3 +1,4 @@
+import { readZapRequest } from "./zapRequest";
 import { assertCanWritePosts } from "../stores/anonymousStore";
 import { imetaTag, type MediaAttachment } from "./moveCardPost";
 import { nip19 } from "nostr-tools";
@@ -1074,26 +1075,11 @@ export async function fetchGameZapTimestamps(
     if (!ev.id || seen.has(ev.id)) continue;
     seen.add(ev.id);
 
-    let senderPubkey = "";
-    let createdAt = ev.created_at ?? 0;
-    const descTag = ev.tags.find((t) => t[0] === "description" && t[1]);
-    if (descTag?.[1]) {
-      try {
-        const zapReq = JSON.parse(descTag[1]) as {
-          pubkey?: string;
-          created_at?: number;
-        };
-        if (typeof zapReq.pubkey === "string") {
-          senderPubkey = zapReq.pubkey.toLowerCase();
-        }
-        if (typeof zapReq.created_at === "number" && zapReq.created_at > 0) {
-          createdAt = zapReq.created_at;
-        }
-      } catch {
-        // Ignore malformed description
-      }
-    }
-    if (!senderPubkey || !createdAt || !playerSet.has(senderPubkey)) continue;
+    const request = readZapRequest(ev.tags);
+    if (!request) continue;
+    const senderPubkey = request.pubkey;
+    const createdAt = request.created_at || (ev.created_at ?? 0);
+    if (!createdAt || !playerSet.has(senderPubkey)) continue;
     results.push({ senderPubkey, createdAt });
   }
 

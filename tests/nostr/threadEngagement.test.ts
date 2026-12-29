@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nip19 } from "nostr-tools";
+import { person, zapRequest } from "../helpers/zaps";
 
 const mockCreateEvent = vi.fn();
 const mockPublishEvent = vi.fn();
@@ -29,8 +30,10 @@ import {
   publishRepost,
 } from "../../src/nostr/threadEngagement";
 
-const P1 = "a".repeat(64);
-const P2 = "b".repeat(64);
+const ONE = person(1);
+const TWO = person(2);
+const P1 = ONE.pubkey;
+const P2 = TWO.pubkey;
 const P3 = "c".repeat(64);
 const EV1 = "1".repeat(64);
 const EV2 = "2".repeat(64);
@@ -55,25 +58,13 @@ describe("threadEngagement", () => {
 
   describe("aggregateThreadEngagement", () => {
     it("aggregates reactions, zaps, and reposts per note", () => {
-      const zapReq1 = JSON.stringify({
-        kind: 9734,
-        pubkey: P2,
+      const zapReq1 = zapRequest(TWO, P1, {
         content: "Played OCEAN for 18 points!",
-        tags: [
-          ["p", P1],
-          ["e", EV1],
-          ["amount", "21000"],
-        ],
+        tags: [["e", EV1], ["amount", "21000"]],
       });
-      const zapReq2 = JSON.stringify({
-        kind: 9734,
-        pubkey: P1,
+      const zapReq2 = zapRequest(ONE, P2, {
         content: "Nice move",
-        tags: [
-          ["p", P2],
-          ["e", EV2],
-          ["amount", "50000"],
-        ],
+        tags: [["e", EV2], ["amount", "50000"]],
       });
 
       const res = aggregateThreadEngagement(

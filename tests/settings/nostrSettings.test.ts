@@ -12,12 +12,17 @@ interface PublishedEvent {
 
 const publishedEvents: PublishedEvent[] = [];
 let relayEvents: Array<{ content: string; created_at: number }> = [];
+let answering = 3;
+let me = "a".repeat(64);
 
 vi.mock("../../src/nostr/client", () => ({
-  getNDK: () => ({
-    fetchEvents: vi.fn(async () => new Set(relayEvents)),
-  }),
-  getCurrentUser: () => ({ pubkey: "a".repeat(64) }),
+  getNDK: () => ({}),
+  getDiscoveryRelayUrls: async () => [],
+  fetchEvents: async (_: unknown, options: { onAnswered: (urls: Set<string>) => void }) => {
+    options.onAnswered(new Set(Array.from({ length: answering }, (_, i) => `wss://${i}`)));
+    return [...relayEvents];
+  },
+  getCurrentUser: () => ({ pubkey: me }),
   createEvent: (kind: number, content: string, tags: string[][]) => {
     const ev: PublishedEvent = {
       kind,
@@ -44,6 +49,8 @@ import {
   setZapNudgeDefaultAmount,
   getTurnScreenEnabled,
   setTurnScreenEnabled,
+  getPublishToLeaderboard,
+  setPublishToLeaderboard,
 } from "../../src/settings/appSettings";
 
 function createMemoryStorage(): Storage {
@@ -74,6 +81,8 @@ describe("nostrSettings & zapNudgeDefaultAmount sync", () => {
   beforeEach(() => {
     publishedEvents.length = 0;
     relayEvents = [];
+    answering = 3;
+    me = "a".repeat(64);
     clearSettingsCache();
     const storage = createMemoryStorage();
     Object.defineProperty(globalThis, "localStorage", {
@@ -150,5 +159,71 @@ describe("nostrSettings & zapNudgeDefaultAmount sync", () => {
     await syncSettingsOnLogin();
 
     expect(getZapNudgeDefaultAmount()).toBe(84);
+  });
+
+  const saved = (settings: object) => [{ created_at: 1000, content: JSON.stringify(settings) }];
+
+  it("writes nothing when too few relays answered to know what's saved", async () => {
+    answering = 1;
+    await syncSettingsOnLogin();
+    setZapNudgeDefaultAmount(84);
+    await flushPendingSettingsSync();
+    expect(publishedEvents).toHaveLength(0);
+
+    // The change waits, and goes on top of what was there.
+    answering = 3;
+    relayEvents = saved({ nostrClient: "primal", zapNudgeDefaultAmount: 8 });
+    await flushPendingSettingsSync();
+    expect(JSON.parse(publishedEvents[0].content)).toMatchObject({
+      nostrClient: "primal",
+      zapNudgeDefaultAmount: 84,
+    });
+  });
+
+  it("doesn't hand one account's settings to the next, and brings them back", async () => {
+    relayEvents = saved({ zapNudgeDefaultAmount: 84, dismissedGames: ["g1"] });
+    await syncSettingsOnLogin();
+    expect(getZapNudgeDefaultAmount()).toBe(84);
+
+    clearSettingsCache();
+    me = "b".repeat(64);
+    relayEvents = [];
+    await syncSettingsOnLogin();
+    expect(getZapNudgeDefaultAmount()).toBe(0);
+    expect(publishedEvents).toHaveLength(1);
+    expect(JSON.parse(publishedEvents[0].content)).toMatchObject({
+      zapNudgeDefaultAmount: 0,
+      dismissedGames: [],
+    });
+
+    clearSettingsCache();
+    me = "a".repeat(64);
+    answering = 0;
+    await syncSettingsOnLogin();
+    expect(getZapNudgeDefaultAmount()).toBe(84);
+    expect(publishedEvents).toHaveLength(1);
+  });
+
+  it("drops a read that comes back after the account changed", async () => {
+    relayEvents = saved({ zapNudgeDefaultAmount: 84 });
+    const sync = syncSettingsOnLogin();
+    me = "b".repeat(64);
+    await sync;
+    expect(getZapNudgeDefaultAmount()).toBe(0);
+  });
+
+  it("keeps the leaderboard on until it's switched off", async () => {
+    await syncSettingsOnLogin();
+    expect(JSON.parse(publishedEvents[0].content).publishToLeaderboard).toBe(true);
+    relayEvents = saved({ nostrClient: "primal" });
+    await syncSettingsOnLogin();
+    expect(getPublishToLeaderboard()).toBe(true);
+
+    setPublishToLeaderboard(false);
+    await flushPendingSettingsSync();
+    expect(JSON.parse(publishedEvents[1].content).publishToLeaderboard).toBe(false);
+    relayEvents = saved({ publishToLeaderboard: false });
+    await syncSettingsOnLogin();
+    expect(getPublishToLeaderboard()).toBe(false);
   });
 });
