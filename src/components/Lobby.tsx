@@ -63,8 +63,8 @@ import {
 import "./Lobby.css";
 import {
   PaymentUnconfirmedError,
-  paymentErrorText,
-  paymentErrorTone,
+  showZapError,
+  type ShowToast,
 } from "../wallet/paymentOutcome";
 import { gameOfCode } from "../utils/gameCode";
 import { buildGameLink, gameIdOfLink } from "../utils/shareUrl";
@@ -75,7 +75,7 @@ interface LobbyProps {
   onRematch?: (finishedGameId: string, opponentPubkey: string) => Promise<void>;
   onStartPractice?: (difficulty: PracticeDifficulty) => void;
   onResumePractice?: (session: PracticeSessionData) => void;
-  onToast?: (message: string, tone?: "success" | "error" | "info") => void;
+  onToast?: ShowToast;
   onZapSent?: () => void;
   onOpenWallet?: () => void;
   /** Set while playing anonymously. */
@@ -662,6 +662,12 @@ export function Lobby({
       }
 
       let anySucceeded = false;
+      let settled = false;
+      const nudged = () => {
+        anySucceeded = true;
+        // On another try, the wait before the next nudge was already lifted.
+        if (settled) recordUserNudge(user?.pubkey, opponentPubkey);
+      };
 
       const opponentThreadEventId = getFreshOpponentZapTarget({
         thread: nudgeGameThread,
@@ -670,7 +676,7 @@ export function Lobby({
         alreadyZappedEventIds: getNoteActions(user?.pubkey).zaps,
       });
 
-      const sendZap = () =>
+      const sendZap = (invoice?: string): Promise<void> =>
         zapUser({
           recipientPubkey: opponentPubkey,
           amountSats: options.zapAmount,
@@ -680,9 +686,10 @@ export function Lobby({
             : undefined,
           eventId: opponentThreadEventId,
           moveDescription: options.zapComment,
+          invoice,
         })
           .then(() => {
-            anySucceeded = true;
+            nudged();
             if (opponentThreadEventId && user?.pubkey) {
               recordZap(user.pubkey, opponentThreadEventId, options.zapAmount);
             }
@@ -694,8 +701,8 @@ export function Lobby({
           })
           .catch((err) => {
             // It may still arrive: the wait before the next nudge stays.
-            if (err instanceof PaymentUnconfirmedError) anySucceeded = true;
-            onToast?.(paymentErrorText(err), paymentErrorTone(err));
+            if (err instanceof PaymentUnconfirmedError) nudged();
+            showZapError(onToast, err, sendZap);
           });
 
       const hadExistingThread = Boolean(nudgeGameThread);
@@ -745,6 +752,7 @@ export function Lobby({
       if (sharePromise) promises.push(sharePromise);
       if (promises.length > 0) {
         void Promise.allSettled(promises).then(() => {
+          settled = true;
           if (!anySucceeded) {
             clearUserNudge(user?.pubkey, opponentPubkey);
           }

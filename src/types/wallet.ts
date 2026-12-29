@@ -78,6 +78,8 @@ export interface ZapParams {
   gameAddress?: string;
   /** A note being zapped (a game thread post), tagged with `e`. */
   eventId?: string;
+  /** From a try that failed: pay this again rather than ask for a new one. */
+  invoice?: string;
 }
 
 export interface WalletProvider {

@@ -22,6 +22,7 @@ vi.mock("../../src/nostr/client", async (importOriginal) => ({
 }));
 
 import { sendPayment, zapUser } from "../../src/wallet/walletManager";
+import { PaymentUnconfirmedError, showZapError } from "../../src/wallet/paymentOutcome";
 
 /** The recipient's service: its details, then an invoice with this amount. */
 function serve(amountPart: string, zaps: boolean) {
@@ -88,5 +89,69 @@ describe("sending to a Lightning address", () => {
       error: "Their wallet asked for 2100 sats, not 21. No sats were sent.",
     });
     expect(mocks.pay).not.toHaveBeenCalled();
+  });
+});
+
+describe("trying a failed zap again", () => {
+  const params = { recipientPubkey: "c".repeat(64), amountSats: 21, moveDescription: "gg", gameId: "g" };
+  /** Zap, and collect what the player is shown. */
+  function play() {
+    const toasts: { message: string; again?: () => void }[] = [];
+    let last: Promise<unknown> = Promise.resolve();
+    const send = (invoice?: string): Promise<void> => {
+      const sent = zapUser({ ...params, invoice }).then(
+        () => void toasts.push({ message: "sent" }),
+        (err) => showZapError((message, _tone, action) => void toasts.push({ message, again: action?.onClick }), err, send),
+      );
+      last = sent;
+      return sent;
+    };
+    return { toasts, send, settled: () => last };
+  }
+
+  it("pays the same invoice, without another signature", async () => {
+    const invoice = serve("210n", true);
+    mocks.sign.mockClear();
+    mocks.pay.mockRejectedValueOnce(new Error("Not enough sats"));
+    const { toasts, send, settled } = play();
+    await send();
+    expect(toasts[0].message).toBe("Zap failed: Not enough sats");
+    serve("22u", true); // A new invoice would be this one.
+    toasts[0].again!();
+    await settled();
+    expect(mocks.pay.mock.calls).toEqual([[invoice], [invoice]]);
+    expect(mocks.sign).toHaveBeenCalledTimes(1);
+    expect(toasts.map((t) => t.message).slice(1)).toEqual(["Sending your zap…", "sent"]);
+  });
+
+  it("counts as sent when the wallet says the first try was paid", async () => {
+    serve("210n", true);
+    mocks.pay.mockRejectedValueOnce(new Error("Lost connection"));
+    mocks.pay.mockRejectedValueOnce(new Error("Invoice has already been paid"));
+    const { toasts, send, settled } = play();
+    await send();
+    toasts[0].again!();
+    await settled();
+    expect(toasts[toasts.length - 1].message).toBe("sent");
+  });
+
+  it("asks for an invoice when the first try never got one", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("no", { status: 500 })));
+    const { toasts, send, settled } = play();
+    await send();
+    expect(mocks.pay).not.toHaveBeenCalled();
+    const invoice = serve("210n", true);
+    toasts[0].again!();
+    await settled();
+    expect(mocks.pay.mock.calls).toEqual([[invoice]]);
+  });
+
+  it("isn't offered while the zap may still arrive", async () => {
+    serve("210n", true);
+    mocks.pay.mockRejectedValueOnce(new PaymentUnconfirmedError());
+    const { toasts, send } = play();
+    await send();
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0].again).toBeUndefined();
   });
 });

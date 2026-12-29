@@ -248,12 +248,27 @@ export function inviterName(profiles: PreviewEvent[], pubkey: string): string | 
   }
 }
 
-/** Swap the default social tags in index.html for an invitation. */
-export function injectInvitePreview(html: string, name: string, pageUrl: string): string {
+/** Swap the default social tags in index.html for an invitation from `name`. */
+export function injectInvitePreview(
+  html: string,
+  name: string,
+  pageUrl: string,
+  who: string,
+): string {
   const title = `${name} invited you to play Words With Zaps`;
+  const description = `Start a game with ${name}. No Nostr account needed.`;
+  const image = `${SITE_ORIGIN}/api/invite-image?with=${encodeURIComponent(who)}`;
   let out = setMeta(html, "property", "og:url", pageUrl);
   out = setMeta(out, "property", "og:title", title);
-  return setMeta(out, "name", "twitter:title", title);
+  out = setMeta(out, "name", "twitter:title", title);
+  out = setMeta(out, "property", "og:description", description);
+  out = setMeta(out, "name", "twitter:description", description);
+  out = setMeta(out, "property", "og:image", image);
+  out = setMeta(out, "name", "twitter:image", image);
+  out = setMeta(out, "property", "og:image:width", "1200");
+  out = setMeta(out, "property", "og:image:height", "630");
+  out = setMeta(out, "property", "og:image:alt", title);
+  return setMeta(out, "name", "twitter:image:alt", title);
 }
 
 /** Bare page for when index.html can't be loaded; previewers only need the tags. */

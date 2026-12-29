@@ -17,6 +17,7 @@ import { useWallet } from "./hooks/useWallet";
 import { getDictionary } from "./engine/Dictionary";
 import { fetchGamePlayers, loadCachedGames } from "./nostr/games";
 import { fetchProfile, normalizePubkey } from "./nostr/profiles";
+import type { ShowToast, ToastAction, ToastTone } from "./wallet/paymentOutcome";
 import { getCurrentUser } from "./nostr/client";
 import LoginScreen from "./components/LoginScreen";
 import Lobby from "./components/Lobby";
@@ -156,7 +157,8 @@ function App() {
   const [toast, setToast] = useState<{
     id: number;
     message: string;
-    tone?: "success" | "error" | "info";
+    tone?: ToastTone;
+    action?: ToastAction;
   } | null>(null);
   // The last toast stays on screen while it animates out.
   const [lastToast, setLastToast] = useState<typeof toast>(null);
@@ -310,20 +312,27 @@ function App() {
     setShowRelayListModal(false);
   }, []);
 
-  const showToast = useCallback(
-    (message: string, tone: "success" | "error" | "info" = "success") => {
+  const hideToast = useCallback(() => {
+    if (toastTimeoutRef.current) window.clearTimeout(toastTimeoutRef.current);
+    toastTimeoutRef.current = null;
+    setToast(null);
+  }, []);
+
+  const showToast = useCallback<ShowToast>(
+    (message, tone = "success", action) => {
       toastIdRef.current += 1;
-      setToast({ id: toastIdRef.current, message, tone });
+      setToast({ id: toastIdRef.current, message, tone, action });
       if (toastTimeoutRef.current) {
         window.clearTimeout(toastTimeoutRef.current);
       }
-      toastTimeoutRef.current = window.setTimeout(() => {
-        setToast(null);
-        toastTimeoutRef.current = null;
-      }, 3500);
+      // One with a button stays long enough to read and press.
+      toastTimeoutRef.current = window.setTimeout(hideToast, action ? 12000 : 3500);
     },
-    [],
+    [hideToast],
   );
+
+  // A toast's button acts for whoever was signed in when it appeared.
+  useEffect(() => () => setToast((shown) => (shown?.action ? null : shown)), [user?.pubkey]);
 
   useEffect(() => onStealthSwitch((message) => showToast(message, "info")), [showToast]);
 
@@ -1109,6 +1118,8 @@ function App() {
           key={shownToast.id}
           message={shownToast.message}
           tone={shownToast.tone || "success"}
+          action={shownToast.action}
+          onAction={hideToast}
           closing={toastPresence.state === "closing"}
         />
       )}

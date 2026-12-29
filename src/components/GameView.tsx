@@ -92,6 +92,8 @@ import {
   PaymentUnconfirmedError,
   paymentErrorText,
   paymentErrorTone,
+  showZapError,
+  type ShowToast,
 } from "../wallet/paymentOutcome";
 import { isStealth, useStealth } from "../settings/theme";
 import OpponentMoveCelebration from "./OpponentMoveCelebration";
@@ -145,7 +147,7 @@ interface GameViewProps {
   threadRequest?: ThreadRequest;
   onOpenPrizeTiles?: () => void;
   onShareGame?: (copyFn: () => void) => void;
-  onToast?: (message: string, tone?: "success" | "error" | "info") => void;
+  onToast?: ShowToast;
   onOpenCreatorZap?: (onReturn?: () => void) => void;
   onOpenWalletSettings?: () => void;
   onOpenRelayList?: () => void;
@@ -1513,32 +1515,35 @@ export function GameView({
         alreadyZappedEventIds: getNoteActions(myPubkey).zaps,
       });
 
-      // Build the zap (if applicable); it's sent once the post is out, below
-      const sendZap =
-        !zapsDisabled &&
-        options.zapAmount > 0 &&
-        isWalletConnected &&
-        opponentPubkey
-          ? () => zapUser({
-              recipientPubkey: opponentPubkey,
-              amountSats: options.zapAmount,
-              gameId,
-              gameAddress,
-              eventId: opponentThreadEventId,
-              moveDescription,
-            }).then(() => {
-              if (opponentThreadEventId && myPubkey) {
-                recordZap(myPubkey, opponentThreadEventId, options.zapAmount);
-              }
-              triggerZapAnimation();
-              onToast?.(
-                `Sent ${options.zapAmount} sat${
-                  options.zapAmount === 1 ? "" : "s"
-                }!`,
-                "success",
-              );
-            })
-          : null;
+      // The zap (if applicable); it's sent once the post is out, below
+      const willZap =
+        !zapsDisabled && options.zapAmount > 0 && isWalletConnected && Boolean(opponentPubkey);
+      const sendZap = async (invoice?: string): Promise<void> => {
+        if (!opponentPubkey) return;
+        try {
+          await zapUser({
+            recipientPubkey: opponentPubkey,
+            amountSats: options.zapAmount,
+            gameId,
+            gameAddress,
+            eventId: opponentThreadEventId,
+            moveDescription,
+            invoice,
+          });
+        } catch (err) {
+          console.warn("Zap failed:", err);
+          showZapError(onToast, err, sendZap);
+          return;
+        }
+        if (opponentThreadEventId && myPubkey) {
+          recordZap(myPubkey, opponentThreadEventId, options.zapAmount);
+        }
+        triggerZapAnimation();
+        onToast?.(
+          `Sent ${options.zapAmount} sat${options.zapAmount === 1 ? "" : "s"}!`,
+          "success",
+        );
+      };
 
       // Build share promise (if applicable)
       let sharePromise: Promise<void> | null = null;
@@ -1586,16 +1591,13 @@ export function GameView({
           return false;
         },
       );
-      const zapped = sendZap
+      const zapped = willZap
         ? (shared ?? Promise.resolve(true)).then((posted) => {
             if (!posted) {
               onToast?.("Zap not sent: the post didn't go out.", "info");
               return;
             }
-            return sendZap().catch((err) => {
-              console.warn("Zap failed:", err);
-              onToast?.(paymentErrorText(err), paymentErrorTone(err));
-            });
+            return sendZap();
           })
         : null;
 
@@ -1999,6 +2001,12 @@ export function GameView({
       }
 
       let anySucceeded = false;
+      let settled = false;
+      const nudged = () => {
+        anySucceeded = true;
+        // On another try, the wait before the next nudge was already lifted.
+        if (settled) recordUserNudge(myPubkey, opponentPubkey);
+      };
 
       const opponentThreadEventId = getFreshOpponentZapTarget({
         thread: gameThread,
@@ -2007,7 +2015,7 @@ export function GameView({
         alreadyZappedEventIds: getNoteActions(myPubkey).zaps,
       });
 
-      const sendZap = () =>
+      const sendZap = (invoice?: string): Promise<void> =>
         zapUser({
           recipientPubkey: opponentPubkey,
           amountSats: options.zapAmount,
@@ -2015,9 +2023,10 @@ export function GameView({
           gameAddress,
           eventId: opponentThreadEventId,
           moveDescription: options.zapComment,
+          invoice,
         })
           .then(() => {
-            anySucceeded = true;
+            nudged();
             if (opponentThreadEventId && myPubkey) {
               recordZap(myPubkey, opponentThreadEventId, options.zapAmount);
             }
@@ -2029,8 +2038,8 @@ export function GameView({
           })
           .catch((err) => {
             // It may still arrive: the wait before the next nudge stays.
-            if (err instanceof PaymentUnconfirmedError) anySucceeded = true;
-            onToast?.(paymentErrorText(err), paymentErrorTone(err));
+            if (err instanceof PaymentUnconfirmedError) nudged();
+            showZapError(onToast, err, sendZap);
           });
 
       const hadExistingThread = Boolean(gameThread);
@@ -2082,6 +2091,7 @@ export function GameView({
       if (sharePromise) promises.push(sharePromise);
       if (promises.length > 0) {
         void Promise.allSettled(promises).then(() => {
+          settled = true;
           if (!anySucceeded) {
             clearUserNudge(myPubkey, opponentPubkey);
           }
