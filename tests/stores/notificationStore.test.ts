@@ -1,20 +1,32 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const map = vi.hoisted(() => {
+const { map, fromOtherTab } = vi.hoisted(() => {
   const m = new Map<string, string>();
+  let onStorage = (_: { key: string }) => {};
   Object.assign(globalThis, {
+    window: {
+      addEventListener: (_: string, listener: typeof onStorage) => (onStorage = listener),
+    },
     localStorage: {
       getItem: (k: string) => m.get(k) ?? null,
       setItem: (k: string, v: string) => void m.set(k, v),
       removeItem: (k: string) => void m.delete(k),
     },
   });
-  return m;
+  return {
+    map: m,
+    fromOtherTab: (key: string, value: unknown) => {
+      m.set(key, JSON.stringify(value));
+      onStorage({ key });
+    },
+  };
 });
 
 import {
   addNotification,
   getNotifications,
+  getUnreadCount,
+  markAllRead,
   openNotifications,
   type Notification,
 } from "../../src/stores/notificationStore";
@@ -68,5 +80,43 @@ describe("notifications per account", () => {
     expect(ids()).toEqual(["good"]);
     addNotification(zap("late", { content: 5 }));
     expect(ids()).toEqual(["good"]);
+  });
+});
+
+describe("the same account in two tabs", () => {
+  const key = `wwz_notifications_v2_${A}`;
+
+  it("clears here what was read there", () => {
+    openNotifications(A);
+    addNotification(zap("1"));
+    expect(getUnreadCount()).toBe(1);
+    fromOtherTab(key, [zap("1", { read: true }), zap("2", { read: true })]);
+    expect(getUnreadCount()).toBe(0);
+    expect(ids().sort()).toEqual(["1", "2"]);
+  });
+
+  it("doesn't turn read items back to unread", () => {
+    openNotifications(A);
+    addNotification(zap("1"));
+    // Read there, and this tab hasn't heard yet.
+    map.set(key, JSON.stringify([zap("1", { read: true })]));
+    addNotification(zap("2"));
+    const saved = JSON.parse(map.get(key)!) as Notification[];
+    expect(saved.find((n) => n.id === "1")?.read).toBe(true);
+    expect(getUnreadCount()).toBe(1);
+  });
+
+  it("stays read here when that tab saves an older copy", () => {
+    openNotifications(A);
+    addNotification(zap("1"));
+    markAllRead();
+    fromOtherTab(key, [zap("1")]);
+    expect(getUnreadCount()).toBe(0);
+  });
+
+  it("ignores another account's list", () => {
+    openNotifications(A);
+    fromOtherTab(`wwz_notifications_v2_${B}`, [zap("9")]);
+    expect(ids()).toEqual([]);
   });
 });

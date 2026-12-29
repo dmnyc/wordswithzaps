@@ -42,6 +42,15 @@ const NO_RACK = "Your tiles haven't loaded yet.";
 // not just the game's own.
 const WIDE_POLL_EVERY = 10;
 
+/** It was this player's turn, and now that turn is over. */
+export function turnGone(before: GameState, after: GameState, player: string): boolean {
+  return (
+    before.meta.status === "active" &&
+    before.turn.activePlayer === player &&
+    (after.turn.index > before.turn.index || after.meta.status !== "active")
+  );
+}
+
 export interface UseGameReturn {
   gameState: GameState | null;
   playerRack: string[];
@@ -72,7 +81,12 @@ export interface UseGameReturn {
   repairBonusWords: () => Promise<CreditedBonusWord[]>;
 }
 
-export function useGame(): UseGameReturn {
+interface UseGameOptions {
+  /** Our turn went by without us here: whatever was being set up for it is stale. */
+  onTurnGone?: () => void;
+}
+
+export function useGame({ onTurnGone }: UseGameOptions = {}): UseGameReturn {
   const [gameState, setGameState] = useState<GameState | null>(null);
   const [playerRack, setPlayerRack] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -95,6 +109,9 @@ export function useGame(): UseGameReturn {
   const visibilityRef = useRef<(() => void) | null>(null);
   // The rack was put right but not saved yet.
   const rackUnsavedRef = useRef(false);
+
+  const onTurnGoneRef = useRef(onTurnGone);
+  onTurnGoneRef.current = onTurnGone;
 
   const user = getCurrentUser();
   const myPubkey = user?.pubkey || "";
@@ -217,6 +234,7 @@ export function useGame(): UseGameReturn {
       const before = gameStateRef.current;
       const { state } = event;
       show(state, event.event.id);
+      if (before && turnGone(before, state, myPubkey)) onTurnGoneRef.current?.();
       const isStillShown = () =>
         syncRef.current === sync && lastEventIdRef.current === event.event.id;
       if (!before || !sameRack(before, state, myPubkey)) {

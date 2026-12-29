@@ -15,6 +15,19 @@ let relayEvents: Array<{ content: string; created_at: number }> = [];
 let answering = 3;
 let me = "a".repeat(64);
 
+// Set before the module loads, so its "storage" listener lands here.
+const onStorage = vi.hoisted(() => {
+  const listeners: ((event: { key: string }) => void)[] = [];
+  Object.assign(globalThis, {
+    window: {
+      addEventListener: (type: string, listener: (event: { key: string }) => void) => {
+        if (type === "storage") listeners.push(listener);
+      },
+    },
+  });
+  return (event: { key: string }) => listeners.forEach((listener) => listener(event));
+});
+
 vi.mock("../../src/nostr/client", () => ({
   getNDK: () => ({}),
   getDiscoveryRelayUrls: async () => [],
@@ -45,6 +58,7 @@ import {
   updateSetting,
 } from "../../src/settings/nostrSettings";
 import {
+  subscribeAppSettings,
   getZapNudgeDefaultAmount,
   setZapNudgeDefaultAmount,
   getTurnScreenEnabled,
@@ -225,5 +239,36 @@ describe("nostrSettings & zapNudgeDefaultAmount sync", () => {
     relayEvents = saved({ publishToLeaderboard: false });
     await syncSettingsOnLogin();
     expect(getPublishToLeaderboard()).toBe(false);
+  });
+
+  it("keeps a setting changed in another tab when this one saves", async () => {
+    void updateSetting("zapNudgeDefaultAmount", 21);
+    await flushPendingSettingsSync();
+
+    // The other tab turns the turn screen off.
+    localStorage.setItem("wwz_settings_owner", me);
+    localStorage.setItem("wordswithzaps_turn_screen", "false");
+    const seen = vi.fn();
+    const stop = subscribeAppSettings(seen);
+    onStorage({ key: "wordswithzaps_turn_screen" });
+    expect(seen).toHaveBeenCalled();
+    stop();
+
+    void updateSetting("zapNudgeDefaultAmount", 84);
+    await flushPendingSettingsSync();
+    const saved = JSON.parse(publishedEvents[1].content);
+    expect(saved.turnScreen).toBe(false);
+    expect(saved.zapNudgeDefaultAmount).toBe(84);
+  });
+
+  it("leaves another account's settings alone", async () => {
+    void updateSetting("zapNudgeDefaultAmount", 21);
+    await flushPendingSettingsSync();
+    localStorage.setItem("wwz_settings_owner", "b".repeat(64));
+    localStorage.setItem("wordswithzaps_turn_screen", "false");
+    onStorage({ key: "wordswithzaps_turn_screen" });
+    void updateSetting("zapNudgeDefaultAmount", 84);
+    await flushPendingSettingsSync();
+    expect(JSON.parse(publishedEvents[1].content).turnScreen).toBe(true);
   });
 });

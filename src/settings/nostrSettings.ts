@@ -349,9 +349,22 @@ const SETTING_KEYS = [
 ];
 
 let onReplaced = () => {};
-/** Called when the settings on this device were swapped for another account's. */
+/** Called when the settings changed under us: another account's, or another tab's. */
 export function onSettingsReplaced(listener: () => void): void {
   onReplaced = listener;
+}
+
+// Changed in another tab. This tab's copy has to follow, or its next save would
+// put the old value back.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (!event.key || !SETTING_KEYS.includes(event.key)) return;
+    // That tab has another account's settings out; this one is about to reload.
+    const pubkey = getCurrentUser()?.pubkey;
+    if (pubkey && localStorage.getItem(OWNER_KEY) !== pubkey) return;
+    if (cachedSettings) cachedSettings = { ...cachedSettings, ...getLocalSettings() };
+    onReplaced();
+  });
 }
 
 /**

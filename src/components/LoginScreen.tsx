@@ -33,6 +33,7 @@ import {
 } from "./icons/LoginIcons";
 import { ZTileLoader } from "./ZTileLoader";
 import { APP_VERSION } from "../version";
+import { setSignInIdle } from "../utils/otherTabs";
 import { detectSignerEnvironment } from "../utils/signerEnvironment";
 import KeyBackup, { useKeyBackup, type BackupKeys } from "./KeyBackup";
 import KeyImport from "./KeyImport";
@@ -152,6 +153,13 @@ export function LoginScreen({
   const [signerEnv, setSignerEnv] = useState(() => detectSignerEnvironment());
   const [showOtherSignInOptions, setShowOtherSignInOptions] = useState(false);
   const [keySignInOpen, setKeySignInOpen] = useState(false);
+
+  const idle =
+    view === "main" && !isConnecting && !startingAnonymous && !keySignInOpen && !inviter;
+  useEffect(() => {
+    setSignInIdle(idle);
+    return () => setSignInIdle(false);
+  }, [idle]);
 
   const starterPoolOrder = useMemo(
     () => (generatedKeys ? starterPoolOrderedFor(generatedKeys.pubkey) : []),

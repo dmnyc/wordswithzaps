@@ -460,8 +460,8 @@ export function validateMove(
     if (!dictionary.isValidWord(w.word)) {
       return {
         valid: false,
-        error: `Invalid word: ${w.word}`,
-        hint: `${w.word} isn't a word`,
+        error: `Not playable: ${w.word}`,
+        hint: `${w.word} isn't playable`,
       };
     }
   }
