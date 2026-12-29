@@ -19,6 +19,7 @@ import { fetchProfile, normalizePubkey } from "./nostr/profiles";
 import type { ShowToast, ToastAction, ToastTone } from "./wallet/paymentOutcome";
 import { getCurrentUser } from "./nostr/client";
 import LoginScreen from "./components/LoginScreen";
+import { getIntroState, subscribeToIntro } from "./stores/introLogoStore";
 import Lobby from "./components/Lobby";
 import GameView, { type ThreadRequest } from "./components/GameView";
 import type { OpenGameHandler } from "./types/game";
@@ -381,8 +382,10 @@ function App() {
     }
   }, [isConnected, screen]);
 
+  // Once a day the logo gets its two seconds before the lobby. A tap skips it.
+  const introOver = useSyncExternalStore(subscribeToIntro, getIntroState) === "done";
   useEffect(() => {
-    if (isConnected && screen === "login" && !prefillGameId) {
+    if (isConnected && screen === "login" && !prefillGameId && introOver) {
       // The connection is up a moment before the hook has the user.
       const pubkey = user?.pubkey ?? getCurrentUser()?.pubkey;
       const saved = pubkey ? loadPracticeSession(pubkey) : null;
@@ -402,7 +405,7 @@ function App() {
       }
       setScreen("lobby");
     }
-  }, [isConnected, screen, prefillGameId, user?.pubkey, hasPrizesAndPractice]);
+  }, [isConnected, screen, prefillGameId, introOver, user?.pubkey, hasPrizesAndPractice]);
 
   // Taken off the list in the middle of a Practice game: back to the lobby.
   const inPractice = gameSession?.mode === "practice";
