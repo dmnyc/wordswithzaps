@@ -1,7 +1,7 @@
 import { NDKEvent, NDKFilter } from "@nostr-dev-kit/ndk";
 import { SignerReadError } from "./signerCheck";
 import { isDeletionMarker } from "./deletedEvents";
-import type { GameState, PlayerRack } from "../types/game";
+import type { GameState } from "../types/game";
 import { otherPlayer } from "../utils/otherPlayer";
 import { RACK_SIZE, TILE_DISTRIBUTION } from "../engine/constants";
 import {
@@ -23,11 +23,12 @@ import {
 import { getGameRelays, mainGameRelays, noteRelayFailure } from "./gameRelays";
 import {
   encryptGameState,
-  decryptGameState,
   encryptToSelf,
   decryptFromSelf,
 } from "./encryption";
 import { recordGameState } from "../prizes/prizeStore";
+import { compareGameStates, readGameState, rememberGameState } from "./gameStates";
+import { saveLocalRack, type SavedRack } from "../utils/savedRack";
 
 const TOTAL_TILES_IN_BAG = Object.values(TILE_DISTRIBUTION).reduce(
   (sum, count) => sum + count,
@@ -165,6 +166,24 @@ function rememberPublished(id: string): void {
   }
 }
 
+/** The player has a saved rack, but it couldn't be read. */
+export class RackReadError extends Error {
+  constructor() {
+    super("Couldn't read your tiles.");
+    this.name = "RackReadError";
+  }
+}
+
+/**
+ * When to date an event so it replaces `previous`. A relay keeps the one with
+ * the later date, so a slow clock on this device would get the move ignored.
+ */
+const MAX_CLOCK_DRIFT_SECONDS = 600;
+function dateAfter(previous: number): number {
+  const now = Math.floor(Date.now() / 1000);
+  return previous >= now && previous - now < MAX_CLOCK_DRIFT_SECONDS ? previous + 1 : now;
+}
+
 export class NostrSync {
   private gameId: string;
   private opponentPubkey: string;
@@ -181,6 +200,9 @@ export class NostrSync {
   // Timestamp of the newest rack this game has seen, so an older copy from
   // another relay never replaces it.
   private rackSeenAt = 0;
+  private lastRack: SavedRack | null = null;
+  /** Date of the player's newest game event, here or from another device. */
+  private ownStateAt = 0;
 
   constructor(gameId: string, opponentPubkey: string) {
     this.gameId = gameId;
@@ -258,56 +280,67 @@ export class NostrSync {
     return this.newestReadable(events, user.pubkey);
   }
 
-  /** The newest of these game events that we can decrypt. */
+  /**
+   * The latest of these game events that we can decrypt. The players' own come
+   * first: anyone can publish an event under this game's name.
+   */
   private async newestReadable(
     events: NDKEvent[],
     myPubkey: string,
   ): Promise<DecryptedGameEvent | null> {
-    // Sort by created_at descending to get the most recent
-    const sorted = events.sort(
-      (a, b) => (b.created_at || 0) - (a.created_at || 0),
+    // Nothing to decrypt in a deletion marker; don't ask the signer.
+    const sorted = events
+      .filter((event) => !isDeletionMarker(event))
+      .sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+    const isPlayer = (e: NDKEvent) => e.pubkey === myPubkey || e.pubkey === this.opponentPubkey;
+    return (
+      (await this.latestOf(sorted.filter(isPlayer), myPubkey)) ??
+      (await this.latestOf(sorted.filter((e) => !isPlayer(e)), myPubkey))
     );
+  }
 
-    // Try to decrypt each event starting from most recent
+  private async latestOf(sorted: NDKEvent[], myPubkey: string): Promise<DecryptedGameEvent | null> {
+    let latest: DecryptedGameEvent | null = null;
     for (const event of sorted) {
-      // Nothing to decrypt in a deletion marker; don't ask the signer.
-      if (isDeletionMarker(event)) continue;
+      // The move that `latest` answers, so an earlier one: no need to read it.
+      if (latest?.state.turn.lastMoveHash === event.id) continue;
       try {
-        const senderPubkey = event.pubkey;
-        // Determine the other party for decryption
-        const decryptKey =
-          senderPubkey === myPubkey
-            ? this.opponentOf(event, myPubkey)
-            : senderPubkey;
-
-        const state = await decryptGameState<GameState>(
-          decryptKey,
-          event.content,
-        );
-        recordGameState(state, { createdAt: event.created_at });
-
-        return {
-          event: {
-            id: event.id,
-            pubkey: event.pubkey,
-            created_at: event.created_at || 0,
-            kind: GAME_KIND,
-            tags: event.tags,
-            content: event.content,
-            sig: event.sig || "",
-          },
-          state,
-        };
+        const found = await this.read(event, myPubkey);
+        if (
+          !latest ||
+          compareGameStates(
+            { state: found.state, createdAt: found.event.created_at },
+            { state: latest.state, createdAt: latest.event.created_at },
+          ) > 0
+        ) {
+          latest = found;
+        }
       } catch (err) {
         // The signer hasn't confirmed the account; the next event can't do better.
-        if (err instanceof SignerReadError) return null;
+        if (err instanceof SignerReadError) return latest;
         // Failed to decrypt, try next event
         console.warn("Failed to decrypt event:", event.id, err);
-        continue;
       }
     }
+    return latest;
+  }
 
-    return null;
+  private async read(event: NDKEvent, myPubkey: string): Promise<DecryptedGameEvent> {
+    const createdAt = event.created_at || 0;
+    if (event.pubkey === myPubkey) this.ownStateAt = Math.max(this.ownStateAt, createdAt);
+    const state = await readGameState(event, myPubkey, this.opponentOf(event, myPubkey));
+    return {
+      event: {
+        id: event.id,
+        pubkey: event.pubkey,
+        created_at: createdAt,
+        kind: GAME_KIND,
+        tags: event.tags,
+        content: event.content,
+        sig: event.sig || "",
+      },
+      state,
+    };
   }
 
   /**
@@ -350,12 +383,15 @@ export class NostrSync {
 
     // Sign first so the id is known before NDK echoes the event locally.
     event.ndk = await ensureNDK();
+    event.created_at = dateAfter(this.ownStateAt);
     await signWithTimeout(event);
     rememberPublished(event.id);
+    rememberGameState(event.id, user.pubkey, state);
     const relays = await publishEvent(event, {
       onlyRelays: await loadingRelays,
       onRelayFailure: noteRelayFailure,
     });
+    this.ownStateAt = event.created_at;
     // Only once it's out: a move that never published must not count.
     recordGameState(state, { createdAt: event.created_at });
     console.log(
@@ -368,11 +404,11 @@ export class NostrSync {
   /**
    * Fetch player's rack from the game's relays, or from every relay we know if
    * it isn't there (or with `wide`). With `newerOnly`, null means nothing newer
-   * than the last rack seen.
+   * than the last rack seen. Throws RackReadError when there's one it can't read.
    */
   async fetchPlayerRack(
     options: { wide?: boolean; newerOnly?: boolean } = {},
-  ): Promise<PlayerRack | null> {
+  ): Promise<SavedRack | null> {
     const user = getCurrentUser();
     if (!user?.pubkey) {
       throw new Error("Must be logged in to fetch rack");
@@ -399,7 +435,7 @@ export class NostrSync {
     }
 
     if (events.length === 0) {
-      return null;
+      return options.newerOnly ? null : this.lastRack;
     }
 
     // Get the most recent
@@ -408,30 +444,35 @@ export class NostrSync {
     );
     const latest = sorted[0];
     const savedAt = latest.created_at || 0;
-    if (savedAt < this.rackSeenAt) return null;
-    if (options.newerOnly && savedAt === this.rackSeenAt) return null;
+    if (savedAt < this.rackSeenAt || (this.lastRack && savedAt === this.rackSeenAt)) {
+      return options.newerOnly ? null : this.lastRack;
+    }
 
+    let rack: SavedRack;
     try {
-      const rack = await decryptFromSelf<PlayerRack>(latest.content);
-      // A newer rack may have been saved while this one was decrypting.
-      if (savedAt < this.rackSeenAt) return null;
-      this.rackSeenAt = savedAt;
-      return rack;
+      rack = await decryptFromSelf<SavedRack>(latest.content);
+      if (!Array.isArray(rack?.rack)) throw new Error("not a rack");
     } catch (err) {
       console.error("Failed to decrypt rack:", err);
-      return null;
+      throw new RackReadError();
     }
+    // A newer rack may have been saved while this one was decrypting.
+    if (savedAt < this.rackSeenAt) return options.newerOnly ? null : this.lastRack;
+    this.rackSeenAt = savedAt;
+    this.lastRack = rack;
+    return rack;
   }
 
   /**
-   * Save player's rack to relays (encrypted to self)
+   * Save player's rack to relays (encrypted to self), and on this device
    */
-  async savePlayerRack(rack: PlayerRack): Promise<void> {
+  async savePlayerRack(rack: SavedRack): Promise<void> {
     const user = getCurrentUser();
     if (!user?.pubkey) {
       throw new Error("Must be logged in to save rack");
     }
 
+    saveLocalRack(this.gameId, user.pubkey, rack);
     const [encryptedContent, onlyRelays] = await Promise.all([
       encryptToSelf(rack),
       this.gameRelays(user.pubkey),
@@ -440,12 +481,14 @@ export class NostrSync {
     const event = createEvent(GAME_KIND, encryptedContent, [
       ["d", this.getRackDTag()],
     ]);
+    event.created_at = dateAfter(this.rackSeenAt);
 
     const relays = await publishEvent(event, {
       onlyRelays,
       onRelayFailure: noteRelayFailure,
     });
     this.rackSeenAt = Math.max(this.rackSeenAt, event.created_at || 0);
+    this.lastRack = rack;
     console.log(
       `[game] rack confirmed by ${relays.size} relay(s) for game ${this.gameId}`,
     );
@@ -528,30 +571,7 @@ export class NostrSync {
       if (publishedHere.has(event.id)) return;
       if (isDeletionMarker(event)) return;
       try {
-        const senderPubkey = event.pubkey;
-        const decryptKey =
-          senderPubkey === user.pubkey
-            ? this.opponentOf(event, user.pubkey)
-            : senderPubkey;
-
-        const state = await decryptGameState<GameState>(
-          decryptKey,
-          event.content,
-        );
-        recordGameState(state, { createdAt: event.created_at });
-
-        this.subscriptionCallbacks?.onUpdate({
-          event: {
-            id: event.id,
-            pubkey: event.pubkey,
-            created_at: event.created_at || 0,
-            kind: GAME_KIND,
-            tags: event.tags,
-            content: event.content,
-            sig: event.sig || "",
-          },
-          state,
-        });
+        this.subscriptionCallbacks?.onUpdate(await this.read(event, user.pubkey));
       } catch (err) {
         this.subscriptionCallbacks?.onError?.(err as Error);
       }
@@ -671,7 +691,7 @@ export class NostrSync {
     const state: GameState = { ...initialState, tileBag: remainingBag };
 
     const sync = new NostrSync(state.meta.gameId, playerTwo);
-    await sync.savePlayerRack({ rack: playerOneRack });
+    await sync.savePlayerRack({ rack: playerOneRack, movedAt: 0 });
     const eventId = await sync.publishGameState(state, "");
 
     // Record that Player 1 already drew their initial rack so an immediate
@@ -679,80 +699,6 @@ export class NostrSync {
     localStorage.setItem(`wwz_drew_initial_${state.meta.gameId}_${playerOne}`, "true");
 
     return { gameId: state.meta.gameId, state, playerOneRack, eventId };
-  }
-
-  /**
-   * List games for the current user
-   */
-  static async listUserGames(): Promise<DecryptedGameEvent[]> {
-    const user = getCurrentUser();
-    if (!user?.pubkey) {
-      throw new Error("Must be logged in to list games");
-    }
-
-    const relayUrls = await getDiscoveryRelayUrls([user.pubkey]);
-
-    // Fetch games where user is tagged
-    const filter: NDKFilter = {
-      kinds: [GAME_KIND],
-      "#p": [user.pubkey],
-    };
-
-    const events = await fetchEvents(filter, { relayUrls, timeoutMs: 8000 });
-
-    // Filter to only game state events (not racks)
-    const gameEvents = events.filter((e) => {
-      const dTag = e.tags.find((t) => t[0] === "d")?.[1];
-      return dTag?.startsWith(GAME_D_TAG_PREFIX);
-    });
-
-    // Group by game ID and get latest for each
-    const gameMap = new Map<string, NDKEvent>();
-    for (const event of gameEvents) {
-      const dTag = event.tags.find((t) => t[0] === "d")?.[1];
-      if (!dTag) continue;
-
-      const existing = gameMap.get(dTag);
-      if (!existing || (event.created_at || 0) > (existing.created_at || 0)) {
-        gameMap.set(dTag, event);
-      }
-    }
-
-    // Decrypt and return
-    const results: DecryptedGameEvent[] = [];
-    for (const event of gameMap.values()) {
-      if (isDeletionMarker(event)) continue;
-      try {
-        // Find opponent pubkey from p tags
-        const pTags = event.tags.filter((t) => t[0] === "p").map((t) => t[1]);
-        const opponentPubkey = pTags.find((p) => p !== user.pubkey) || pTags[0];
-
-        const decryptKey =
-          event.pubkey === user.pubkey ? opponentPubkey : event.pubkey;
-        const state = await decryptGameState<GameState>(
-          decryptKey,
-          event.content,
-        );
-        recordGameState(state, { createdAt: event.created_at });
-
-        results.push({
-          event: {
-            id: event.id,
-            pubkey: event.pubkey,
-            created_at: event.created_at || 0,
-            kind: GAME_KIND,
-            tags: event.tags,
-            content: event.content,
-            sig: event.sig || "",
-          },
-          state,
-        });
-      } catch (err) {
-        console.warn("Failed to decrypt game event:", event.id, err);
-      }
-    }
-
-    return results;
   }
 }
 

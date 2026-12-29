@@ -8,9 +8,8 @@ import {
   limitRelayUrls,
   mergeRelayUrls,
 } from "./client";
-import { NDKRelaySet } from "@nostr-dev-kit/ndk";
-import { decryptGameState } from "./encryption";
-import { recordGameState } from "../prizes/prizeStore";
+import { NDKRelaySet, type NDKEvent } from "@nostr-dev-kit/ndk";
+import { compareGameStates, readGameState } from "./gameStates";
 import { signerConfirmed } from "./signerCheck";
 import { isDeletionMarker } from "./deletedEvents";
 import type { GameState, GameStatus } from "../types/game";
@@ -29,6 +28,11 @@ export interface GameSummary {
   players: string[];
   updatedAt: number;
   eventId: string;
+  /** The event this one answers. */
+  follows?: string;
+  /** The other player's event, when it's newer by date but an earlier turn. */
+  passedOver?: string;
+  bagCount?: number;
   status?: GameStatus;
   turnIndex?: number;
   activePlayer?: string;
@@ -214,6 +218,17 @@ export async function fetchUserGames(
   );
 
   const map = new Map<string, GameSummary>();
+  // Each player has their own newest event for a game. Dates pick the likely
+  // latest; reading it settles whether the other one is really later.
+  const byAuthor = new Map<string, Map<string, NDKEvent>>();
+  const noteEvent = (gameId: string, event: NDKEvent) => {
+    const authors = byAuthor.get(gameId) ?? new Map<string, NDKEvent>();
+    byAuthor.set(gameId, authors);
+    const known = authors.get(event.pubkey);
+    if (!known || (event.created_at || 0) > (known.created_at || 0)) {
+      authors.set(event.pubkey, event);
+    }
+  };
 
   for (const event of events) {
     const dTag = getTagValues(event.tags, "d")[0];
@@ -222,6 +237,7 @@ export async function fetchUserGames(
     if (dTag.startsWith(RACK_D_TAG_PREFIX)) continue;
 
     const gameId = dTag.slice(GAME_D_TAG_PREFIX.length);
+    noteEvent(gameId, event);
     const players = getTagValues(event.tags, "p");
     const opponent = players.find((p) => p !== pubkey) || "";
     const updatedAt = event.created_at || 0;
@@ -322,6 +338,7 @@ export async function fetchUserGames(
             const gameId = dTag.slice(GAME_D_TAG_PREFIX.length);
             const summary = map.get(gameId);
             if (!summary) continue;
+            noteEvent(gameId, event);
             const updatedAt = event.created_at || 0;
             if (updatedAt > summary.updatedAt) {
               const players = getTagValues(event.tags, "p");
@@ -386,6 +403,53 @@ export async function fetchUserGames(
   // Decrypt recent non-idle games first so the visible lobby updates immediately
   // even when an external signer queues decrypt calls sequentially.
   const decryptSummary = async (summary: GameSummary) => {
+    await readSummary(summary);
+    const other = laterCandidate(summary);
+    if (!other) return;
+    // Worth reading: it may be a later turn from a player whose clock is behind.
+    const rival: GameSummary = { ...summary, eventId: other.id, status: undefined };
+    await readSummary(rival);
+    if (!rival.status || rival.turnIndex === undefined) return;
+    const [mine, theirs] = [stateOf(summary), stateOf(rival)];
+    if (compareGameStates(theirs, mine) > 0) {
+      Object.assign(summary, rival, { passedOver: summary.eventId });
+    } else {
+      summary.passedOver = other.id;
+    }
+    summaryCache.set(summary.eventId, { ...summary });
+  };
+
+  /** The other player's event, unless it's known to come before this one. */
+  const laterCandidate = (summary: GameSummary): NDKEvent | null => {
+    // An ended game is settled, and not worth another prompt from the signer.
+    if (summary.status !== "active" || summary.follows === undefined) {
+      return null;
+    }
+    const current = eventById.get(summary.eventId);
+    if (!current) return null;
+    for (const [author, event] of byAuthor.get(summary.gameId) ?? []) {
+      if (author !== summary.playerOne && author !== summary.playerTwo) continue;
+      if (author === current.pubkey || isDeletionMarker(event)) continue;
+      if (event.id === summary.follows || event.id === summary.passedOver) continue;
+      return event;
+    }
+    return null;
+  };
+  const stateOf = (s: GameSummary) => ({
+    createdAt: eventById.get(s.eventId)?.created_at ?? 0,
+    state: {
+      turn: { index: s.turnIndex },
+      meta: { status: s.status },
+      tileBag: { length: s.bagCount ?? 0 },
+    } as unknown as GameState,
+  });
+
+  const readSummary = async (summary: GameSummary) => {
+    // Settled before: the newest by date is an earlier turn.
+    const settled = cachedById.get(summary.gameId);
+    if (settled?.passedOver === summary.eventId && summaryCache.has(settled.eventId)) {
+      summary.eventId = settled.eventId;
+    }
     const cached = summaryCache.get(summary.eventId);
     if (cached) {
       summary.status = cached.status;
@@ -394,6 +458,9 @@ export async function fetchUserGames(
       summary.playerOne = cached.playerOne;
       summary.playerTwo = cached.playerTwo;
       summary.turnIndex = cached.turnIndex;
+      summary.follows = cached.follows;
+      summary.passedOver = cached.passedOver;
+      summary.bagCount = cached.bagCount;
       summary.activePlayer = cached.activePlayer;
       summary.p1Score = cached.p1Score;
       summary.p2Score = cached.p2Score;
@@ -422,13 +489,7 @@ export async function fetchUserGames(
     if (!summary.opponentPubkey) return;
     if (!(await signerConfirmed(pubkey))) return;
     try {
-      const decryptKey =
-        event.pubkey === pubkey ? summary.opponentPubkey : event.pubkey;
-      const state = await decryptGameState<GameState>(
-        decryptKey,
-        event.content,
-      );
-      recordGameState(state, { createdAt: event.created_at });
+      const state = await readGameState(event, pubkey, summary.opponentPubkey);
       const history = Array.isArray(state.scoring?.history)
         ? state.scoring.history
         : [];
@@ -439,6 +500,9 @@ export async function fetchUserGames(
       summary.playerOne = state.meta.playerOne;
       summary.playerTwo = state.meta.playerTwo;
       summary.turnIndex = state.turn.index;
+      summary.follows = state.turn.lastMoveHash;
+      summary.passedOver = undefined;
+      summary.bagCount = state.tileBag?.length;
       summary.activePlayer = state.turn.activePlayer;
       summary.p1Score = state.scoring.p1Score;
       summary.p2Score = state.scoring.p2Score;
@@ -527,11 +591,15 @@ export async function deleteGameFromLobby(
     (a, b) => (b.created_at || 0) - (a.created_at || 0),
   );
 
+  // The latest readable state decides. Never fall back to an earlier one: an
+  // ended game would otherwise be deleted from a state before it ended.
   let lastError: Error | null = null;
+  type Found = { state: GameState; createdAt: number; id: string; opponent: string };
+  let latest: Found | null = null;
 
   for (const event of sorted) {
     // A deletion marker has nothing to decrypt; don't ask the signer.
-    if (isDeletionMarker(event)) continue;
+    if (isDeletionMarker(event) || latest?.state.turn.lastMoveHash === event.id) continue;
     const players = getTagValues(event.tags, "p");
     if (players.length === 0 || !players.includes(userPubkey)) {
       continue;
@@ -539,35 +607,30 @@ export async function deleteGameFromLobby(
     const opponent = players.find((p) => p !== userPubkey) || "";
     if (!opponent) continue;
 
-    let state: GameState;
     try {
-      const decryptKey = event.pubkey === userPubkey ? opponent : event.pubkey;
-      state = await decryptGameState<GameState>(decryptKey, event.content);
+      const state = await readGameState(event, userPubkey, opponent);
+      const found: Found = { state, createdAt: event.created_at || 0, id: event.id, opponent };
+      if (!latest || compareGameStates(found, latest) > 0) latest = found;
     } catch (err) {
       // Can't read this one: try the next newest.
       lastError = err instanceof Error ? err : new Error(String(err));
-      continue;
     }
-
-    // The newest readable state decides. Never fall back to an older one: an
-    // ended game would otherwise be deleted from a state before it ended.
-    if (state.meta.playerOne !== userPubkey) {
-      throw new Error("Only the game creator can delete this game");
-    }
-
-    const newState = GameEngine.deleteGame(state, userPubkey);
-    const sync = new NostrSync(gameId, opponent);
-    await sync.publishGameState(newState, event.id);
-    await sync.publishDeletionForGame(`Deleted Words With Zaps game ${gameId}`);
-    optimisticGameStatusUpdated(userPubkey, gameId, "deleted", {
-      deletedBy: userPubkey,
-    });
-    return;
   }
 
-  throw (
-    lastError || new Error("Unable to delete game. No decryptable state found.")
-  );
+  if (!latest) {
+    throw lastError || new Error("Unable to delete game. No decryptable state found.");
+  }
+  if (latest.state.meta.playerOne !== userPubkey) {
+    throw new Error("Only the game creator can delete this game");
+  }
+
+  const newState = GameEngine.deleteGame(latest.state, userPubkey);
+  const sync = new NostrSync(gameId, latest.opponent);
+  await sync.publishGameState(newState, latest.id);
+  await sync.publishDeletionForGame(`Deleted Words With Zaps game ${gameId}`);
+  optimisticGameStatusUpdated(userPubkey, gameId, "deleted", {
+    deletedBy: userPubkey,
+  });
 }
 
 /**

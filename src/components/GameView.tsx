@@ -3,6 +3,7 @@ import type { BoardTile, MoveHistory, TilePlacement } from "../types/game";
 import type { PracticeDifficulty } from "../prizes/ledger";
 import { useGame } from "../hooks/useGame";
 import { useHintSquare } from "../hooks/useHintSquare";
+import { getDictionary } from "../engine/Dictionary";
 import { computeHintSquare } from "../engine/practiceEngine";
 import { usePracticeGame } from "../hooks/usePracticeGame";
 import { useWallet } from "../hooks/useWallet";
@@ -228,6 +229,7 @@ export function GameView({
   const isLoading = isPractice ? practiceGame.isLoading : nostrGame.isLoading;
   const error = isPractice ? practiceGame.error : nostrGame.error;
   const loadGame = nostrGame.loadGame;
+  const rackMissing = !isPractice && nostrGame.rackMissing;
   const makeMove = isPractice ? practiceGame.makeMove : nostrGame.makeMove;
   const pass = isPractice ? practiceGame.pass : nostrGame.pass;
   const askForHint = isPractice ? practiceGame.askForHint : nostrGame.askForHint;
@@ -955,11 +957,13 @@ export function GameView({
     return runs;
   }, [gameState?.board, gameState?.scoring.history, devBonusTiles]);
 
-  // Validate current pending move
+  // Validate current pending move, again once the word list is in
+  const wordsLoaded = getDictionary().isLoaded();
   const validation = useMemo(() => {
     if (pendingPlacements.length === 0) return null;
     return validateMove(pendingPlacements);
-  }, [pendingPlacements, validateMove]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingPlacements, validateMove, wordsLoaded]);
 
   // Where the word being placed continues. Tapping there with no tile selected
   // places the rack's first one, for players who line up a word before playing.
@@ -2478,7 +2482,7 @@ export function GameView({
             gameState.meta.status === "active" ? () => setConfirmAction("hint") : undefined
           }
           suggestDisabled={
-            !isMyTurn || isLoading || hint.due || Object.keys(gameState.board).length === 0
+            !isMyTurn || isLoading || rackMissing || hint.due || Object.keys(gameState.board).length === 0
           }
           onShowRelays={isPractice ? undefined : onOpenRelayList}
           onShowThread={
@@ -2488,7 +2492,9 @@ export function GameView({
           }
           threadPostCount={isPractice ? 0 : (gameThread?.postCount ?? 0)}
           threadUnreadCount={isPractice ? 0 : threadUnread}
-          onRefresh={isPractice ? undefined : () => loadGame(gameId, opponentPubkey)}
+          onRefresh={
+            isPractice ? undefined : () => loadGame(gameId, opponentPubkey).catch(() => {})
+          }
           onForfeit={
             gameState.meta.status === "active" ? handleForfeit : undefined
           }
@@ -2585,25 +2591,39 @@ export function GameView({
         />
       </ZoomableBoard>
 
-      <Rack
-        tiles={availableRack}
-        selectedTile={selectedTileIndex}
-        onSelectTile={setSelectedTileIndex}
-        onReturnTile={handleRemoveTile}
-        onReorder={handleRackReorder}
-        disabled={!isMyTurn || gameState.meta.status !== "active"}
-        shuffleKey={shuffleCount}
-        returnFlight={returnFlight}
-        exchangeMode={exchangeMode}
-        exchangeSelection={exchangeSelection}
-        onToggleExchangeSelect={handleToggleExchangeSelect}
-      />
+      {rackMissing ? (
+        <div className="rack-missing" role="alert">
+          <span>Couldn't load your tiles.</span>
+          <button
+            type="button"
+            onClick={() => loadGame(gameId, opponentPubkey).catch(() => {})}
+            disabled={isLoading}
+          >
+            {isLoading ? "Trying…" : "Try again"}
+          </button>
+        </div>
+      ) : (
+        <Rack
+          tiles={availableRack}
+          selectedTile={selectedTileIndex}
+          onSelectTile={setSelectedTileIndex}
+          onReturnTile={handleRemoveTile}
+          onReorder={handleRackReorder}
+          disabled={!isMyTurn || gameState.meta.status !== "active"}
+          shuffleKey={shuffleCount}
+          returnFlight={returnFlight}
+          exchangeMode={exchangeMode}
+          exchangeSelection={exchangeSelection}
+          onToggleExchangeSelect={handleToggleExchangeSelect}
+        />
+      )}
 
       <GameControls
-        canPlay={isMyTurn && (validation?.valid || false)}
-        canPass={isMyTurn && gameState.meta.status === "active"}
+        canPlay={isMyTurn && !rackMissing && (validation?.valid || false)}
+        canPass={isMyTurn && !rackMissing && gameState.meta.status === "active"}
         canExchange={
           isMyTurn &&
+          !rackMissing &&
           gameState.meta.status === "active" &&
           gameState.tileBag.length >= RACK_SIZE
         }
