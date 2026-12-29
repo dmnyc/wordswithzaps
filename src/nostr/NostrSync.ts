@@ -1,3 +1,4 @@
+import { whileBusy } from "../utils/busy";
 import { NDKEvent, NDKFilter } from "@nostr-dev-kit/ndk";
 import { SignerReadError } from "./signerCheck";
 import { isDeletionMarker } from "./deletedEvents";
@@ -672,7 +673,14 @@ export class NostrSync {
    * same Unix second) avoids NIP-01 addressable-event tie-breaking where relays
    * can discard the reduced-bag event.
    */
-  static async createGame(
+  static createGame(
+    playerOne: string,
+    playerTwo: string,
+  ): ReturnType<typeof NostrSync.startGame> {
+    return whileBusy(() => NostrSync.startGame(playerOne, playerTwo));
+  }
+
+  private static async startGame(
     playerOne: string,
     playerTwo: string,
   ): Promise<{

@@ -16,6 +16,9 @@ interface SavedScrollStyles {
 let activeLockCount = 0;
 let savedStyles: SavedScrollStyles | null = null;
 
+/** Whether a window covers the page. */
+export const isBodyScrollLocked = (): boolean => activeLockCount > 0;
+
 function applyBodyScrollLock(): void {
   if (typeof window === "undefined" || typeof document === "undefined") return;
 

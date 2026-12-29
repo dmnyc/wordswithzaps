@@ -5,6 +5,7 @@
  * by the player's own key, so on blossom.band it lands on their npub's own
  * address (https://<npub>.blossom.band/<sha256>.<ext>).
  */
+import { whileBusy } from "../utils/busy";
 import { NDKEvent } from "@nostr-dev-kit/ndk";
 import { getNDK } from "./client";
 
@@ -97,7 +98,13 @@ const serverTimeoutMs = (bytes: number) => Math.min(120_000, 30_000 + bytes / 50
  * server: they're tried in order until one takes it. If none does, the error
  * says what each one answered.
  */
-export async function uploadToBlossom(
+export function uploadToBlossom(
+  ...args: Parameters<typeof uploadToServers>
+): Promise<BlobDescriptor> {
+  return whileBusy(() => uploadToServers(...args));
+}
+
+async function uploadToServers(
   blob: Blob,
   options: {
     servers?: string[];

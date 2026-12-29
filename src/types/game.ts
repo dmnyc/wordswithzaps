@@ -78,6 +78,7 @@ export interface Move {
 export interface ValidationResult {
   valid: boolean;
   error?: string;
+  hint?: string; // the same, as told to the player
   words?: string[]; // all words formed by this move
   score?: number;
   bonusWords?: string[]; // bonus words in this move (bitcoin/nostr easter egg)

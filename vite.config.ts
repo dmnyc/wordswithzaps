@@ -64,8 +64,30 @@ function versionFile(): Plugin {
   };
 }
 
+/**
+ * Open pages from an earlier version may still ask for the word list at its old
+ * address. vercel.json sends them to the current one, whose name changes with
+ * the words: stop the build when the two don't match.
+ */
+function wordListAddress(): Plugin {
+  return {
+    name: "word-list-address",
+    apply: "build",
+    generateBundle(_, bundle) {
+      const name = Object.keys(bundle).find((file) => /^assets\/wwzwords1-.+\.txt$/.test(file));
+      const { rewrites } = JSON.parse(readFileSync("vercel.json", "utf-8")) as {
+        rewrites: { destination: string }[];
+      };
+      const old = rewrites.filter((r) => r.destination.includes("wwzwords1"));
+      if (!name || old.length === 0 || old.some((r) => r.destination !== `/${name}`)) {
+        this.error(`The word list is now /${name}: update its rewrites in vercel.json`);
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), ndkWithoutLookbehind(), versionFile()],
+  plugins: [react(), ndkWithoutLookbehind(), versionFile(), wordListAddress()],
   define: {
     "import.meta.env.VITE_COMMIT_SHA": JSON.stringify(commitHash),
     "import.meta.env.VITE_APP_VERSION": JSON.stringify(appVersion),

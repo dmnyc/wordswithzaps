@@ -31,7 +31,24 @@ describe("isNewerVersion", () => {
 
 describe("update checks", () => {
   const fetchMock = vi.fn();
-  const page = { hidden: false, back: () => {} };
+  const reload = vi.fn();
+  const saved = new Map<string, string>();
+  const page = {
+    hidden: false,
+    safe: true,
+    changed: () => {},
+    touch: () => {},
+    back: () => {
+      page.hidden = false;
+      page.changed();
+    },
+    async away(ms: number) {
+      page.hidden = true;
+      page.changed();
+      await vi.advanceTimersByTimeAsync(ms);
+      page.back();
+    },
+  };
   let stop = () => {};
 
   beforeEach(() => {
@@ -41,12 +58,23 @@ describe("update checks", () => {
       get hidden() {
         return page.hidden;
       },
-      addEventListener: (_: string, run: () => void) => void (page.back = run),
+      addEventListener: (type: string, run: () => void) => {
+        if (type === "visibilitychange") page.changed = run;
+        else page.touch = run;
+      },
       removeEventListener: () => {},
+    });
+    page.safe = true;
+    saved.clear();
+    reload.mockReset();
+    vi.stubGlobal("window", { location: { reload } });
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => void saved.set(key, value),
     });
     vi.stubGlobal("fetch", fetchMock);
     fetchMock.mockReset().mockImplementation(async () => Response.json({ version: "2.0.0" }));
-    stop = startUpdateChecks("1.13.0+78");
+    stop = startUpdateChecks(() => page.safe, "1.13.0+78");
   });
   afterEach(() => {
     stop();
@@ -76,6 +104,49 @@ describe("update checks", () => {
     expect(getReadyUpdate()).toBe("2.0.0");
     page.back();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("updates by itself when you come back after a while", async () => {
+    await page.away(HOUR);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("updates on the way back when it already knew", async () => {
+    await vi.advanceTimersByTimeAsync(30 * MINUTE);
+    expect(reload).not.toHaveBeenCalled();
+    await page.away(2 * MINUTE);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("only offers it when something would be lost", async () => {
+    page.safe = false;
+    await page.away(HOUR);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reload).not.toHaveBeenCalled();
+    expect(getReadyUpdate()).toBe("2.0.0");
+  });
+
+  it("leaves the page alone after a moment away, a touch, or with no connection", async () => {
+    await vi.advanceTimersByTimeAsync(30 * MINUTE);
+    await page.away(MINUTE / 2);
+    await vi.advanceTimersByTimeAsync(0);
+    await page.away(HOUR);
+    page.touch();
+    await vi.advanceTimersByTimeAsync(0);
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await page.away(HOUR);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("tries each version once, so it can't go round and round", async () => {
+    await page.away(HOUR);
+    await vi.advanceTimersByTimeAsync(0);
+    await page.away(HOUR);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it("stays quiet for a day after it's dismissed", async () => {

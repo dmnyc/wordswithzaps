@@ -10,6 +10,11 @@ const MIN_GAP_MS = 10 * 60_000;
 const FETCH_TIMEOUT_MS = 5_000;
 /** After "not now", however many versions come out. */
 const QUIET_MS = 24 * 60 * 60_000;
+/** Away at least this long before the page updates by itself. */
+const AWAY_MS = 60_000;
+/** The version the page last reloaded itself for. */
+const TRIED_KEY = "wwz_updated_for";
+const TOUCHES = ["pointerdown", "keydown"] as const;
 
 /** "1.13.0+78" as numbers, or null when it isn't a version. */
 function parts(version: string): number[] | null {
@@ -30,6 +35,8 @@ export function isNewerVersion(live: string, current: string): boolean {
 let ready: string | null = null;
 let checkedAt = 0;
 let quietUntil = 0;
+/** When the page went out of sight, or 0 while it's on screen. */
+let hiddenAt = 0;
 const listeners = new Set<() => void>();
 
 function setReady(value: string | null): void {
@@ -94,15 +101,66 @@ export function nameFailedLoads(event: Event): void {
   if (err instanceof Error) err.message = "That didn't load. Reload the page and try again.";
 }
 
+/** Reload for this version, unless that was tried before and didn't bring it. */
+function reloadOnce(version: string): void {
+  try {
+    if (sessionStorage.getItem(TRIED_KEY) === version) return;
+    sessionStorage.setItem(TRIED_KEY, version);
+  } catch {
+    // Without a note of it this could go round and round: leave it to the row.
+    return;
+  }
+  window.location.reload();
+}
+
+/**
+ * Back on the page after a while: update by itself, as long as nothing would
+ * be lost and the player hasn't started doing something.
+ */
+async function comeBack(current: string, canReload: () => boolean): Promise<void> {
+  let touched = false;
+  const touch = () => {
+    touched = true;
+  };
+  TOUCHES.forEach((type) => document.addEventListener(type, touch, true));
+  try {
+    // Known already: ask again anyway, since reloading while offline would
+    // leave them with nothing.
+    if (ready) {
+      const newer = await fetchNewer(current);
+      if (newer) setReady(newer);
+      else return;
+    } else {
+      await check(current);
+    }
+    if (ready && !touched && !document.hidden && canReload()) reloadOnce(ready);
+  } finally {
+    TOUCHES.forEach((type) => document.removeEventListener(type, touch, true));
+  }
+}
+
 /** Check now and then while the page is open. Returns a function that stops. */
-export function startUpdateChecks(current: string = APP_VERSION): () => void {
+export function startUpdateChecks(
+  canReload: () => boolean,
+  current: string = APP_VERSION,
+): () => void {
   // The page has only just loaded, so it's the newest there is.
   checkedAt = Date.now();
-  const run = () => void check(current);
-  const timer = setInterval(run, CHECK_EVERY_MS);
-  document.addEventListener("visibilitychange", run);
+  hiddenAt = 0;
+  const timer = setInterval(() => void check(current), CHECK_EVERY_MS);
+  const onVisibility = () => {
+    if (document.hidden) {
+      hiddenAt = Date.now();
+      return;
+    }
+    const away = hiddenAt ? Date.now() - hiddenAt : 0;
+    hiddenAt = 0;
+    if (away >= AWAY_MS) void comeBack(current, canReload);
+    else void check(current);
+  };
+  document.addEventListener("visibilitychange", onVisibility);
   return () => {
     clearInterval(timer);
-    document.removeEventListener("visibilitychange", run);
+    document.removeEventListener("visibilitychange", onVisibility);
   };
 }
