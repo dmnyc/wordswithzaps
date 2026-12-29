@@ -42,7 +42,8 @@ import {
   stopUserGamesSync,
 } from "./stores/userGamesStore";
 import { startPracticeSync, stopPracticeSync } from "./practice/practiceSync";
-import { resetComputerWins, startPrizeLedger, stopPrizeLedger } from "./prizes/prizeStore";
+import { startCounting, stopCounting } from "./prizes/oldGames";
+import { resetComputerWins, stopPrizeLedger } from "./prizes/prizeStore";
 import type { PracticeDifficulty } from "./prizes/ledger";
 import {
   createPracticeSession,
@@ -757,16 +758,18 @@ function App() {
     loadListedKeys().catch(() => {});
   }, []);
 
+  const keyIsHere = authMethod === "private-key";
   // Anonymous players have no prize tiles or computer games. Keeping the account starts them.
   useEffect(() => {
     if (!isConnected || !user?.pubkey || !hasPrizesAndPractice) return;
-    void startPrizeLedger(user.pubkey);
+    void startCounting(user.pubkey, keyIsHere);
     void startPracticeSync(user.pubkey);
     return () => {
+      stopCounting();
       stopPrizeLedger();
       stopPracticeSync();
     };
-  }, [isConnected, user?.pubkey, hasPrizesAndPractice, lateSignerAnswers]);
+  }, [isConnected, user?.pubkey, hasPrizesAndPractice, keyIsHere, lateSignerAnswers]);
 
   const handleConnected = (newAccount = false) => {
     if (newAccount) setInviteStartsItself(true);

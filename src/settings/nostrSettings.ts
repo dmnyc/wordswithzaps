@@ -12,6 +12,7 @@ import {
   getDiscoveryRelayUrls,
   getNDK,
 } from "../nostr/client";
+import { ENOUGH_ANSWERS } from "../nostr/relayAnswers";
 import { signerConfirmed } from "../nostr/signerCheck";
 
 const APP_IDENTIFIER = "wordswithzaps/settings";
@@ -69,8 +70,6 @@ let syncInFlight: Promise<void> | null = null;
 let lastPublishedCreatedAt = 0;
 
 const READ_TIMEOUT_MS = 8000;
-/** This many relays must say they have nothing before we believe it. */
-const ENOUGH_ANSWERS = 2;
 const RETRY_MS = 30_000;
 
 type RelayRead =

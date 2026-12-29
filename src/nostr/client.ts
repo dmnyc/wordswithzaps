@@ -1657,10 +1657,17 @@ export async function fetchEvents(
 export async function fetchOwnEvents(
   pubkey: string,
   filter: NDKFilter,
-  options: { timeoutMs?: number; graceAfterFirstAnswerMs?: number } = {},
+  options: {
+    timeoutMs?: number;
+    graceAfterFirstAnswerMs?: number;
+    /** Called at the end with the relays that answered the whole query. */
+    onAnswered?: (urls: Set<string>) => void;
+  } = {},
 ): Promise<NDKEvent[]> {
   const ownFilter: NDKFilter = { ...filter, authors: [pubkey] };
+  const answered = new Set<string>();
   const fetchOptions = {
+    onAnswered: (urls: Set<string>) => urls.forEach((url) => answered.add(url)),
     timeoutMs: options.timeoutMs ?? 10000,
     graceAfterFirstAnswerMs: options.graceAfterFirstAnswerMs ?? 4000,
     waitForAllRelays: true,
@@ -1684,6 +1691,7 @@ export async function fetchOwnEvents(
       })
       .catch(() => [] as NDKEvent[]),
   ]);
+  options.onAnswered?.(answered);
 
   // Merge, keeping the newest version of each replaceable event.
   const merged = new Map<string, NDKEvent>();
