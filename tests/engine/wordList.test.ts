@@ -4,7 +4,7 @@ import { BONUS_WORDS } from "../../src/engine/constants";
 import { validateMove } from "../../src/engine/Board";
 import { getDictionary, resetDictionary } from "../../src/engine/Dictionary";
 
-const text = readFileSync("public/dictionaries/wwzwords1.txt", "utf8");
+const text = readFileSync("src/dictionaries/wwzwords1.txt", "utf8");
 const words = text.trimEnd().split("\n");
 const list = new Set(words);
 

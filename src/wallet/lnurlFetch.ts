@@ -1,5 +1,6 @@
+import { NOT_SENT } from "./paymentOutcome";
+
 const LNURL_TIMEOUT_MS = 20000; // Long enough for slow mobile networks.
-const NOT_SENT = "No sats were sent.";
 
 /**
  * Asks the recipient's wallet service for its zap details or an invoice. Both

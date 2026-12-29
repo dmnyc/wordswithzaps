@@ -23,6 +23,7 @@ import {
   buildThreadReplyZapComment,
   formatTurnZapComment,
 } from "../utils/turnShareText";
+import { notSetUpText } from "../wallet/paymentOutcome";
 import AmountInput from "./AmountInput";
 import Modal from "./Modal";
 import {
@@ -48,6 +49,8 @@ interface NudgeModalProps {
   updatedAt: number;
   decay: DecayInfo;
   walletConnected: boolean;
+  /** Their profile has no Lightning address. */
+  opponentNoZaps?: boolean;
   gameThread?: GameThreadState | null;
   loadingThread?: boolean;
   /** Remaining ms in the 24h per-user nudge cooldown (0 when ready to nudge). */
@@ -82,6 +85,7 @@ export function NudgeModal({
   updatedAt,
   decay,
   walletConnected,
+  opponentNoZaps = false,
   gameThread,
   loadingThread,
   cooldownRemainingMs = 0,
@@ -154,10 +158,11 @@ export function NudgeModal({
   const noteActions = useSyncExternalStore(subscribeToNoteActions, () =>
     getNoteActions(myPubkey),
   );
-  const hasZap = walletConnected && resolvedAmount > 0;
+  const canZap = walletConnected && !opponentNoZaps;
+  const hasZap = canZap && resolvedAmount > 0;
   const hasShare = shareMode !== "none";
   const showZapPreview =
-    !hasShare && walletConnected && selectedAmount !== 0;
+    !hasShare && canZap && selectedAmount !== 0;
   const zapTargetEventId = useMemo(
     () =>
       getFreshOpponentZapTarget({
@@ -234,7 +239,11 @@ export function NudgeModal({
           </p>
         )}
 
-        {walletConnected ? (
+        {opponentNoZaps ? (
+          (walletConnected || onOpenWalletSettings) && (
+            <p className="nudge-hint">{notSetUpText(opponentName)}</p>
+          )
+        ) : walletConnected ? (
           <>
             <div className="zap-amounts">
               <button

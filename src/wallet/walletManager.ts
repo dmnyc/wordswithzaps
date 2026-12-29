@@ -16,9 +16,12 @@ import {
   type ExtensionWalletName,
 } from "./extensionWallet";
 import {
-  NO_LIGHTNING_ADDRESS,
+  NOT_SENT,
   PaymentUnconfirmedError,
+  ZapNotSentError,
   ZapPaymentError,
+  cantTakeZaps,
+  notSetUpText,
   saysAlreadyPaid,
 } from "./paymentOutcome";
 import { gameAddressOf, gameIdFromAddress } from "../nostr/threadReply";
@@ -124,7 +127,7 @@ import {
   createEvent,
   getNDK,
 } from "../nostr/client";
-import { fetchProfile } from "../nostr/profiles";
+import { fetchProfile, getCachedProfile } from "../nostr/profiles";
 import { SignerReadError, signerConfirmed } from "../nostr/signerCheck";
 import { DEFAULT_RELAYS } from "../types/nostr";
 
@@ -1050,6 +1053,9 @@ export async function setStableBalance(enabled: boolean): Promise<boolean> {
   }
 }
 
+const OFFLINE = `You seem to be offline. ${NOT_SENT}`;
+const isOffline = () => typeof navigator !== "undefined" && navigator.onLine === false;
+
 interface LnurlPayInfo {
   callback: string;
   allowsNostr?: boolean;
@@ -1063,7 +1069,7 @@ interface LnurlPayInfo {
 function checkInvoiceAmount(invoice: string, amountSats: number): string {
   const msats = extractBolt11AmountMsats(invoice);
   if (msats === amountSats * 1000) return invoice;
-  throw new Error(
+  throw new ZapNotSentError(
     msats === undefined
       ? "Their wallet's invoice has no amount. No sats were sent."
       : `Their wallet asked for ${msats / 1000} ${msats === 1000 ? "sat" : "sats"}, not ${amountSats}. No sats were sent.`,
@@ -1076,26 +1082,62 @@ function checkInvoiceAmount(invoice: string, amountSats: number): string {
 async function requestZapInvoice(params: ZapParams): Promise<string> {
   const { recipientPubkey, amountSats, moveDescription } = params;
 
+  // A failed fetch clears the cache, so take the name first.
+  const known = getCachedProfile(recipientPubkey);
   // Fetch recipient's Lightning address
   const recipient = await fetchProfile(recipientPubkey, { fresh: true });
+  const profile = recipient ?? known;
+  const name = profile?.displayName || profile?.name;
   const lud16 = recipient?.lud16;
   const lud06 = recipient?.lud06;
 
-  if (!lud16 && !lud06) {
-    throw new Error(NO_LIGHTNING_ADDRESS);
+  if (!recipient) {
+    throw new ZapNotSentError(
+      isOffline()
+        ? OFFLINE
+        : `Couldn't load ${name ? `${name}'s` : "their"} profile. ${NOT_SENT}`,
+    );
+  }
+  if (cantTakeZaps(recipient)) {
+    throw new ZapNotSentError(notSetUpText(name ?? "This player"), false);
   }
 
-  // Get LNURL pay endpoint
-  let lnurlPayUrl: string;
-  if (lud16) {
-    const [name, domain] = lud16.split("@");
-    lnurlPayUrl = `https://${domain}/.well-known/lnurlp/${name}`;
-  } else {
-    lnurlPayUrl = decodeLnurl(lud06!);
-  }
+  /** Whatever their side gets wrong, the player only needs to know it wasn't them. */
+  const theirWallet = async <T>(ask: () => Promise<T>): Promise<T> => {
+    try {
+      return await ask();
+    } catch (err) {
+      console.warn("Zap not sent:", err);
+      throw new ZapNotSentError(
+        isOffline()
+          ? OFFLINE
+          : `${name ? `${name}'s` : "Their"} wallet isn't answering. ${NOT_SENT}`,
+      );
+    }
+  };
+  const askForInvoice = async (extra: Record<string, string>): Promise<string> => {
+    const invoice = await theirWallet(async () => {
+      const callbackUrl = new URL(lnurlData.callback);
+      callbackUrl.searchParams.set("amount", (amountSats * 1000).toString());
+      for (const [key, value] of Object.entries(extra)) callbackUrl.searchParams.set(key, value);
+      const { pr } = await fetchLnurl<{ pr?: string }>(callbackUrl);
+      if (!pr) throw new Error("No invoice in the answer");
+      return pr;
+    });
+    return checkInvoiceAmount(invoice, amountSats);
+  };
 
   // Fetch LNURL pay info
-  const lnurlData = await fetchLnurl<LnurlPayInfo>(lnurlPayUrl);
+  const lnurlData = await theirWallet(() => {
+    let lnurlPayUrl: string;
+    if (lud16) {
+      const [user, domain] = lud16.split("@");
+      lnurlPayUrl = `https://${domain}/.well-known/lnurlp/${user}`;
+    } else {
+      lnurlPayUrl = decodeLnurl(lud06!);
+    }
+    return fetchLnurl<LnurlPayInfo>(lnurlPayUrl);
+  });
 
   if (lnurlData.allowsNostr && lnurlData.nostrPubkey) {
     // Create zap request (NIP-57)
@@ -1121,39 +1163,10 @@ async function requestZapInvoice(params: ZapParams): Promise<string> {
     zapRequest.ndk = ndk;
     await zapRequest.sign();
 
-    // Get invoice with zap request
-    const callbackUrl = new URL(lnurlData.callback);
-    callbackUrl.searchParams.set("amount", (amountSats * 1000).toString());
-    callbackUrl.searchParams.set(
-      "nostr",
-      JSON.stringify(zapRequest.rawEvent()),
-    );
-
-    const invoiceData = await fetchLnurl<{ pr?: string }>(callbackUrl);
-
-    if (!invoiceData.pr) {
-      throw new Error(
-        "The recipient's wallet service didn't return an invoice. No sats were sent.",
-      );
-    }
-
-    return checkInvoiceAmount(invoiceData.pr, amountSats);
-  } else {
-    // Regular payment without zap
-    const callbackUrl = new URL(lnurlData.callback);
-    callbackUrl.searchParams.set("amount", (amountSats * 1000).toString());
-    callbackUrl.searchParams.set("comment", moveDescription);
-
-    const invoiceData = await fetchLnurl<{ pr?: string }>(callbackUrl);
-
-    if (!invoiceData.pr) {
-      throw new Error(
-        "The recipient's wallet service didn't return an invoice. No sats were sent.",
-      );
-    }
-
-    return checkInvoiceAmount(invoiceData.pr, amountSats);
+    return askForInvoice({ nostr: JSON.stringify(zapRequest.rawEvent()) });
   }
+  // Regular payment without zap
+  return askForInvoice({ comment: moveDescription });
 }
 
 export async function zapUser(params: ZapParams): Promise<string> {

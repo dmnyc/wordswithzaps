@@ -397,7 +397,7 @@ describe("MoveFinder with full wwzwords1.txt dictionary", () => {
   });
 
   it("validates every move and runs fast on a realistic mid-game board", () => {
-    const dictPath = join(__dirname, "../../public/dictionaries/wwzwords1.txt");
+    const dictPath = join(__dirname, "../../src/dictionaries/wwzwords1.txt");
     const text = readFileSync(dictPath, "utf8");
 
     const dict = getDictionary();

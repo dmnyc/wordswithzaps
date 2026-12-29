@@ -63,6 +63,7 @@ import {
 import "./Lobby.css";
 import {
   PaymentUnconfirmedError,
+  cantTakeZaps,
   showZapError,
   type ShowToast,
 } from "../wallet/paymentOutcome";
@@ -1164,6 +1165,7 @@ export function Lobby({
             updatedAt={nudgeTarget.game.updatedAt}
             decay={nudgeTarget.decay}
             walletConnected={isWalletConnected}
+            opponentNoZaps={cantTakeZaps(profiles[nudgeOpponentPubkey])}
             gameThread={nudgeGameThread}
             loadingThread={loadingNudgeThread}
             cooldownRemainingMs={getNudgeCooldownRemainingMs(

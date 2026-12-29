@@ -1,3 +1,4 @@
+import { notSetUpText } from "../wallet/paymentOutcome";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   getZapNudgeDefaultAmount,
@@ -58,6 +59,8 @@ interface GameOverModalProps {
   /** Draws the card when its status is "off". */
   onDrawResultImage?: () => void;
   onUploadResultImage?: () => Promise<MediaAttachment>;
+  /** Their profile has no Lightning address. */
+  opponentNoZaps?: boolean;
   onOpenCreatorZap?: () => void;
   onOpenWalletSettings?: () => void;
   leaderboardEnabled: boolean;
@@ -149,7 +152,8 @@ export function GameZapsPanel({
 export function GameOverModal({
   open,
   opponentLabel,
-  walletConnected,
+  walletConnected: hasWallet,
+  opponentNoZaps = false,
   winner,
   myPubkey,
   gameStatus,
@@ -188,6 +192,7 @@ export function GameOverModal({
   const isAbandoned = gameStatus === "abandoned";
   const canShare = !isPractice && (iWon || isTie);
   const newPrizeIds = usePrizeReveal(open);
+  const walletConnected = hasWallet && !opponentNoZaps;
 
   // Zap state
   const [selectedAmount, setSelectedAmount] = useState<number | "custom" | 0>(
@@ -608,7 +613,11 @@ export function GameOverModal({
       )}
 
       {/* GG zap (not for abandoned or practice) */}
-      {!isPractice && !isAbandoned && walletConnected ? (
+      {!isPractice && !isAbandoned && opponentNoZaps ? (
+        (hasWallet || onOpenWalletSettings) && (
+          <p className="zap-image-note gameover-no-zaps">{notSetUpText(opponentLabel)}</p>
+        )
+      ) : !isPractice && !isAbandoned && walletConnected ? (
         <div className="gameover-zap">
           <div className="gameover-section-title">GG zap amount</div>
           <div className="zap-amounts">

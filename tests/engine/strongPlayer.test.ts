@@ -15,7 +15,7 @@ import {
 const TOTAL = Object.values(TILE_DISTRIBUTION).reduce((a, b) => a + b, 0);
 let trie: WordTrie;
 beforeAll(() => {
-  trie = WordTrie.fromText(readFileSync("public/dictionaries/wwzwords1.txt", "utf8"));
+  trie = WordTrie.fromText(readFileSync("src/dictionaries/wwzwords1.txt", "utf8"));
 });
 
 function lay(word: string, x: number, y: number, blankAt = -1): Record<string, BoardTile> {

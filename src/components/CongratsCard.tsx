@@ -14,6 +14,8 @@ interface CongratsCardProps {
   highlights: MoveHighlights;
   opponentName: string;
   walletConnected: boolean;
+  /** Their profile has no Lightning address. */
+  opponentNoZaps?: boolean;
   gameLink: string;
   /** Resolves to whether the zap was sent. */
   onZap: (amount: number, message: string) => Promise<boolean>;
@@ -31,7 +33,8 @@ export function CongratsCard({
   open,
   highlights,
   opponentName,
-  walletConnected,
+  walletConnected: hasWallet,
+  opponentNoZaps = false,
   gameLink,
   onZap,
   onClose,
@@ -44,6 +47,7 @@ export function CongratsCard({
   const customInputRef = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<"idle" | "sending" | "sent">("idle");
   const busy = status !== "idle";
+  const walletConnected = hasWallet && !opponentNoZaps;
   const sats = amount === "custom" ? parseInt(customAmount, 10) || 0 : amount;
 
   const onCloseRef = useRef(onClose);
@@ -79,7 +83,7 @@ export function CongratsCard({
         </>
       )}
     </button>
-  ) : onOpenWalletSettings ? (
+  ) : onOpenWalletSettings && !opponentNoZaps ? (
     <button type="button" className="congrats-main-btn" onClick={onOpenWalletSettings}>
       Connect a wallet to zap
     </button>

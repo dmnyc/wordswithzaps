@@ -89,6 +89,7 @@
     font-size: 13px;
     color: #888;
     text-align: center;
+    text-wrap: balance;
     margin: 0;
 }
 

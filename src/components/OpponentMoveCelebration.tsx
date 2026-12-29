@@ -13,6 +13,8 @@ interface OpponentMoveCelebrationProps {
   /** Computer opponents: play the animation and stop there. */
   animationOnly?: boolean;
   walletConnected: boolean;
+  /** Their profile has no Lightning address. */
+  opponentNoZaps?: boolean;
   /** Added after the zap message when it's sent. */
   gameLink: string;
   /** Resolves to whether the zap was sent. */
@@ -48,6 +50,7 @@ export function OpponentMoveCelebration({
   opponentName,
   animationOnly = false,
   walletConnected,
+  opponentNoZaps = false,
   gameLink,
   onZap,
   onDone,
@@ -88,7 +91,7 @@ export function OpponentMoveCelebration({
   const close = useCallback(() => setClosing(true), []);
 
   // Anonymous players have no wallet and can't set one up.
-  const canZap = walletConnected || Boolean(onOpenWalletSettings);
+  const canZap = !opponentNoZaps && (walletConnected || Boolean(onOpenWalletSettings));
 
   switch (step) {
     case "zapathon":
@@ -121,6 +124,7 @@ export function OpponentMoveCelebration({
           highlights={highlights}
           opponentName={opponentName}
           walletConnected={walletConnected}
+          opponentNoZaps={opponentNoZaps}
           gameLink={gameLink}
           onZap={onZap}
           onClose={close}

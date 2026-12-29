@@ -226,6 +226,12 @@
 }
 
 /* Wallet CTA */
+.gameover-no-zaps {
+    margin-top: 18px;
+    text-align: center;
+    text-wrap: balance;
+}
+
 .gameover-wallet-cta {
     margin-top: 18px;
     text-align: center;
