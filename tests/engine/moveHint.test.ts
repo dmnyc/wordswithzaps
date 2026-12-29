@@ -10,7 +10,8 @@ beforeAll(() => getDictionary().loadFromText("NINE\nNINES\n"));
 
 it.each([
   ["Cover the center square", {}, row("NINE", 0, 0)],
-  ["NIEN isn't a word", {}, row("NIEN", 5, 7)],
+  ["NIEN isn't a playable word", {}, row("NIEN", 5, 7)],
+  ["NIENNIENNIEN isn't playable", {}, row("NIENNIENNIEN", 2, 7)],
   ["Connect to a tile on the board", NINE, row("NINE", 0, 0)],
   ["Fill the gap between your tiles", {}, [...row("N", 7, 7), ...row("E", 9, 7)]],
   ["Keep your tiles in one line", {}, [...row("N", 7, 7), ...row("E", 8, 8)]],

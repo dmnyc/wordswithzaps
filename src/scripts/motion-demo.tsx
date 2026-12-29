@@ -143,7 +143,7 @@ export default function MotionDemo() {
           <button onClick={opponentMove} disabled={myTurn}>
             2. Opponent moves (score pop, turn comes back)
           </button>
-          <button onClick={() => showToast("Not a valid word: ZQX", "error")}>
+          <button onClick={() => showToast("Not a playable word: ZQX", "error")}>
             3. Invalid move (error toast + shake)
           </button>
           <button onClick={() => showToast("Link copied!", "success")}>
