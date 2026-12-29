@@ -84,6 +84,22 @@ function setState(next: ModerationState) {
   emit();
 }
 
+// Muted or followed in another tab.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    const { pubkey } = state;
+    if (!pubkey || event.key !== STORAGE_PREFIX + pubkey) return;
+    const stored = readStored(pubkey);
+    if (!stored) return;
+    setState({
+      pubkey,
+      mute: muteOf(stored),
+      privateMutes: reasonsOf(stored.privateTags),
+      follows: stored.follows ? new Set(stored.follows) : null,
+    });
+  });
+}
+
 /** Test and demo hook: set the lists directly. */
 export function setModeration(pubkey: string, muteTags: string[][], follows?: string[]) {
   setState({

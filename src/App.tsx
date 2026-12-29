@@ -19,6 +19,7 @@ import { fetchProfile, normalizePubkey } from "./nostr/profiles";
 import type { ShowToast, ToastAction, ToastTone } from "./wallet/paymentOutcome";
 import { getCurrentUser } from "./nostr/client";
 import LoginScreen from "./components/LoginScreen";
+import { followAccount } from "./utils/otherTabs";
 import { getIntroState, subscribeToIntro } from "./stores/introLogoStore";
 import Lobby from "./components/Lobby";
 import GameView, { type ThreadRequest } from "./components/GameView";
@@ -367,6 +368,7 @@ function App() {
   );
 
   useEffect(() => startUpdateChecks(safeToReload), []);
+  useEffect(() => followAccount(() => getCurrentUser()?.pubkey ?? null), []);
   // Signing in may mean a trip to a signer app and back.
   useBusy(screen === "login" || Boolean(inviter));
 

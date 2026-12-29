@@ -121,6 +121,23 @@ function load(owner: string): Notification[] {
   return [];
 }
 
+/** Both lists together. Read in either is read. */
+function merge(a: Notification[], b: Notification[]): Notification[] {
+  const byId = new Map(a.map((n) => [n.id, n]));
+  for (const n of b) {
+    const known = byId.get(n.id);
+    if (!known) byId.set(n.id, n);
+    else if (n.read && !known.read) byId.set(n.id, { ...known, read: true });
+  }
+  return capNotifications([...byId.values()]);
+}
+
+/** Keep the list, along with whatever another tab saved meanwhile. */
+function saveMerged(): void {
+  if (_owner) _notifications = merge(_notifications, load(_owner));
+  save(_notifications);
+}
+
 function save(notifications: Notification[]): void {
   if (!_owner) return;
   try {
@@ -133,6 +150,12 @@ function save(notifications: Notification[]): void {
 // Initialize
 if (typeof window !== "undefined") {
   clearLegacyDMStorage();
+  // New or read in another tab.
+  window.addEventListener("storage", (event) => {
+    if (!_owner || event.key !== STORAGE_PREFIX + _owner) return;
+    _notifications = merge(_notifications, load(_owner));
+    notifyListeners();
+  });
 }
 
 // --- Public API ---
@@ -167,7 +190,7 @@ export function addNotifications(incoming: Notification[]): void {
   if (toAdd.length === 0) return;
 
   _notifications = capNotifications([...toAdd, ..._notifications]);
-  save(_notifications);
+  saveMerged();
   notifyListeners();
 }
 
@@ -182,7 +205,7 @@ export function markRead(id: string): void {
   _notifications = _notifications.map((n) =>
     n.id === id ? { ...n, read: true } : n,
   );
-  save(_notifications);
+  saveMerged();
   notifyListeners();
 }
 
@@ -190,7 +213,7 @@ export function markAllRead(): void {
   if (_notifications.every((n) => n.read)) return;
 
   _notifications = _notifications.map((n) => ({ ...n, read: true }));
-  save(_notifications);
+  saveMerged();
   notifyListeners();
 }
 
