@@ -1,8 +1,12 @@
 import { useEffect, useState } from "react";
+import type { ToastAction, ToastTone } from "../../wallet/paymentOutcome";
 
 interface AppToastProps {
   message: string;
-  tone: "success" | "error" | "info";
+  tone: ToastTone;
+  action?: ToastAction;
+  /** Called before the action, to put the toast away. */
+  onAction?: () => void;
   /** True while the toast is animating out. */
   closing: boolean;
 }
@@ -12,7 +16,7 @@ interface AppToastProps {
  * from its edge and fades out; error toasts also give a short shake once
  * they land.
  */
-export function AppToast({ message, tone, closing }: AppToastProps) {
+export function AppToast({ message, tone, action, onAction, closing }: AppToastProps) {
   const [entered, setEntered] = useState(false);
 
   useEffect(() => {
@@ -32,10 +36,23 @@ export function AppToast({ message, tone, closing }: AppToastProps) {
 
   return (
     <div
-      className={`app-toast t-toast ${tone}${open ? " is-open" : ""}${shake ? " t-shake" : ""}`}
+      className={`app-toast t-toast ${tone}${open ? " is-open" : ""}${shake ? " t-shake" : ""}${action ? " has-action" : ""}`}
       role={tone === "error" ? "alert" : "status"}
     >
-      {message.length > 140 ? message.slice(0, 140) + "…" : message}
+      <span>{message.length > 140 ? message.slice(0, 140) + "…" : message}</span>
+      {action && (
+        <button
+          type="button"
+          className="app-toast-action"
+          disabled={closing}
+          onClick={() => {
+            onAction?.();
+            action.onClick();
+          }}
+        >
+          {action.label}
+        </button>
+      )}
     </div>
   );
 }
