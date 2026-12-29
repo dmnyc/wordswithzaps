@@ -13,6 +13,8 @@ import { isMutedNotification } from "../utils/mute";
 import { judgeSpam, loadSpamModel, spamModelReady } from "../nostr/spam";
 import { getCurrentUser } from "../nostr/client";
 import { getCachedGameThread } from "../nostr/share";
+import { getUserGamesSnapshot, subscribeUserGames } from "../stores/userGamesStore";
+import { opponentsOf } from "../utils/zapKind";
 
 let _snapshot = {
   notifications: getNotifications(),
@@ -33,13 +35,18 @@ function getSnapshot() {
 }
 
 /**
- * Never judged as spam: you, people you follow, and the players of the game
- * the post is about. Until your follow list loads, only the players are
+ * Never judged as spam: you, people you follow, anyone you've played, and the
+ * players of the game the post is about. Until your follow list loads, only the players are
  * known, as in Sidecar's check without a network.
  */
-function isVouched(pubkey: string, n: Notification, follows: Set<string> | null): boolean {
+export function isVouched(
+  pubkey: string,
+  n: Notification,
+  follows: Set<string> | null,
+  opponents: ReadonlySet<string>,
+): boolean {
   if (pubkey === getCurrentUser()?.pubkey) return true;
-  if (follows?.has(pubkey)) return true;
+  if (follows?.has(pubkey) || opponents.has(pubkey)) return true;
   const playerOne = n.gameAddress?.split(":")[1];
   if (playerOne === pubkey) return true;
   if (n.gameId) {
@@ -76,12 +83,15 @@ export function useNotifications(): {
     [snapshot.notifications, moderation.mute],
   );
 
+  const { games } = useSyncExternalStore(subscribeUserGames, getUserGamesSnapshot);
+  const opponents = useMemo(() => opponentsOf(getCurrentUser()?.pubkey, games), [games]);
+
   // Load the model only once there is a stranger's post to read.
   const needsModel = useMemo(
     () =>
       !modelReady &&
-      unmuted.some((n) => n.type === "thread" && !isVouched(n.fromPubkey, n, moderation.follows)),
-    [modelReady, unmuted, moderation.follows],
+      unmuted.some((n) => n.type === "thread" && !isVouched(n.fromPubkey, n, moderation.follows, opponents)),
+    [modelReady, unmuted, moderation.follows, opponents],
   );
   useEffect(() => {
     if (!needsModel) return;
@@ -96,12 +106,12 @@ export function useNotifications(): {
 
   const { notifications, spam } = useMemo(() => {
     if (!modelReady) return { notifications: unmuted, spam: [] as Notification[] };
-    const spamIds = judgeSpam(unmuted, (pk, n) => isVouched(pk, n, moderation.follows));
+    const spamIds = judgeSpam(unmuted, (pk, n) => isVouched(pk, n, moderation.follows, opponents));
     return {
       notifications: unmuted.filter((n) => !spamIds.has(n.id)),
       spam: unmuted.filter((n) => spamIds.has(n.id)),
     };
-  }, [unmuted, modelReady, moderation.follows]);
+  }, [unmuted, modelReady, moderation.follows, opponents]);
 
   const unread = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
 
