@@ -17,7 +17,6 @@ import { generateSecretKey, getPublicKey, nip44 } from "nostr-tools";
 import {
   createEvent,
   fetchOwnEvents,
-  getConnectedRelayCount,
   getCoreRelayUrls,
   getCurrentUser,
   mergeRelayUrls,
@@ -25,6 +24,7 @@ import {
   subscribeToEvents,
 } from "../nostr/client";
 import { decryptMessage, encryptMessage, hasNip44Support } from "../nostr/encryption";
+import { ENOUGH_ANSWERS } from "../nostr/relayAnswers";
 import { signerConfirmed } from "../nostr/signerCheck";
 import { PRIZE_TEST_BUILD, recordGameState } from "../prizes/prizeStore";
 import { DEFAULT_RELAYS } from "../types/nostr";
@@ -106,10 +106,15 @@ function keepKey(s: Sync, key: SyncKey): void {
 
 /** The account's key from the relays; false when they couldn't be asked. */
 async function findKey(s: Sync): Promise<boolean> {
-  const events = await fetchOwnEvents(s.pubkey, { kinds: [KIND_APP_DATA], "#d": [KEY_D_TAG] });
+  let answered = 0;
+  const events = await fetchOwnEvents(
+    s.pubkey,
+    { kinds: [KIND_APP_DATA], "#d": [KEY_D_TAG] },
+    { onAnswered: (urls) => (answered = urls.size) },
+  );
   if (!isCurrent(s)) return false;
   const latest = events.sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0))[0];
-  if (!latest) return getConnectedRelayCount() > 0;
+  if (!latest) return answered >= ENOUGH_ANSWERS;
   s.keyCreatedAt = latest.created_at ?? 0;
   if (latest.id === s.key?.eventId) return true;
   const secret = await decryptMessage(s.pubkey, latest.content);

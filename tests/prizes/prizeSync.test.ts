@@ -15,6 +15,8 @@ interface Ev {
 const relay = { event: null as Ev | null, subs: new Set<(e: Ev) => void>(), live: true, sent: 0 };
 const signer = { refuses: false, asked: 0 };
 let online = true;
+/** The relays that answer when asked what they hold. */
+let answering = ["one", "two"];
 /** Whose storage the running code sees: every device has its own. */
 const device = new AsyncLocalStorage<Map<string, string>>();
 const memory = () => device.getStore() as Map<string, string>;
@@ -26,10 +28,12 @@ const realTimeout = setTimeout;
 
 vi.mock("../../src/nostr/client", () => ({
   getCurrentUser: () => ({ pubkey: ME }),
-  getConnectedRelayCount: () => (online ? 1 : 0),
   getCoreRelayUrls: () => [],
   mergeRelayUrls: (...lists: string[][]) => lists.flat(),
-  fetchOwnEvents: async () => (online && relay.event ? [relay.event] : []),
+  fetchOwnEvents: async (_pk: string, _f: unknown, options: { onAnswered?: (urls: Set<string>) => void }) => {
+    options.onAnswered?.(new Set(answering));
+    return answering.length > 0 && relay.event ? [relay.event] : [];
+  },
   createEvent: (kind: number, content: string, tags: string[][]) => ({ kind, content, tags }),
   subscribeToEvents: (_f: unknown, onEvent: (e: Ev) => void) => {
     const cb = onThisDevice(onEvent);
@@ -107,6 +111,7 @@ beforeEach(() => {
   relay.subs.clear();
   Object.assign(signer, { refuses: false, asked: 0 });
   online = true;
+  answering = ["one", "two"];
   vi.stubGlobal("localStorage", {
     getItem: (k: string) => memory().get(k) ?? null,
     setItem: (k: string, v: string) => void memory().set(k, v),
@@ -241,15 +246,113 @@ describe("prize sync", () => {
 
   it("doesn't publish while the relays can't say what they hold", async () => {
     online = false;
+    answering = [];
     const phone = await openTab();
     await phone.start();
     phone.play("rita", "easy");
     await settle();
     expect(relay.sent).toBe(0);
     online = true;
+    answering = ["one", "two"];
     phone.store.stopPrizeLedger();
     await phone.start();
     await settle();
     expect(relay.sent).toBeGreaterThan(0);
+  });
+
+  it("doesn't take one empty relay's word that nothing is saved", async () => {
+    answering = ["one"];
+    const phone = await openTab();
+    await phone.start();
+    phone.play("mine", "easy");
+    await settle();
+    expect(relay.sent).toBe(0);
+  });
+
+  const has = (tab: Awaited<ReturnType<typeof openTab>>, gameId: string) =>
+    gameId in tab.store.getPrizeLedger().games;
+
+  /** A desktop's saved wins, on a relay that a new phone doesn't hear from at first. */
+  async function buriedWins() {
+    const desktop = await openTab();
+    await desktop.start();
+    desktop.play("rita", "easy");
+    await settle();
+    desktop.store.stopPrizeLedger();
+    const saved = relay.event as Ev;
+    saved.created_at -= 100;
+    relay.event = null;
+    const phone = await openTab();
+    await phone.start();
+    phone.play("mine", "medium");
+    await settle();
+    signer.asked = 0;
+    return { saved, phone };
+  }
+  const arrive = async (e: Ev) => {
+    relay.subs.forEach((cb) => cb(e));
+    await settle();
+  };
+
+  it("a new device takes in older wins that turn up after it has saved its own", async () => {
+    const { saved, phone } = await buriedWins();
+    expect(has(phone, "rita")).toBe(false);
+    await arrive(saved);
+    expect(has(phone, "rita")).toBe(true);
+    // The relays get both, and the signer isn't asked about that copy again.
+    const fresh = await openTab();
+    await fresh.start();
+    expect(Object.keys(fresh.store.getPrizeLedger().games).sort()).toEqual(["mine", "rita"]);
+    signer.asked = 0;
+    await arrive(saved);
+    expect(signer.asked).toBe(0);
+  });
+
+  it("finds them after a restart too, and only asks once", async () => {
+    const { saved, phone } = await buriedWins();
+    phone.store.stopPrizeLedger();
+    const again = await openTab(phone.storage);
+    await again.start();
+    await arrive(saved);
+    expect(has(again, "rita")).toBe(true);
+    expect(signer.asked).toBe(1);
+    again.store.stopPrizeLedger();
+    const later = await openTab(phone.storage);
+    await later.start();
+    await arrive(saved);
+    expect(signer.asked).toBe(1);
+  });
+
+  it("ignores copies older than one it has read, and its own", async () => {
+    const desktop = await openTab();
+    await desktop.start();
+    desktop.play("rita", "easy");
+    await settle();
+    const first = { ...(relay.event as Ev), created_at: (relay.event as Ev).created_at - 50 };
+    desktop.play("paige", "medium");
+    await settle();
+    signer.asked = 0;
+    await arrive(first);
+    expect(signer.asked).toBe(0);
+    desktop.store.stopPrizeLedger();
+    const phone = await openTab();
+    await phone.start();
+    expect(signer.asked).toBe(1);
+    await arrive(first);
+    expect(signer.asked).toBe(1);
+  });
+
+  it("sends many counted games together", async () => {
+    const tab = await openTab();
+    await tab.start();
+    tab.store.holdPrizePublish(true);
+    for (const id of ["a", "b", "c"]) {
+      tab.play(id, "medium");
+      await settle();
+    }
+    expect(relay.sent).toBe(0);
+    device.run(tab.storage, () => tab.store.holdPrizePublish(false));
+    await settle();
+    expect(relay.sent).toBe(1);
   });
 });

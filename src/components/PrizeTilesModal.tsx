@@ -3,6 +3,7 @@ import { levelLabel, prizeById, visibleFamilies } from "../prizes/catalog";
 import { nextStep } from "../prizes/nextStep";
 import { computeProgress, earnedLevels } from "../prizes/rules";
 import { getPrizeLedger, markPrizesSeen, subscribePrizeLedger } from "../prizes/prizeStore";
+import { countOldGames, getOldGames, subscribeOldGames, type OldGames } from "../prizes/oldGames";
 import type { PrizeLedger } from "../prizes/ledger";
 import type { EarnedPrize } from "../utils/prizeCard";
 import Modal from "./Modal";
@@ -15,12 +16,15 @@ interface PrizeTilesModalProps {
   onClose: () => void;
   /** Shown instead of the signed-in player's ledger (demos). */
   ledger?: PrizeLedger;
+  oldGames?: OldGames;
 }
 
 /** Every prize tile family: what you've earned and what's next. */
-export function PrizeTilesModal({ open, onClose, ledger: ledgerOverride }: PrizeTilesModalProps) {
+export function PrizeTilesModal({ open, onClose, ledger: ledgerOverride, oldGames: oldGamesOverride }: PrizeTilesModalProps) {
   const storeLedger = useSyncExternalStore(subscribePrizeLedger, getPrizeLedger);
   const ledger = ledgerOverride ?? storeLedger;
+  const storeOldGames = useSyncExternalStore(subscribeOldGames, getOldGames);
+  const { waiting, progress: counting, stopped } = oldGamesOverride ?? storeOldGames;
   const progress = useMemo(() => computeProgress(ledger), [ledger]);
   const levels = useMemo(() => earnedLevels(ledger.earned), [ledger.earned]);
   const families = useMemo(() => visibleFamilies(ledger.earned), [ledger.earned]);
@@ -44,9 +48,25 @@ export function PrizeTilesModal({ open, onClose, ledger: ledgerOverride }: Prize
 
   return (
     <Modal open={open} title="Prize tiles" onClose={onClose} className="prize-tiles-modal" expandKey="prizes">
-      <p className="prize-tiles-summary">
-        <strong>{earnedCount}</strong> of {total} earned
-      </p>
+      <div className="prize-tiles-top">
+        <p className="prize-tiles-summary">
+          <strong>{earnedCount}</strong> of {total} earned
+        </p>
+        {(waiting > 0 || counting) && (
+          <button
+            type="button"
+            className="wwz-modal-btn primary prize-tiles-count"
+            onClick={countOldGames}
+            disabled={counting !== null}
+          >
+            {counting
+              ? `Counting ${Math.min(counting.done + 1, counting.total)} of ${counting.total}`
+              : stopped
+                ? "Try again"
+                : "Count my old games"}
+          </button>
+        )}
+      </div>
 
       <ul className="prize-tiles-list">
         {families.map((family) => {

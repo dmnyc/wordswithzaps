@@ -1,10 +1,24 @@
 /* The prize tiles page: every family, what's earned, and what's next. */
+.prize-tiles-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    margin: 0 0 12px;
+}
+
+.prize-tiles-count {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
 .prize-tiles-summary {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     gap: 4px 10px;
-    margin: 0 0 12px;
+    margin: 0;
     font-size: 13px;
     color: #9a9a9a;
 }
