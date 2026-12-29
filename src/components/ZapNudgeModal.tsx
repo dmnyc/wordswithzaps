@@ -37,6 +37,7 @@ import {
 import AmountInput from "./AmountInput";
 import { EmojiButton, EmojiPanel } from "./EmojiPicker";
 import { NotePreview, savedTurnShareMode } from "./ShareControls";
+import { notSetUpText } from "../wallet/paymentOutcome";
 import type { ImageStatus } from "../utils/canvasReadback";
 import "./ZapNudgeModal.css";
 
@@ -49,6 +50,8 @@ interface ZapNudgeModalProps {
   opponentPubkey?: string;
   myPubkey?: string;
   walletConnected: boolean;
+  /** Their profile has no Lightning address. */
+  opponentNoZaps?: boolean;
   zapsDisabled: boolean;
   /** Exact text of the game thread post, as it will be signed. */
   shareText: string;
@@ -133,6 +136,7 @@ export function ZapNudgeModal({
   opponentPubkey,
   myPubkey,
   walletConnected,
+  opponentNoZaps = false,
   zapsDisabled,
   shareText,
   defaultZapMemo,
@@ -157,7 +161,8 @@ export function ZapNudgeModal({
   // For this post only: the next turn starts with its snapshot.
   const [includeImage, setIncludeImage] = useState(true);
   // Anonymous players have no wallet and can't set one up.
-  const canZap = !zapsDisabled && (walletConnected || Boolean(onOpenWalletSettings));
+  const offersZap = !zapsDisabled && (walletConnected || Boolean(onOpenWalletSettings));
+  const canZap = offersZap && !opponentNoZaps;
   const titleId = useId();
   const [isSubmitting, setIsSubmitting] = useState(false);
   // The main button glows until it's pressed.
@@ -203,10 +208,10 @@ export function ZapNudgeModal({
   }, [customAmount]);
 
   const resolvedZapAmount = useMemo(() => {
-    if (!zapOn || zapsDisabled || !walletConnected) return 0;
+    if (!zapOn || !canZap || !walletConnected) return 0;
     if (selectedAmount === "custom") return customAmountValue;
     return selectedAmount;
-  }, [customAmountValue, selectedAmount, walletConnected, zapOn, zapsDisabled]);
+  }, [customAmountValue, selectedAmount, walletConnected, zapOn, canZap]);
 
   const noteActions = useSyncExternalStore(subscribeToNoteActions, () =>
     getNoteActions(myPubkey),
@@ -415,6 +420,9 @@ export function ZapNudgeModal({
                   )}
                 </div>
               </SwitchRow>
+            )}
+            {offersZap && opponentNoZaps && (
+              <p className="turn-option turn-no-zaps">{notSetUpText(opponentLabel)}</p>
             )}
           </div>
 

@@ -461,6 +461,14 @@
     font-weight: 600;
 }
 
+.turn-no-zaps {
+    margin: 0;
+    padding: 14px;
+    color: #9a9a9a;
+    font-size: 14px;
+    text-wrap: balance;
+}
+
 label.turn-switch {
     cursor: pointer;
 }

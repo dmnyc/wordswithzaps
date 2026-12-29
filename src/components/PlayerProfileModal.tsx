@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "re
 import { TbCheck, TbCopy, TbUserCheck, TbUserPlus, TbVolume, TbVolumeOff } from "react-icons/tb";
 import { nip19 } from "nostr-tools";
 import type { NostrProfile } from "../types/nostr";
-import { paymentErrorText } from "../wallet/paymentOutcome";
+import { cantTakeZaps, notSetUpText, paymentErrorText, paymentErrorTone } from "../wallet/paymentOutcome";
 import Modal from "./Modal";
 import MuteReason from "./MuteReason";
 import ProfileZapModal from "./ProfileZapModal";
@@ -138,7 +138,7 @@ export function PlayerProfileModal({
     (result as Promise<unknown>)
       .then(() => setStatus({ text: `Zapped ${amount.toLocaleString()} sats ⚡` }))
       .catch((err) =>
-        setStatus({ text: paymentErrorText(err), error: true }),
+        setStatus({ text: paymentErrorText(err), error: paymentErrorTone(err) === "error" }),
       )
       .finally(() => setBusy(null));
   };
@@ -166,6 +166,8 @@ export function PlayerProfileModal({
       })
       .catch(() => setStatus({ text: "Couldn't copy the npub.", error: true }));
   }, [npub]);
+
+  const noZaps = cantTakeZaps(profile);
 
   const websiteDisplay = useMemo(() => {
     if (!profile?.website) return null;
@@ -281,8 +283,8 @@ export function PlayerProfileModal({
               type="button"
               className="player-profile-zap-btn"
               onClick={() => setShowZapModal(true)}
-              disabled={!profile?.lud16 || busy === "zap"}
-              title={profile?.lud16 ? "Zap this user" : "No lightning address"}
+              disabled={noZaps || busy === "zap"}
+              title={noZaps ? notSetUpText(displayName) : "Zap this user"}
             >
               <img src="/assets/bolt-yellow.svg" alt="" className="zap-icon" />
               Zap

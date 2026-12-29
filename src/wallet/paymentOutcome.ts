@@ -33,7 +33,31 @@ export class ZapPaymentError extends Error {
 export const saysAlreadyPaid = (message: string | undefined): boolean =>
   /already\b.{0,20}\bpaid|alreadypaid/i.test(message ?? "");
 
-export const NO_LIGHTNING_ADDRESS = "Recipient has no Lightning address configured";
+/**
+ * A zap that stopped before the player's wallet was asked to pay, for a reason
+ * that isn't theirs: the other player can't take zaps, or their wallet service
+ * didn't come through. Zaps are optional, so this is news, not a failure.
+ */
+export class ZapNotSentError extends Error {
+  constructor(
+    message: string,
+    /** Whether another try could work. */
+    readonly canRetry = true,
+  ) {
+    super(message);
+    this.name = "ZapNotSentError";
+  }
+}
+
+export const NOT_SENT = "No sats were sent.";
+export const notSetUpText = (name: string) => `${name} isn't set up for zaps yet.`;
+
+/**
+ * A loaded profile with nowhere to send a zap. One that hasn't loaded says
+ * nothing: the zap is still offered.
+ */
+export const cantTakeZaps = (profile: { lud16?: string; lud06?: string } | null | undefined) =>
+  Boolean(profile && !profile.lud16 && !profile.lud06);
 
 export const PAYMENT_FAILED = "The payment didn't go through. No sats were sent.";
 
@@ -93,15 +117,18 @@ export async function settleUnanswered(
   throw new PaymentUnconfirmedError();
 }
 
-/** What to tell the player when a payment throws. An unconfirmed one hasn't failed. */
-export function paymentErrorText(err: unknown, label = "Zap failed"): string {
-  if (err instanceof PaymentUnconfirmedError) return err.message;
+const isNews = (err: unknown): err is Error =>
+  err instanceof PaymentUnconfirmedError || err instanceof ZapNotSentError;
+
+/** What to tell the player when a payment throws. Only their own wallet can fail. */
+export function paymentErrorText(err: unknown): string {
+  if (isNews(err)) return err.message;
   const reason = err instanceof Error ? err.message : typeof err === "string" ? err : "";
-  return reason ? `${label}: ${reason}` : label;
+  return reason ? `Zap failed: ${reason}` : "Zap failed";
 }
 
 export const paymentErrorTone = (err: unknown): "error" | "info" =>
-  err instanceof PaymentUnconfirmedError ? "info" : "error";
+  isNews(err) ? "info" : "error";
 
 export type ToastTone = "success" | "error" | "info";
 /** A button in a toast. Pressing it closes the toast. */
@@ -114,17 +141,20 @@ export type ShowToast = (message: string, tone?: ToastTone, action?: ToastAction
 /**
  * Say why a zap didn't go through, with a "Try again" button unless it may still
  * arrive or can't work. `again` gets the invoice to pay, if there was one.
+ * `lead` goes before news that isn't an error, like "Turn sent."
  */
 export function showZapError(
   onToast: ShowToast | undefined,
   err: unknown,
   again: (invoice: string | undefined) => unknown,
+  lead?: string,
 ): void {
   const final =
-    err instanceof PaymentUnconfirmedError ||
-    (err instanceof Error && err.message === NO_LIGHTNING_ADDRESS);
+    err instanceof PaymentUnconfirmedError || (err instanceof ZapNotSentError && !err.canRetry);
   onToast?.(
-    paymentErrorText(err),
+    lead && err instanceof ZapNotSentError
+      ? `${lead} ${paymentErrorText(err)}`
+      : paymentErrorText(err),
     paymentErrorTone(err),
     final
       ? undefined

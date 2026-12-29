@@ -88,19 +88,6 @@ h1 {
     color: var(--accent);
 }
 
-.dictionary-warning {
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    padding: 8px 16px;
-    background: rgba(255, 204, 0, 0.92);
-    color: #0b0b0b;
-    font-size: 12px;
-    text-align: center;
-    z-index: 1000;
-}
-
 .app-toast {
     position: fixed;
     /* Bottom center, under the game board and controls, so it never covers
@@ -127,6 +114,10 @@ h1 {
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
     z-index: 10000;
     pointer-events: none;
+}
+
+.app-toast > span {
+    text-wrap: balance;
 }
 
 .app-toast.error {

@@ -28,8 +28,8 @@ export class Dictionary {
   /**
    * Load dictionary from a URL (for browser)
    */
-  async loadFromUrl(url: string): Promise<void> {
-    const response = await fetch(url);
+  async loadFromUrl(url: string, options?: RequestInit): Promise<void> {
+    const response = await fetch(url, options);
     if (!response.ok) {
       throw new Error(`Failed to load dictionary from ${url}`);
     }

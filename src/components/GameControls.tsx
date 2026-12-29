@@ -15,6 +15,8 @@ interface GameControlsProps {
   canExchange: boolean;
   isLoading: boolean;
   isMyTurn: boolean;
+  /** Tiles are down but the word list isn't in yet, so they can't be checked. */
+  waitingForWords?: boolean;
   gameOver: boolean;
   canNudge?: boolean;
   nudgeDisabled?: boolean;
@@ -70,6 +72,7 @@ export function GameControls({
   canExchange,
   isLoading,
   isMyTurn,
+  waitingForWords = false,
   gameOver,
   canNudge = false,
   nudgeDisabled = false,
@@ -92,7 +95,11 @@ export function GameControls({
 
   // Only Shuffle does anything while the other player is up.
   const showTurnTools = isMyTurn && !gameOver;
-  const playLabel = canPlay && pendingScore ? `Play +${pendingScore}` : "Play Turn";
+  const playLabel = waitingForWords
+    ? "Loading…"
+    : canPlay && pendingScore
+      ? `Play +${pendingScore}`
+      : "Play Turn";
 
   return (
     <div className="game-controls">

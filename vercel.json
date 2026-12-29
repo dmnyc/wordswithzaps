@@ -26,6 +26,10 @@
     {
       "source": "/.well-known/nostr.json",
       "headers": [{ "key": "Access-Control-Allow-Origin", "value": "*" }]
+    },
+    {
+      "source": "/assets/wwzwords1-(.*)\\.txt",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
     }
   ]
 }

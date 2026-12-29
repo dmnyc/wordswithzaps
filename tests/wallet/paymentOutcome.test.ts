@@ -49,6 +49,5 @@ describe("a payment the wallet never answered for", () => {
   it("isn't called a failed zap", () => {
     expect(paymentErrorText(new PaymentUnconfirmedError())).not.toMatch(/failed/i);
     expect(paymentErrorText(new Error("no route"))).toBe("Zap failed: no route");
-    expect(paymentErrorText(new Error("no route"), "GG zap failed")).toBe("GG zap failed: no route");
   });
 });

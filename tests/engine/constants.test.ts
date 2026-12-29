@@ -172,7 +172,7 @@ describe('Nostr bonus words', async () => {
   const { bonusKind } = await import('../../src/utils/moveCard');
   const { readFileSync } = await import('node:fs');
   const dictionary = new Set(
-    readFileSync('public/dictionaries/wwzwords1.txt', 'utf8').split('\n'),
+    readFileSync('src/dictionaries/wwzwords1.txt', 'utf8').split('\n'),
   );
 
   it('counts the protocol words and their forms', () => {
