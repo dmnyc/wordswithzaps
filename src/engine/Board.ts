@@ -460,9 +460,8 @@ export function validateMove(
     if (!dictionary.isValidWord(w.word)) {
       return {
         valid: false,
-        error: `Not a playable word: ${w.word}`,
-        // The long form of a long word runs off a small phone.
-        hint: `${w.word} isn't ${w.word.length < 12 ? "a playable word" : "playable"}`,
+        error: `Not playable: ${w.word}`,
+        hint: `${w.word} isn't playable`,
       };
     }
   }
