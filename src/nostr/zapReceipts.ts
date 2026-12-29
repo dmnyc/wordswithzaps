@@ -1,24 +1,39 @@
 /**
  * Notification subscriptions.
  *
- * Listens on the user's own relays for zap receipts (kind 9735) and for game
- * thread posts (kind 1) that mention the signed-in user, and adds them to the
- * notification store.
+ * Listens for zap receipts (kind 9735) and for game thread posts (kind 1) that
+ * mention the signed-in user, and adds them to the notification store. On the
+ * default relays, the user's own, and a few that the people they're playing
+ * write to (thread posts only).
  */
 
 import type { NDKEvent, NDKFilter } from "@nostr-dev-kit/ndk";
-import { fetchEvents, getDiscoveryRelayUrls, subscribeToEvents } from "./client";
+import {
+  fetchEvents,
+  fetchUserRelayList,
+  fetchUserWriteRelays,
+  getDiscoveryRelayUrls,
+  getExpandedRelayList,
+  normalizeRelayUrl,
+  onUserRelaysLoaded,
+  prefetchUserRelays,
+  subscribeToEvents,
+} from "./client";
+import { extraRelaysFor, recentOpponents } from "./bellRelays";
+import { getUserGamesSnapshot, subscribeUserGames } from "../stores/userGamesStore";
 import { addNotification, openNotifications, setNotificationsSyncing } from "../stores/notificationStore";
 import { clearModeration, loadModeration } from "../stores/moderationStore";
 import { findGameIdForThreadRoot } from "./share";
 import { isGenuineReceipt } from "./zapProviders";
 import { readZapRequest } from "./zapRequest";
+import { DEFAULT_RELAYS } from "../types/nostr";
 import { gameAddressOf, gameIdFromAddress, isRelayHint, rootOf } from "./threadReply";
 
 type Unsub = { unsubscribe: () => void };
 
 let zapUnsub: Unsub | null = null;
 let threadUnsub: Unsub | null = null;
+let widerListening: (() => void) | null = null;
 const processedIds = new Set<string>();
 // Bumped on every start and stop, so a lookup that finishes after sign-out
 // (or an account switch) adds nothing.
@@ -57,6 +72,7 @@ export function startSubscriptions(userPubkey: string): void {
   }, SYNC_TIMEOUT_MS);
   zapUnsub = subscribeZapReceipts(userPubkey, once(fetched));
   threadUnsub = subscribeGameThreadPosts(userPubkey, once(fetched));
+  widerListening = listenWider(userPubkey);
   // Mute and follow lists filter the bell; fine to fail (the cached copy stays).
   loadModeration(userPubkey).catch(() => {});
 }
@@ -71,12 +87,95 @@ export function stopSubscriptions(): void {
   zapUnsub = null;
   threadUnsub?.unsubscribe();
   threadUnsub = null;
+  widerListening?.();
+  widerListening = null;
   clearModeration();
+}
+
+/** Closing temporary relays takes a minute in the background (see client.ts). */
+const RELAYS_DROPPED_AFTER_MS = 60_000;
+
+/**
+ * The first subscriptions only reach the default relays: the user's own aren't
+ * known yet, and NDK doesn't add them later. Listen there too once they are, and
+ * where the people they're playing write. Repeats are dropped by `processedIds`.
+ */
+function listenWider(userPubkey: string): () => void {
+  const defaults = new Set(DEFAULT_RELAYS.map(normalizeRelayUrl));
+  let stopped = false;
+  let run = 0;
+  let ownKey = "";
+  let peopleKey = "";
+  let own: Unsub[] = [];
+  let theirs: Unsub | null = null;
+
+  const opponents = () =>
+    recentOpponents(getUserGamesSnapshot().games, userPubkey, threadsSince());
+
+  const listen = async () => {
+    const mine = ++run;
+    const stale = () => stopped || mine !== run;
+    const people = opponents();
+    peopleKey = people.join();
+    try {
+      const relays = getExpandedRelayList(await fetchUserRelayList(userPubkey)).filter(
+        (url) => !defaults.has(url),
+      );
+      if (stale()) return;
+      const key = [...relays].sort().join();
+      if (key !== ownKey) {
+        ownKey = key;
+        own.forEach((sub) => sub.unsubscribe());
+        own = relays.length
+          ? [
+              subscribeZapReceipts(userPubkey, undefined, relays),
+              subscribeGameThreadPosts(userPubkey, undefined, { relayUrls: relays }),
+            ]
+          : [];
+      }
+      await prefetchUserRelays(people);
+      const lists = await Promise.all(people.map((pk) => fetchUserWriteRelays(pk).catch(() => [])));
+      if (stale()) return;
+      const relayUrls = extraRelaysFor(lists, [...defaults, ...relays]);
+      theirs?.unsubscribe();
+      theirs = relayUrls.length
+        ? subscribeGameThreadPosts(userPubkey, undefined, { relayUrls, authors: people })
+        : null;
+    } catch (err) {
+      console.warn("[Notifications] Not listening on every relay:", err);
+    }
+  };
+
+  const stopRelays = onUserRelaysLoaded((pubkey) => {
+    if (pubkey === userPubkey) void listen();
+  });
+  const stopGames = subscribeUserGames(() => {
+    if (opponents().join() !== peopleKey) void listen();
+  });
+  let hiddenAt = 0;
+  const onVisibility = () => {
+    if (document.visibilityState === "hidden") hiddenAt = Date.now();
+    else if (hiddenAt && Date.now() - hiddenAt >= RELAYS_DROPPED_AFTER_MS) void listen();
+  };
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
+  void listen();
+
+  return () => {
+    stopped = true;
+    stopRelays();
+    stopGames();
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", onVisibility);
+    }
+    own.forEach((sub) => sub.unsubscribe());
+    theirs?.unsubscribe();
+  };
 }
 
 // --- Game thread posts ---
 
 const THREAD_LOOKBACK_DAYS = 14;
+const threadsSince = () => Math.floor(Date.now() / 1000) - THREAD_LOOKBACK_DAYS * 24 * 60 * 60;
 
 /**
  * Is this kind 1 note part of a game's conversation? Only game threads reach
@@ -139,9 +238,17 @@ export function replyTagsOf(tags: string[][]): string[][] {
     .map((t) => t.slice(0, 5));
 }
 
-function subscribeGameThreadPosts(userPubkey: string, onFetched?: () => void): Unsub {
-  const since = Math.floor(Date.now() / 1000) - THREAD_LOOKBACK_DAYS * 24 * 60 * 60;
-  const filter: NDKFilter = { kinds: [1], "#p": [userPubkey], since };
+function subscribeGameThreadPosts(
+  userPubkey: string,
+  onFetched?: () => void,
+  { relayUrls, authors }: { relayUrls?: string[]; authors?: string[] } = {},
+): Unsub {
+  const filter: NDKFilter = {
+    kinds: [1],
+    "#p": [userPubkey],
+    since: threadsSince(),
+    ...(authors && { authors }),
+  };
 
   return subscribeToEvents(filter, (event: NDKEvent) => {
     if (!event.id || processedIds.has(event.id)) return;
@@ -173,12 +280,16 @@ function subscribeGameThreadPosts(userPubkey: string, onFetched?: () => void): U
         if (game && mine === session) add(game.gameId, game.gameAddress);
       });
     }
-  }, onFetched);
+  }, onFetched, { relayUrls });
 }
 
 // --- Zap Receipt Subscriptions ---
 
-function subscribeZapReceipts(userPubkey: string, onFetched?: () => void): Unsub {
+function subscribeZapReceipts(
+  userPubkey: string,
+  onFetched?: () => void,
+  relayUrls?: string[],
+): Unsub {
   const since = Math.floor(Date.now() / 1000) - 7 * 24 * 60 * 60; // 7 days
   const filter: NDKFilter = {
     kinds: [9735],
@@ -230,7 +341,7 @@ function subscribeZapReceipts(userPubkey: string, onFetched?: () => void): Unsub
         tags: replyTagsOf(zapRequest.tags).filter((t) => t[0] !== "p"),
       });
     });
-  }, onFetched);
+  }, onFetched, { relayUrls });
 }
 
 /**
