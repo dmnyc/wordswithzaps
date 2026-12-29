@@ -191,6 +191,7 @@ function MoveBanner({
   return (
     <div className={`move-banner t-toast ${presenceClass(state)}`} role="status">
       <div className="move-banner-text">
+        <div className="move-banner-title">Nice move!</div>
         <div className="move-banner-name">{opponentName}</div>
         <div className="move-banner-score">
           {highlights.word} · {highlights.score} points
@@ -199,7 +200,7 @@ function MoveBanner({
       {onZap && (
         <button type="button" className="move-banner-zap" onClick={onZap}>
           <img src="/assets/bolt.svg" alt="" />
-          Zap
+          Zap them
         </button>
       )}
       <button type="button" className="move-banner-close" onClick={onClose} aria-label="Dismiss">

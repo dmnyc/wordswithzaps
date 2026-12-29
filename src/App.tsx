@@ -4,7 +4,6 @@ import {
   useCallback,
   useRef,
   useSyncExternalStore,
-  lazy,
   Suspense,
   useLayoutEffect,
 } from "react";
@@ -74,18 +73,18 @@ function zapAnimationAllowed(): boolean {
 }
 
 // Rarely opened, heavy panels load on first use instead of with the app.
-const WalletSettings = lazy(() => import("./components/WalletSettings"));
-const ProfileSettings = lazy(() => import("./components/ProfileSettings"));
-const KeyBackupModal = lazy(() => import("./components/KeyBackupModal"));
-const MoveKeyModal = lazy(() => import("./components/MoveKeyModal"));
-const DisconnectModal = lazy(() => import("./components/DisconnectModal"));
-const KeepAccountModal = lazy(() =>
+const WalletSettings = lazyScreen(() => import("./components/WalletSettings"));
+const ProfileSettings = lazyScreen(() => import("./components/ProfileSettings"));
+const KeyBackupModal = lazyScreen(() => import("./components/KeyBackupModal"));
+const MoveKeyModal = lazyScreen(() => import("./components/MoveKeyModal"));
+const DisconnectModal = lazyScreen(() => import("./components/DisconnectModal"));
+const KeepAccountModal = lazyScreen(() =>
   import("./components/AnonymousModals").then((m) => ({ default: m.KeepAccountModal })),
 );
-const LeaveAnonymousModal = lazy(() =>
+const LeaveAnonymousModal = lazyScreen(() =>
   import("./components/AnonymousModals").then((m) => ({ default: m.LeaveAnonymousModal })),
 );
-const NoteComposer = lazy(() => import("./components/NoteComposer"));
+const NoteComposer = lazyScreen(() => import("./components/NoteComposer"));
 /** How often to retry publishing an anonymous profile that hasn't gone out. */
 const ANONYMOUS_PUBLISH_RETRY_MS = 30_000;
 import { usePresence } from "./hooks/usePresence";
@@ -93,6 +92,7 @@ import AppToast from "./components/motion/AppToast";
 import { onStealthSwitch } from "./settings/theme";
 import ComposeFab from "./components/ComposeFab";
 import { checkHandleOffer } from "./stores/handleOfferStore";
+import { lazyScreen } from "./components/lazyScreen";
 import { startUpdateChecks } from "./stores/updateStore";
 import { setNewLook } from "./settings/newLook";
 import { loadListedKeys, useListedKey, wasListed } from "./hooks/useListedKey";

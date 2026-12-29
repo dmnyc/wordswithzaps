@@ -1,0 +1,84 @@
+.tile-word {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+
+/* Tiles shrink with the board on small screens; these don't need to. */
+.tile-word .tile {
+  width: 42px;
+  height: 42px;
+}
+
+.tile-word .tile .tile-letter {
+  font-size: 23px;
+}
+
+.tile-word .tile .tile-value {
+  font-size: 9px;
+}
+
+/* A little untidy, like tiles dropped on the table. */
+.tile-word:not(.shiny) .tile:nth-child(odd) {
+  transform: rotate(-5deg);
+}
+
+.tile-word:not(.shiny) .tile:nth-child(even) {
+  transform: rotate(4deg) translateY(3px);
+}
+
+/* One light for the whole word: every tile shows its own part of the same
+   gold and the same passing shine. 46px is a tile and its gap. */
+.tile-word.shiny {
+  --word: calc(var(--letters) * 46px - 4px);
+}
+
+.tile-word.shiny .tile {
+  overflow: hidden;
+}
+
+/* Stealth keeps its own black tiles, and holds still like the rest of it. */
+:root:not([data-theme="stealth"]) .tile-word.shiny .tile {
+  background: linear-gradient(115deg, #f0b90b 0%, #ffd84a 22%, #fff0ad 38%, #ffd21f 54%, #eab000 80%, #ffdc66 100%);
+  background-position: calc(var(--at) * -46px) 0;
+  background-size: var(--word) 100%;
+  box-shadow:
+    0 2px 5px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.18);
+}
+
+/* The shine passes under the letters. */
+.tile-word.shiny :is(.tile-letter, .tile-value) {
+  z-index: 1;
+}
+
+.tile-word.shiny .tile-letter {
+  position: relative;
+}
+
+.tile-word.shiny .tile::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: calc(var(--at) * -46px);
+  width: var(--word);
+  height: 100%;
+  background: linear-gradient(110deg, transparent 38%, rgba(255, 255, 255, 0.95) 50%, transparent 62%);
+  transform: translateX(-70%);
+  animation: tile-word-shine 2.6s ease-in-out 0.35s infinite;
+}
+
+/* Across in under a second, then a rest. */
+@keyframes tile-word-shine {
+  35%,
+  100% {
+    transform: translateX(70%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile-word.shiny .tile::after {
+    content: none;
+  }
+}

@@ -4,12 +4,14 @@ import { createRoot } from 'react-dom/client'
 import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { applyTheme } from './settings/theme'
+import { nameFailedLoads } from './stores/updateStore'
 import { ANIMATION_TOOLS } from './utils/animationTools'
 import './index.css'
 import './motion.css'
 import './stealth.css'
 
 applyTheme()
+window.addEventListener('vite:preloadError', nameFailedLoads)
 
 // Playgrounds with real components and fake data. Dev server only, except
 // ?demo=motion, which Vercel previews have too:

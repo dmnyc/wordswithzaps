@@ -14,9 +14,9 @@
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-width: 640px;
+  max-width: 420px;
   max-height: 100%;
-  padding: 20px;
+  padding: 28px 20px 20px;
   border-radius: 16px;
   background: var(--panel);
   color: var(--text);
@@ -24,12 +24,12 @@
 }
 
 .crash-title {
-  margin: 0 0 6px;
+  margin: 22px 0 6px;
   font-size: 22px;
 }
 
 .crash-text {
-  margin: 0 0 16px;
+  margin: 0 0 22px;
   color: var(--text-muted);
 }
 
