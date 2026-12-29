@@ -32,6 +32,8 @@ let _pubkey: string | null = null;
 let _snapshot: UserGamesSnapshot = { games: [], isLoading: false };
 let _isLoading = false;
 let _reloadQueued = false;
+/** Game events already acted on: two subscriptions can bring the same one. */
+let _seenEvents = new Set<string>();
 let _searchedRelays = new Set<string>();
 let _refreshTimer: ReturnType<typeof setTimeout> | null = null;
 let _pollInterval: ReturnType<typeof setInterval> | null = null;
@@ -108,7 +110,12 @@ export async function refreshUserGames(pubkeyOverride?: string): Promise<void> {
 }
 
 export function scheduleUserGamesRefresh(): void {
-  if (!_pubkey || _isLoading) return;
+  if (!_pubkey) return;
+  if (_isLoading) {
+    // The refresh under way may have asked before this move arrived.
+    _reloadQueued = true;
+    return;
+  }
   if (_refreshTimer) return;
   _refreshTimer = setTimeout(() => {
     _refreshTimer = null;
@@ -215,13 +222,18 @@ export function startUserGamesSync(pubkey: string): void {
     since: Math.floor(Date.now() / 1000),
   };
 
-  _baseSub = subscribeToEvents(filter, () => scheduleUserGamesRefresh());
+  const onGameEvent = (event: { id: string }) => {
+    if (_seenEvents.has(event.id)) return;
+    _seenEvents.add(event.id);
+    scheduleUserGamesRefresh();
+  };
+  _baseSub = subscribeToEvents(filter, onGameEvent);
   _unsubRelays = onUserRelaysLoaded((loadedPubkey, relays) => {
     if (loadedPubkey !== pubkey) return;
     _nip65Sub?.unsubscribe();
     _nip65Sub = subscribeToEvents(
       filter,
-      () => scheduleUserGamesRefresh(),
+      onGameEvent,
       undefined,
       { relayUrls: relays },
     );
@@ -258,6 +270,7 @@ export function stopUserGamesSync(): void {
   _pubkey = null;
   _isLoading = false;
   _reloadQueued = false;
+  _seenEvents = new Set();
   _searchedRelays = new Set();
   setSnapshot({ games: [], isLoading: false });
 }

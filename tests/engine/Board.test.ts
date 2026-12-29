@@ -414,4 +414,15 @@ describe("Board", () => {
       expect(newBoard["7,7"]).toEqual({ letter: "A", isBlank: true });
     });
   });
+
+  it("accepts no word until the word list is in", () => {
+    resetDictionary();
+    const result = validateMove({}, [
+      { letter: "C", x: 7, y: 7 },
+      { letter: "A", x: 8, y: 7 },
+      { letter: "T", x: 9, y: 7 },
+    ]);
+    expect(result.valid).toBe(false);
+    expect(result.error).toContain("still loading");
+  });
 });
