@@ -1,5 +1,6 @@
 import { hashtagTags } from "./threadReply";
-import { beginSignerCheck, endSignerCheck } from "./signerCheck";
+import { ExtensionSigner } from "./extensionSigner";
+import { beginSignerCheck, endSignerCheck, type SignerCheck } from "./signerCheck";
 import NDK, {
   NDKEvent,
   NDKFilter,
@@ -8,7 +9,6 @@ import NDK, {
   NDKRelayStatus,
   NDKRelayAuthPolicies,
   NDKUser,
-  NDKNip07Signer,
   NDKPrivateKeySigner,
   type NDKSigner,
   type NostrEvent,
@@ -364,6 +364,16 @@ export async function ensureNDK(): Promise<NDK> {
   return ndk;
 }
 
+function attachSigner(ndk: NDK, signer: ExtensionSigner): void {
+  ndk.signer = signer;
+  // Enable NIP-42 relay authentication so paid/private relays
+  // (e.g. inbox.nostr.wine) automatically sign AUTH challenges. Not after the
+  // extension was declined: only what the player does may ask it again.
+  const signIn = NDKRelayAuthPolicies.signIn({ ndk, signer });
+  ndk.relayAuthDefaultPolicy = async (relay, challenge) =>
+    signer.declined ? false : signIn(relay, challenge);
+}
+
 /**
  * Connect to NIP-07 browser extension (Sidecar, Alby, etc.)
  */
@@ -379,23 +389,23 @@ export async function connectWithNip07(
     throw new Error("No NIP-07 extension found.\nPlease install Sidecar or Alby.");
   }
 
-  const signer = new NDKNip07Signer();
-  ndk.signer = signer;
-
-  // Enable NIP-42 relay authentication so paid/private relays
-  // (e.g. inbox.nostr.wine) automatically sign AUTH challenges
-  ndk.relayAuthDefaultPolicy = NDKRelayAuthPolicies.signIn({ ndk });
+  let check: SignerCheck | undefined;
+  const signer = new ExtensionSigner(
+    () => currentUser?.pubkey,
+    (pubkey) => check?.answer(pubkey),
+  );
+  attachSigner(ndk, signer);
 
   // Add timeout to signer.user() which calls out to NIP-07 extension
   const asked = signer.user();
   if (options.restoring) {
-    const check = beginSignerCheck(options.restoring);
+    const mine = (check = beginSignerCheck(options.restoring));
     asked.then(
-      (answered) => check.answer(answered.pubkey),
-      () => check.fail(),
+      (answered) => mine.answer(answered.pubkey),
+      () => mine.fail(),
     );
     // An answer after this still counts, for someone slow to approve the card.
-    setTimeout(() => check.fail(), NIP07_SIGNER_TIMEOUT);
+    setTimeout(() => mine.fail(), NIP07_SIGNER_TIMEOUT);
   } else {
     endSignerCheck();
   }
@@ -428,9 +438,7 @@ export async function connectWithNip07(
  * signing out. Check the extension with `assertExtensionHolds` first.
  */
 export function attachExtensionSigner(): void {
-  const ndk = getNDK();
-  ndk.signer = new NDKNip07Signer();
-  ndk.relayAuthDefaultPolicy = NDKRelayAuthPolicies.signIn({ ndk });
+  attachSigner(getNDK(), new ExtensionSigner(() => currentUser?.pubkey));
 }
 
 /**

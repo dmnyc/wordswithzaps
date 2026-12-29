@@ -16,6 +16,8 @@ import {
 import { writeRelayHints } from "./relayHints";
 import { firstHint, hashtagTags, isRelayHint } from "./threadReply";
 import { parseBolt11Amount } from "./zapReceipts";
+import { withoutFakeZaps } from "./zapProviders";
+import { readZapRequest } from "./zapRequest";
 import { mentionedPubkeys } from "../utils/mentions";
 
 export interface ThreadNoteReaction {
@@ -144,15 +146,9 @@ export function aggregateThreadEngagement(
     }
 
     if (ev.kind === 9735) {
-      const descriptionTag = tags.find((t) => t[0] === "description");
-      if (!descriptionTag?.[1]) continue;
-      try {
-        const zapRequest = JSON.parse(descriptionTag[1]) as {
-          pubkey?: string;
-          content?: string;
-          tags?: string[][];
-        };
-        const reqTags = Array.isArray(zapRequest.tags) ? zapRequest.tags : [];
+      const zapRequest = readZapRequest(tags);
+      if (zapRequest) {
+        const reqTags = zapRequest.tags;
         const targetId =
           targetEventIdFromTags(tags, postIdSet, false) ??
           targetEventIdFromTags(reqTags, postIdSet, false);
@@ -172,8 +168,8 @@ export function aggregateThreadEngagement(
         }
         if (!amountSats || amountSats <= 0) continue;
 
-        const senderPubkey = (zapRequest.pubkey || "").toLowerCase();
-        const comment = (zapRequest.content || "").trim() || undefined;
+        const senderPubkey = zapRequest.pubkey;
+        const comment = zapRequest.content.trim() || undefined;
         let byId = zapMap.get(targetId);
         if (!byId) {
           byId = new Map();
@@ -188,8 +184,6 @@ export function aggregateThreadEngagement(
             createdAt: ev.created_at || 0,
           });
         }
-      } catch {
-        // Ignore malformed zap receipts
       }
     }
   }
@@ -282,7 +276,7 @@ export async function fetchThreadEngagement(
   );
 
   return aggregateThreadEngagement(
-    events.map((ev) => ({
+    (await withoutFakeZaps(events)).map((ev) => ({
       id: ev.id,
       kind: ev.kind,
       pubkey: ev.pubkey,

@@ -14,6 +14,7 @@ import {
   formatWalletCounterparty,
   type ParsedZapReceipt,
 } from "../../src/wallet/zapHistory";
+import { person, zapRequest } from "../helpers/zaps";
 import type { Transaction } from "../../src/types/wallet";
 
 const BECH32_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
@@ -44,8 +45,10 @@ function buildTestBolt11(amountPart: string, paymentHashHex: string): string {
   return `lnbc${amountPart}1${words.map((w) => BECH32_CHARSET[w]).join("")}`;
 }
 
-const MY_PK = "a".repeat(64);
-const ALICE_PK = "b".repeat(64);
+const ME = person(1);
+const MY_PK = ME.pubkey;
+const ALICE = person(2);
+const ALICE_PK = ALICE.pubkey;
 const BOB_PK = "c".repeat(64);
 const PREIMAGE_1 = "11".repeat(32);
 const HASH_1 = bytesToHex(sha256(hexToBytes(PREIMAGE_1)));
@@ -136,12 +139,9 @@ describe("zapHistory BOLT11 & hash utilities", () => {
 describe("parseZapReceipt", () => {
   it("parses incoming kind 9735 receipt with comment, gameId, and hashes", () => {
     const inv = buildTestBolt11("1000n", HASH_1);
-    const zapReq = JSON.stringify({
-      kind: 9734,
-      pubkey: ALICE_PK,
+    const zapReq = zapRequest(ALICE, MY_PK, {
       content: "GG on QUARTZ!",
       tags: [
-        ["p", MY_PK],
         ["a", `30078:${MY_PK}:wordswithzaps_v1_game-42`],
         ["amount", "100000"],
       ],
@@ -170,12 +170,9 @@ describe("parseZapReceipt", () => {
   });
 
   it("parses outgoing kind 9735 receipt when sender is myPubkey", () => {
-    const zapReq = JSON.stringify({
-      kind: 9734,
-      pubkey: MY_PK,
+    const zapReq = zapRequest(ME, BOB_PK, {
       content: "Great play!",
       tags: [
-        ["p", BOB_PK],
         ["amount", "21000"],
       ],
     });
@@ -206,7 +203,7 @@ describe("parseZapReceipt", () => {
           ["p", BOB_PK],
           [
             "description",
-            JSON.stringify({ kind: 9734, pubkey: ALICE_PK, tags: [["p", BOB_PK]] }),
+            zapRequest(ALICE, BOB_PK),
           ],
         ],
       },
