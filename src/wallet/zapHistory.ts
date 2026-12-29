@@ -17,6 +17,7 @@ import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
 import { nip19 } from "nostr-tools";
 import { fetchEvents, getDiscoveryRelayUrls } from "../nostr/client";
 import { gameAddressOf, gameIdFromAddress } from "../nostr/threadReply";
+import { readZapRequest } from "../nostr/zapRequest";
 import { getNotifications } from "../stores/notificationStore";
 import { DEFAULT_RELAYS } from "../types/nostr";
 import type { Transaction } from "../types/wallet";
@@ -267,23 +268,9 @@ export function parseZapReceipt(
   myPubkey: string,
 ): ParsedZapReceipt | null {
   const me = myPubkey.toLowerCase();
-  const descTag = event.tags.find((t) => t[0] === "description");
-  if (!descTag?.[1]) return null;
-
-  let zapReq: {
-    pubkey?: string;
-    content?: string;
-    tags?: string[][];
-    created_at?: number;
-  };
-  try {
-    zapReq = JSON.parse(descTag[1]);
-  } catch {
-    return null;
-  }
-
-  const sender = zapReq.pubkey?.toLowerCase();
-  if (!sender || !HEX_64_RE.test(sender)) return null;
+  const zapReq = readZapRequest(event.tags);
+  if (!zapReq) return null;
+  const sender = zapReq.pubkey;
 
   const recipientTag =
     event.tags.find((t) => t[0] === "p") ||

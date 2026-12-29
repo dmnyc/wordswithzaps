@@ -5,7 +5,10 @@
  * Follows the same singleton + listener pattern as walletStore.ts.
  */
 
-const STORAGE_KEY = "wwz_notifications_v1";
+/** Each account's list is under this and its pubkey. */
+const STORAGE_PREFIX = "wwz_notifications_v2_";
+/** One list for whoever was signed in, before each account had its own. */
+const SHARED_KEY = "wwz_notifications_v1";
 const MAX_NOTIFICATIONS = 150;
 // Storage left behind by the in-app DM feature, which has been removed.
 const LEGACY_DM_KEY_PREFIX = "wwz_dm_";
@@ -34,8 +37,36 @@ export interface Notification {
 
 const KNOWN_TYPES = new Set<NotificationType>(["zap", "thread"]);
 
+const HEX_64 = /^[0-9a-f]{64}$/;
+const isOptionalText = (value: unknown) => value === undefined || typeof value === "string";
+
+/**
+ * Stored lists can hold what a stranger sent before it was checked on arrival.
+ * One bad entry must not take the page down on every load.
+ */
+function isReadable(n: Notification | null): n is Notification {
+  return (
+    Boolean(n) &&
+    typeof n === "object" &&
+    typeof n!.id === "string" &&
+    KNOWN_TYPES.has(n!.type) &&
+    typeof n!.fromPubkey === "string" &&
+    HEX_64.test(n!.fromPubkey) &&
+    isOptionalText(n!.content) &&
+    isOptionalText(n!.gameId) &&
+    isOptionalText(n!.gameAddress) &&
+    (n!.amount === undefined || n!.amount === null || Number.isFinite(n!.amount)) &&
+    Number.isFinite(n!.createdAt) &&
+    (n!.tags === undefined ||
+      (Array.isArray(n!.tags) &&
+        n!.tags.every((t) => Array.isArray(t) && t.every((part) => typeof part === "string"))))
+  );
+}
+
 // --- State ---
 let _notifications: Notification[] = [];
+/** Whose list this is; null when signed out, and nothing is saved. */
+let _owner: string | null = null;
 
 // State listeners
 type StateListener = () => void;
@@ -53,7 +84,7 @@ function notifyListeners() {
 
 function capNotifications(notifications: Notification[]): Notification[] {
   return notifications
-    .filter((n) => KNOWN_TYPES.has(n.type))
+    .filter(isReadable)
     .sort((a, b) => b.createdAt - a.createdAt)
     .slice(0, MAX_NOTIFICATIONS);
 }
@@ -74,12 +105,15 @@ function clearLegacyDMStorage(): void {
 
 // --- Storage ---
 
-function load(): Notification[] {
+function load(owner: string): Notification[] {
   try {
-    const stored = localStorage.getItem(STORAGE_KEY);
+    const shared = localStorage.getItem(SHARED_KEY);
+    const stored = localStorage.getItem(STORAGE_PREFIX + owner) ?? shared;
+    // The old shared list goes to the first account to sign in, once.
+    if (shared !== null) localStorage.removeItem(SHARED_KEY);
     if (stored) {
-      const notifications = JSON.parse(stored) as Notification[];
-      return capNotifications(notifications);
+      const parsed: unknown = JSON.parse(stored);
+      return Array.isArray(parsed) ? capNotifications(parsed as Notification[]) : [];
     }
   } catch {
     /* ignore */
@@ -88,8 +122,9 @@ function load(): Notification[] {
 }
 
 function save(notifications: Notification[]): void {
+  if (!_owner) return;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(notifications));
+    localStorage.setItem(STORAGE_PREFIX + _owner, JSON.stringify(notifications));
   } catch {
     /* ignore */
   }
@@ -98,10 +133,18 @@ function save(notifications: Notification[]): void {
 // Initialize
 if (typeof window !== "undefined") {
   clearLegacyDMStorage();
-  _notifications = load();
 }
 
 // --- Public API ---
+
+/** Show this account's notifications; null when signed out. */
+export function openNotifications(pubkey: string | null): void {
+  if (pubkey === _owner) return;
+  _owner = pubkey;
+  _notifications = pubkey ? load(pubkey) : [];
+  if (pubkey) save(_notifications);
+  notifyListeners();
+}
 
 export function getNotifications(): Notification[] {
   return _notifications;

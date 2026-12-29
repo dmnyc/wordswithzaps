@@ -33,6 +33,7 @@ import { rebroadcastGame } from "./nostr/games";
 import { NostrSync } from "./nostr/NostrSync";
 import { findOpenGameWith, findStartedRematch } from "./utils/userGames";
 import { AcceptInviteModal, type Inviter } from "./components/Invite";
+import { openNotifications } from "./stores/notificationStore";
 import { startSubscriptions, stopSubscriptions } from "./nostr/zapReceipts";
 import {
   getUserGamesSnapshot,
@@ -741,6 +742,7 @@ function App() {
       startUserGamesSync(user.pubkey);
     } else {
       stopSubscriptions();
+      openNotifications(null);
       stopUserGamesSync();
     }
     return () => {
