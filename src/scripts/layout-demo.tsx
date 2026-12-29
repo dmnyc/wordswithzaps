@@ -168,6 +168,7 @@ export default function LayoutDemo() {
           canNudge={params.has("nudge")}
           nudgeLabel={params.get("nudge") || undefined}
           onNudge={noop}
+          onNiceMove={params.has("nice") && placements.length === 0 ? noop : undefined}
           onPlay={noop}
           onPass={noop}
           onExchange={noop}
