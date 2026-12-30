@@ -25,7 +25,8 @@ let savedAt = 0;
 let loading: Promise<void> | null = null;
 let loadingFor: string | null = null;
 
-const slim = (p: NostrProfile): NostrProfile => ({
+/** The few fields a suggestion needs. */
+export const slimProfile = (p: NostrProfile): NostrProfile => ({
   pubkey: p.pubkey,
   name: p.name,
   displayName: p.displayName,
@@ -55,11 +56,11 @@ function writeStored(pubkey: string, list: NostrProfile[]) {
   }
 }
 
-/** The newest profiles for these accounts; ones no relay has are left out. */
-export async function fetchFollowProfiles(follows: string[]): Promise<NostrProfile[]> {
+/** The newest profile content for these accounts; ones no relay has are left out. */
+export async function fetchProfileContents(accounts: string[]): Promise<Map<string, string>> {
   const newest = new Map<string, { at: number; content: string }>();
-  for (let i = 0; i < follows.length; i += AUTHORS_PER_REQUEST) {
-    const authors = follows.slice(i, i + AUTHORS_PER_REQUEST);
+  for (let i = 0; i < accounts.length; i += AUTHORS_PER_REQUEST) {
+    const authors = accounts.slice(i, i + AUTHORS_PER_REQUEST);
     const events = await fetchEvents(
       { kinds: [0], authors, limit: authors.length },
       { timeoutMs: FETCH_TIMEOUT_MS },
@@ -70,10 +71,15 @@ export async function fetchFollowProfiles(follows: string[]): Promise<NostrProfi
       if (!had || at > had.at) newest.set(ev.pubkey, { at, content: ev.content });
     }
   }
+  return new Map([...newest].map(([pubkey, { content }]) => [pubkey, content]));
+}
+
+/** The newest profiles for these accounts; ones no relay has are left out. */
+export async function fetchFollowProfiles(follows: string[]): Promise<NostrProfile[]> {
   const list: NostrProfile[] = [];
-  for (const [pubkey, { content }] of newest) {
+  for (const [pubkey, content] of await fetchProfileContents(follows)) {
     const p = parseProfile(pubkey, content);
-    if (p) list.push(slim(p));
+    if (p) list.push(slimProfile(p));
   }
   return list;
 }
