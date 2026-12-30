@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { NostrProfile } from "../types/nostr";
 import { normalizePubkey, searchProfiles } from "../nostr/profiles";
 import { OWN_GAME_ERROR } from "../utils/otherPlayer";
+import { useSuggestedOpponents } from "../hooks/useSuggestedOpponents";
+import { SUGGESTION_REASONS } from "../nostr/players";
 import { shortNpub } from "../utils/shortNpub";
 import { ZTileLoader } from "./ZTileLoader";
 import Nip05 from "./Nip05";
@@ -14,6 +16,8 @@ interface OpponentSearchProps {
   onSelect: (profile: NostrProfile) => void;
   /** You: never offered as an opponent. */
   ownPubkey?: string;
+  /** Offer people to play when the box is opened empty. */
+  suggest?: boolean;
 }
 
 export function OpponentSearch({
@@ -21,17 +25,25 @@ export function OpponentSearch({
   onChange,
   onSelect,
   ownPubkey,
+  suggest = false,
 }: OpponentSearchProps) {
   const [results, setResults] = useState<NostrProfile[]>([]);
   const [loading, setLoading] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
-  const [selectedIndex, setSelectedIndex] = useState(0);
+  /** -1 is nobody: suggestions wait for you to choose. */
+  const [selectedIndex, setSelectedIndex] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const trimmedValue = value.trim();
   const typedPubkey = normalizePubkey(trimmedValue);
+  const [opened, setOpened] = useState(false);
+  const suggestions = useSuggestedOpponents(suggest && opened, ownPubkey);
+  const suggesting = suggest && !trimmedValue;
+  /** The rows on screen: people to play, or search results. */
+  const rows = suggesting ? suggestions.map((s) => s.profile) : results;
+  const showRows = showDropdown && (suggesting ? rows.length > 0 : trimmedValue.length >= 3);
   const isMe = !!typedPubkey && typedPubkey === ownPubkey;
   const normalizedPubkey = isMe ? null : typedPubkey;
 
@@ -40,7 +52,11 @@ export function OpponentSearch({
 
     if (trimmedValue.length < 3) {
       setResults([]);
-      setShowDropdown(false);
+      setSelectedIndex(-1);
+      // Emptied while typing: back to the suggestions.
+      setShowDropdown(
+        suggest && !trimmedValue && document.activeElement === inputRef.current,
+      );
       setLoading(false);
       return;
     }
@@ -74,7 +90,7 @@ export function OpponentSearch({
         clearTimeout(searchTimeoutRef.current);
       }
     };
-  }, [trimmedValue, ownPubkey]);
+  }, [trimmedValue, ownPubkey, suggest]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -102,13 +118,13 @@ export function OpponentSearch({
   }, [selectedIndex, showDropdown]);
 
   const getDisplayName = (profile: NostrProfile) =>
-    profile.displayName || profile.name || "Anonymous";
+    profile.displayName || profile.name || (suggesting ? shortNpub(profile.pubkey) : "Anonymous");
 
   const handleSelect = (profile: NostrProfile) => {
     onSelect(profile);
     setResults([]);
     setShowDropdown(false);
-    setSelectedIndex(0);
+    setSelectedIndex(-1);
   };
 
   const handleUsePubkey = () => {
@@ -123,7 +139,7 @@ export function OpponentSearch({
       return;
     }
 
-    if ((!showDropdown || results.length === 0) && event.key === "Enter") {
+    if ((!showRows || rows.length === 0) && event.key === "Enter") {
       if (normalizedPubkey) {
         event.preventDefault();
         handleUsePubkey();
@@ -131,23 +147,23 @@ export function OpponentSearch({
       return;
     }
 
-    if (!showDropdown || results.length === 0) return;
+    if (!showRows || rows.length === 0) return;
 
     switch (event.key) {
       case "ArrowDown":
         event.preventDefault();
-        setSelectedIndex((prev) => (prev + 1) % results.length);
+        setSelectedIndex((prev) => (prev + 1) % rows.length);
         break;
       case "ArrowUp":
         event.preventDefault();
         setSelectedIndex((prev) =>
-          prev - 1 < 0 ? results.length - 1 : prev - 1,
+          prev - 1 < 0 ? rows.length - 1 : prev - 1,
         );
         break;
       case "Enter":
         event.preventDefault();
-        if (results[selectedIndex]) {
-          handleSelect(results[selectedIndex]);
+        if (rows[selectedIndex]) {
+          handleSelect(rows[selectedIndex]);
         }
         break;
     }
@@ -170,10 +186,11 @@ export function OpponentSearch({
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={handleKeyDown}
           onFocus={() => {
-            if (trimmedValue.length >= 3) setShowDropdown(true);
+            setOpened(true);
+            if (suggesting || trimmedValue.length >= 3) setShowDropdown(true);
           }}
           className="opponent-search-field"
-          placeholder="Search by name, npub, or NIP-05"
+          placeholder="Search by name or npub"
         />
         <div className="opponent-search-icons">
           {loading && <ZTileLoader size="xs" />}
@@ -190,10 +207,11 @@ export function OpponentSearch({
         </div>
       </div>
 
-      {showDropdown && trimmedValue.length >= 3 && (
+      {showRows && (
         <div className="opponent-search-dropdown" ref={dropdownRef}>
-          {results.length > 0 ? (
-            results.map((profile, index) => (
+          {suggesting && <div className="opponent-search-heading">Suggested</div>}
+          {rows.length > 0 ? (
+            rows.map((profile, index) => (
               <button
                 key={profile.pubkey}
                 type="button"
@@ -213,16 +231,24 @@ export function OpponentSearch({
                   <div className="opponent-search-name">
                     {getDisplayName(profile)}
                   </div>
-                  {profile.nip05 && (
-                    <Nip05
-                      address={profile.nip05}
-                      pubkey={profile.pubkey}
-                      className="opponent-search-nip05"
-                    />
+                  {suggesting ? (
+                    <div className="opponent-search-reason">
+                      {SUGGESTION_REASONS[suggestions[index].reason]}
+                    </div>
+                  ) : (
+                    <>
+                      {profile.nip05 && (
+                        <Nip05
+                          address={profile.nip05}
+                          pubkey={profile.pubkey}
+                          className="opponent-search-nip05"
+                        />
+                      )}
+                      <div className="opponent-search-pubkey">
+                        {shortNpub(profile.pubkey)}
+                      </div>
+                    </>
                   )}
-                  <div className="opponent-search-pubkey">
-                    {shortNpub(profile.pubkey)}
-                  </div>
                 </div>
               </button>
             ))
