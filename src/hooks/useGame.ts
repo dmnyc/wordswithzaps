@@ -1,3 +1,4 @@
+import { rackAfterTurn } from "../utils/rackOrder";
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { GameState, TilePlacement, ValidationResult } from "../types/game";
 import type { DecryptedGameEvent } from "../types/nostr";
@@ -64,11 +65,12 @@ export interface UseGameReturn {
   // Actions
   createGame: (opponentPubkey: string) => Promise<string>;
   loadGame: (gameId: string, opponentPubkey: string) => Promise<void>;
-  makeMove: (placements: TilePlacement[]) => Promise<ValidationResult>;
+  /** `kept`: the tiles left on the rack, in the player's order. */
+  makeMove: (placements: TilePlacement[], kept?: string[]) => Promise<ValidationResult>;
   pass: () => Promise<void>;
   /** Spend the turn on a hint: a square lights up when it comes back. */
   askForHint: () => Promise<void>;
-  exchange: (tiles: string[]) => Promise<void>;
+  exchange: (tiles: string[], kept?: string[]) => Promise<void>;
   resign: () => Promise<void>;
   declareAbandoned: () => Promise<void>;
   deleteGame: () => Promise<void>;
@@ -585,7 +587,7 @@ export function useGame({ onTurnGone }: UseGameOptions = {}): UseGameReturn {
 
   // Make a move
   const makeMove = useCallback(
-    async (placements: TilePlacement[]): Promise<ValidationResult> => {
+    async (placements: TilePlacement[], kept?: string[]): Promise<ValidationResult> => {
       if (!gameState || !syncRef.current || !myPubkey) {
         return { valid: false, error: "Game not ready" };
       }
@@ -618,15 +620,8 @@ export function useGame({ onTurnGone }: UseGameOptions = {}): UseGameReturn {
         );
 
         // Update rack: remove used tiles, add drawn tiles
-        const newRack = [...playerRack];
-        for (const p of placements) {
-          const tileToRemove = p.isBlank ? "BLANK" : p.letter;
-          const idx = newRack.indexOf(tileToRemove);
-          if (idx !== -1) {
-            newRack.splice(idx, 1);
-          }
-        }
-        newRack.push(...tilesDrawn);
+        const used = placements.map((p) => (p.isBlank ? "BLANK" : p.letter));
+        const newRack = rackAfterTurn(playerRack, used, tilesDrawn, kept);
 
         const opponentRack = deriveOpponentRack(newState, newRack);
         const p1Rack =
@@ -767,7 +762,7 @@ export function useGame({ onTurnGone }: UseGameOptions = {}): UseGameReturn {
 
   // Exchange tiles
   const exchange = useCallback(
-    async (tiles: string[]) => {
+    async (tiles: string[], kept?: string[]) => {
       if (!gameState || !syncRef.current || !myPubkey) {
         throw new Error("Game not ready");
       }
@@ -789,13 +784,7 @@ export function useGame({ onTurnGone }: UseGameOptions = {}): UseGameReturn {
           lastEventId || "",
         );
 
-        // Update rack — remove exchanged tiles one-at-a-time to handle duplicates
-        const newRack = [...playerRack];
-        for (const t of tiles) {
-          const idx = newRack.indexOf(t);
-          if (idx !== -1) newRack.splice(idx, 1);
-        }
-        newRack.push(...newTiles);
+        const newRack = rackAfterTurn(playerRack, tiles, newTiles, kept);
 
         await saveRackFor(gameState, newState, playerRack, newRack);
         const eventId = await publishTurn(newState);

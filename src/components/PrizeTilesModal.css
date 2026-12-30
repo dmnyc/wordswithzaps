@@ -163,6 +163,7 @@
 .prize-family-blurb,
 .prize-family-done {
     margin: 0;
+    text-wrap: balance;
     font-size: 12px;
     color: #9a9a9a;
 }
@@ -175,6 +176,7 @@
 }
 
 .prize-family-goal {
+    text-wrap: balance;
     font-size: 12px;
     line-height: 1.4;
     color: #c8c8c8;

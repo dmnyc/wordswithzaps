@@ -19,9 +19,10 @@ export class Dictionary {
   }
 
   /**
-   * Load dictionary from a newline-separated string
+   * Load dictionary from a newline-separated string, replacing any earlier list
    */
   loadFromText(text: string): void {
+    this.words = new Set();
     this.loadWords(text.split('\n'));
   }
 
