@@ -7,6 +7,7 @@ import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
 import { CameraIcon } from "./icons/LoginIcons";
 import { ZTileLoader } from "./ZTileLoader";
 import ProfileRecovery from "./ProfileRecovery";
+import { TbPhoto } from "react-icons/tb";
 import UserAvatar from "./UserAvatar";
 import "./ProfileSettings.css";
 import Shimmer from "./motion/Shimmer";
@@ -275,7 +276,7 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
               >
                 {!formState.banner && (
                   <div className="profile-banner-placeholder">
-                    <span className="profile-banner-placeholder-icon">🖼</span>
+                    <TbPhoto className="profile-banner-placeholder-icon" aria-hidden="true" />
                     <span>Add a banner image</span>
                   </div>
                 )}
