@@ -7,6 +7,7 @@ import {
   subscribePrizeLedger,
   syncPrizeLedger,
 } from "../prizes/prizeStore";
+import { computerTries, countComputerGames, countTries, triesLabel } from "../prizes/tries";
 import {
   getComputerName,
   getComputerPicture,
@@ -83,7 +84,25 @@ export function PracticeSection({
   }, [activeSaved, pubkey]);
 
   const rowDifficulty = activeSaved?.difficulty ?? selected;
-  const rowLabel = statuses.find((s) => s.difficulty === rowDifficulty)?.label;
+  /** "Hard · 3 tries". */
+  const withTries = (difficulty: PracticeDifficulty, label: string | undefined) =>
+    [label, triesLabel(computerTries(ledger, difficulty))].filter(Boolean).join(" · ");
+  const games = countComputerGames(ledger);
+  // Not while some may be missing here; "Sync wins" takes its place.
+  const gamesPlayed = games > 0 && !syncBlocked && !syncing && (
+    <span className="practice-games">
+      {" · "}
+      {games.toLocaleString()} {games === 1 ? "game" : "games"}
+    </span>
+  );
+  // Beside Play there's only room for "Medium · 12 tries"; the list says more.
+  const rowTries = computerTries(ledger, rowDifficulty).tries;
+  const rowLabel = [
+    statuses.find((s) => s.difficulty === rowDifficulty)?.label,
+    rowTries > 0 && countTries(rowTries),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   // One Practice game at a time: pick an opponent once this one is over.
   const showChooser = chooserOpen && !activeSaved;
   const opponent = (
@@ -115,7 +134,7 @@ export function PracticeSection({
               setComputerPlayCollapsed(pubkey, !collapsed);
             }}
           >
-            Computer Play
+            <span>Computer Play{gamesPlayed}</span>
             <TbChevronDown aria-hidden="true" />
           </button>
         </h2>
@@ -133,7 +152,7 @@ export function PracticeSection({
                   <UserAvatar src={getComputerPicture(difficulty)} className="practice-avatar" />
                   <span className="practice-row-info">
                     <span className="practice-row-name">{getComputerName(difficulty)}</span>
-                    <span className="practice-row-meta">{label}</span>
+                    <span className="practice-row-meta">{withTries(difficulty, label)}</span>
                   </span>
                 </div>
                 <button
@@ -155,7 +174,7 @@ export function PracticeSection({
   return (
     <section className="practice-section" aria-labelledby="computer-play-heading">
       <div className="practice-heading">
-        <h2 id="computer-play-heading">Computer Play</h2>
+        <h2 id="computer-play-heading">Computer Play{gamesPlayed}</h2>
         {(syncBlocked || syncing) && (
           <button
             type="button"
@@ -228,7 +247,7 @@ export function PracticeSection({
                   />
                   <span className="practice-diff-text">
                     <span className="practice-diff-name">{getComputerName(item.difficulty)}</span>
-                    <span className="practice-diff-status">{item.label}</span>
+                    <span className="practice-diff-status">{withTries(item.difficulty, item.label)}</span>
                   </span>
                   {!item.unlocked ? (
                     <TbLock className="practice-diff-icon" aria-label={item.unlockHint} />

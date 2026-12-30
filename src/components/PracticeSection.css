@@ -42,6 +42,14 @@
     cursor: default;
 }
 
+/* Full games against the computer, beside the heading. */
+.practice-games {
+    color: #a8a8a8;
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
 /* The heading folds the section once every computer player is beaten. */
 .practice-collapse {
     display: flex;
@@ -128,8 +136,7 @@
 .practice-diff-text {
     flex: 1;
     display: flex;
-    align-items: baseline;
-    gap: 8px;
+    flex-direction: column;
     min-width: 0;
 }
 
@@ -264,8 +271,7 @@
         padding: 10px;
     }
 
-    .practice-opponent,
-    .practice-row-info {
+    .practice-opponent {
         gap: 7px;
     }
 
@@ -274,7 +280,7 @@
     }
 }
 
-/* Phones: the level still fits beside the longest name. */
+/* Phones */
 @container (max-width: 341px) {
     .practice-row {
         gap: 8px;
@@ -291,10 +297,16 @@
     }
 }
 
-/* Small phones: the name alone, so it stays on one line. */
+/* Small phones: room for "Max · Beaten on try 27". */
 @container (max-width: 307px) {
-    .practice-row-meta {
-        display: none;
+    .practice-row.practice-boss {
+        margin-inline: 4px;
+        padding-inline: 8px;
+    }
+
+    .practice-row.practice-boss .practice-avatar {
+        width: 44px;
+        height: 44px;
     }
 }
 

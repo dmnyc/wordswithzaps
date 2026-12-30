@@ -1,5 +1,5 @@
 import { notSetUpText } from "../wallet/paymentOutcome";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   getZapNudgeDefaultAmount,
   setZapNudgeDefaultAmount,
@@ -7,6 +7,8 @@ import {
 } from "../settings/appSettings";
 import type { GameStatus } from "../types/game";
 import type { PracticeDifficulty } from "../prizes/ledger";
+import { getPrizeLedger, subscribePrizeLedger } from "../prizes/prizeStore";
+import { computerTries, countTries, nthTry } from "../prizes/tries";
 import { getComputerLabel, getComputerName, getNextDifficulty } from "../practice/practiceStore";
 import type { GameEndStats } from "../utils/gameStats";
 import { MEDIA_SLOT, withMediaLine, type MediaAttachment } from "../nostr/moveCardPost";
@@ -194,6 +196,7 @@ export function GameOverModal({
   const isAbandoned = gameStatus === "abandoned";
   const canShare = !isPractice && (iWon || isTie);
   const newPrizeIds = usePrizeReveal(open, isPractice);
+  const ledger = useSyncExternalStore(subscribePrizeLedger, getPrizeLedger);
   const walletConnected = hasWallet && !opponentNoZaps;
 
   // Zap state
@@ -354,22 +357,34 @@ export function GameOverModal({
     (iWon || isTie || (isPractice && !isAbandoned)) &&
     Boolean(gameStats && gameStats.highestWord);
 
+  /** Names stay on one line. */
+  const unbroken = (text: string) => text.replace(/ /g, "\u00a0");
   const practiceFlavorText = (() => {
+    const name = unbroken(opponentLabel);
+    const { tries, beaten } = practiceDifficulty
+      ? computerTries(ledger, practiceDifficulty)
+      : { tries: 0, beaten: false };
     if (iWon && !isAbandoned) {
+      // Only the first win says how many tries it took.
+      const onTry = beaten ? ` on your ${unbroken(nthTry(tries))}` : "";
       if (practiceDifficulty === "easy" && newPrizeIds.includes("shuffler")) {
-        return `You beat ${opponentLabel} and unlocked ${getComputerLabel("medium")}!`;
+        return `You beat ${name}${onTry} and unlocked ${unbroken(getComputerName("medium"))} (Medium)!`;
       }
       if (practiceDifficulty === "medium" && newPrizeIds.includes("word-nerd")) {
-        return `You beat ${opponentLabel} and unlocked ${getComputerLabel("hard")}!`;
+        return `You beat ${name}${onTry} and unlocked ${unbroken(getComputerName("hard"))} (Hard)!`;
       }
       if (practiceDifficulty === "hard" && newPrizeIds.includes("genius")) {
-        return `You beat ${opponentLabel}… and woke up ${getComputerName("max")}.`;
+        return `You beat ${name}${onTry}… and woke up ${unbroken(getComputerName("max"))}.`;
       }
-      return `You beat ${opponentLabel}!`;
+      if (practiceDifficulty === "max" && newPrizeIds.includes("over-9000")) {
+        return `You beat ${name}${onTry}!`;
+      }
+      return `You beat ${name}!`;
     }
-    if (isTie) return `Dead even with ${opponentLabel}. Ready for a rematch?`;
     if (isAbandoned) return "You forfeited this practice game.";
-    return `${opponentLabel} won this round. Ready for a rematch?`;
+    // From the second try on, until they're beaten.
+    const next = !beaten && tries > 1 ? `That's ${countTries(tries)} so far.` : "Ready for a rematch?";
+    return isTie ? `Dead even with ${name}. ${next}` : `${name} won this round. ${next}`;
   })();
 
   const footerContent =

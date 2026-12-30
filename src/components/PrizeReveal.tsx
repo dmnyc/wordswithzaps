@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { PRIZE_FAMILIES, prizeById } from "../prizes/catalog";
 import { getPrizeLedger, markPrizesSeen, subscribePrizeLedger } from "../prizes/prizeStore";
+import { prizeTries } from "../prizes/tries";
 import { prizeShortName, type EarnedPrize } from "../utils/prizeCard";
 import PrizeShareModal from "./PrizeShareModal";
 import PrizeTile from "./PrizeTile";
@@ -104,7 +105,7 @@ export function PrizeReveal({
       <button
         type="button"
         className="prize-reveal-share"
-        onClick={() => setSharing(tiles.map(({ family, level }) => ({ family: family.id, level })))}
+        onClick={() => setSharing(tiles.map(({ family, level }) => ({ family: family.id, level, tries: prizeTries(getPrizeLedger(), family.id, level) })))}
       >
         {!several ? "Share" : tiles.length === 2 ? "Share both" : `Share all ${tiles.length}`}
       </button>
