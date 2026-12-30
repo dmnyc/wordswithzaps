@@ -67,6 +67,7 @@ import {
   showZapError,
   type ShowToast,
 } from "../wallet/paymentOutcome";
+import { OWN_GAME_ERROR } from "../utils/otherPlayer";
 import { gameOfCode } from "../utils/gameCode";
 import { shortNpub } from "../utils/shortNpub";
 import { buildGameLink, gameIdOfLink } from "../utils/shareUrl";
@@ -208,6 +209,9 @@ export function Lobby({
     setError(null);
   };
 
+  const typedOwnKey =
+    !selectedOpponent && !!user?.pubkey && normalizePubkey(opponentInput.trim()) === user.pubkey;
+
   const handleCreateGame = useCallback(async () => {
     const pubkey =
       selectedOpponent?.pubkey || normalizePubkey(opponentInput) || "";
@@ -217,7 +221,7 @@ export function Lobby({
     }
 
     if (pubkey === user?.pubkey) {
-      setError("Cannot play against yourself");
+      setError(OWN_GAME_ERROR);
       return;
     }
 
@@ -246,10 +250,15 @@ export function Lobby({
       return;
     }
 
+    if (pubkey === user?.pubkey) {
+      setError("That's you. Enter the other player's npub.");
+      return;
+    }
+
     // The id, the end of a short link, or the whole link.
     const typed = joinGameId.trim();
     onGameStart(gameIdOfLink(typed) ?? gameOfCode(typed) ?? typed, pubkey);
-  }, [joinGameId, joinOpponent, onGameStart]);
+  }, [joinGameId, joinOpponent, user?.pubkey, onGameStart]);
 
   const getOpponentName = (pubkey: string) => {
     const profile = profiles[pubkey];
@@ -881,6 +890,7 @@ export function Lobby({
             if (error) setError(null);
           }}
           onSelect={handleOpponentSelect}
+          ownPubkey={user?.pubkey}
         />
 
         {selectedOpponent && (
@@ -917,7 +927,7 @@ export function Lobby({
         )}
 
         {/* Only once there's someone to play, so your games sit higher. */}
-        {(selectedOpponent || opponentInput.trim()) && (
+        {(selectedOpponent || opponentInput.trim()) && !typedOwnKey && (
           <button
             className="create-btn"
             onClick={handleCreateGame}

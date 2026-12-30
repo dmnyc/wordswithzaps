@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { NostrProfile } from "../types/nostr";
 import { normalizePubkey, searchProfiles } from "../nostr/profiles";
+import { OWN_GAME_ERROR } from "../utils/otherPlayer";
 import { shortNpub } from "../utils/shortNpub";
 import { ZTileLoader } from "./ZTileLoader";
 import Nip05 from "./Nip05";
@@ -11,12 +12,15 @@ interface OpponentSearchProps {
   value: string;
   onChange: (value: string) => void;
   onSelect: (profile: NostrProfile) => void;
+  /** You: never offered as an opponent. */
+  ownPubkey?: string;
 }
 
 export function OpponentSearch({
   value,
   onChange,
   onSelect,
+  ownPubkey,
 }: OpponentSearchProps) {
   const [results, setResults] = useState<NostrProfile[]>([]);
   const [loading, setLoading] = useState(false);
@@ -27,7 +31,9 @@ export function OpponentSearch({
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const trimmedValue = value.trim();
-  const normalizedPubkey = normalizePubkey(trimmedValue);
+  const typedPubkey = normalizePubkey(trimmedValue);
+  const isMe = !!typedPubkey && typedPubkey === ownPubkey;
+  const normalizedPubkey = isMe ? null : typedPubkey;
 
   useEffect(() => {
     let canceled = false;
@@ -49,7 +55,7 @@ export function OpponentSearch({
       try {
         const profiles = await searchProfiles(trimmedValue, 20);
         if (canceled) return;
-        setResults(profiles);
+        setResults(profiles.filter((p) => p.pubkey !== ownPubkey));
         setSelectedIndex(0);
       } catch (error) {
         if (canceled) return;
@@ -68,7 +74,7 @@ export function OpponentSearch({
         clearTimeout(searchTimeoutRef.current);
       }
     };
-  }, [trimmedValue]);
+  }, [trimmedValue, ownPubkey]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -222,7 +228,9 @@ export function OpponentSearch({
             ))
           ) : (
             <div className="opponent-search-empty">
-              {loading ? (
+              {isMe ? (
+                <span>{OWN_GAME_ERROR}</span>
+              ) : loading ? (
                 <span>Searching...</span>
               ) : normalizedPubkey ? (
                 <>

@@ -7,6 +7,7 @@ import {
   gameIdOfLink,
   getShareOrigin,
   shortLinkLabel,
+  sitePathOf,
 } from "../../src/utils/shareUrl";
 
 const at = (origin: string) => {
@@ -68,6 +69,17 @@ describe("addressFor", () => {
     expect(gameIdOfLink(open)).toBe(old);
     expect(addressFor("k7m2xq9rtd", open)).toBe("https://www.wordswithzaps.top/g/k7m2xq9rtd?x=1");
     expect(addressFor(null, open)).toBe("https://www.wordswithzaps.top/?x=1");
+  });
+});
+
+describe("sitePathOf", () => {
+  it("reads links to this site, and nothing else", () => {
+    expect(sitePathOf("https://www.wordswithzaps.top/with")).toBe("/with");
+    expect(sitePathOf("https://wordswithzaps.top/?gameId=abc")).toBe("/?gameId=abc");
+    expect(sitePathOf("https://wordswithzaps.top.evil.example/with")).toBeNull();
+    expect(sitePathOf("https://wordswithzaps.top:8443/with")).toBeNull();
+    expect(sitePathOf("http://wordswithzaps.top/with")).toBeNull();
+    expect(sitePathOf("not a link")).toBeNull();
   });
 });
 

@@ -3,7 +3,7 @@ import { NDKEvent, NDKFilter } from "@nostr-dev-kit/ndk";
 import { SignerReadError } from "./signerCheck";
 import { isDeletionMarker } from "./deletedEvents";
 import type { GameState } from "../types/game";
-import { otherPlayer } from "../utils/otherPlayer";
+import { OWN_GAME_ERROR, otherPlayer } from "../utils/otherPlayer";
 import { RACK_SIZE, TILE_DISTRIBUTION } from "../engine/constants";
 import {
   GAME_KIND,
@@ -689,6 +689,9 @@ export class NostrSync {
     playerOneRack: string[];
     eventId: string;
   }> {
+    // Every way to start a game ends up here.
+    if (playerOne.toLowerCase() === playerTwo.toLowerCase()) throw new Error(OWN_GAME_ERROR);
+
     // Import here to avoid circular dependency
     const { GameEngine } = await import("../engine/GameEngine");
 
