@@ -57,6 +57,8 @@ export interface DifficultyBandConfig {
   maxTopCandidates?: number;
   /** Optional floor relative to the highest-scoring move (e.g. 0.90 = within 90% of best). */
   minScoreRatioOfBest?: number;
+  /** How often (0..1) it overlooks a Zapathon and plays something shorter. */
+  missedZapathonRate?: number;
 }
 
 /** Everyone but Wordtron, who thinks ahead instead (strongPlayer.ts). */
@@ -71,6 +73,7 @@ export type BandDifficulty = Exclude<PracticeDifficulty, "max">;
  * - Medium: 92%–99% of valid moves. Most legal moves are tiny, so this is still
  *   only about 60% of the best score (19 points a turn, against Hard's 34).
  * - Hard: top 5% (at most top 3 moves) within 90% of the best available score.
+ *   It misses some Zapathons, as a strong person would.
  */
 export const DIFFICULTY_CONFIG: Record<BandDifficulty, DifficultyBandConfig> = {
   easy: {
@@ -86,6 +89,7 @@ export const DIFFICULTY_CONFIG: Record<BandDifficulty, DifficultyBandConfig> = {
     maxPercentile: 1,
     maxTopCandidates: 3,
     minScoreRatioOfBest: 0.9,
+    missedZapathonRate: 0.2,
   },
 };
 
@@ -619,7 +623,13 @@ export function pickMoveForDifficulty(
   difficulty: BandDifficulty,
   rng: () => number = Math.random,
 ): FoundMove | null {
-  const band = getDifficultyBand(sortedMoves, difficulty);
+  const { missedZapathonRate } = DIFFICULTY_CONFIG[difficulty];
+  let seen = sortedMoves;
+  if (missedZapathonRate && sortedMoves.some((m) => m.tilesUsed === RACK_SIZE)) {
+    const shorter = sortedMoves.filter((m) => m.tilesUsed < RACK_SIZE);
+    if (shorter.length > 0 && rng() < missedZapathonRate) seen = shorter;
+  }
+  const band = getDifficultyBand(seen, difficulty);
   if (band.length === 0) return null;
   if (band.length === 1) return band[0];
 
