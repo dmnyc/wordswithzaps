@@ -41,6 +41,8 @@ function readExpanded(): boolean {
 
 /** Older than this when it arrives, it isn't news: no sound. In seconds. */
 const NEW_S = 60;
+/** Shared by the lobby's bell and the game's, so going between them is silent. */
+const heard = new Set<string>();
 
 interface NotificationBellProps {
   onOpenGame?: OpenGameHandler;
@@ -50,12 +52,11 @@ export default function NotificationBell({ onOpenGame }: NotificationBellProps =
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const { notifications, totalUnread: unreadPosts } = useNotifications();
-  const heard = useRef(new Set<string>());
   useEffect(() => {
     const since = Date.now() / 1000 - NEW_S;
-    const fresh = notifications.filter((n) => !n.read && !heard.current.has(n.id) && n.createdAt > since);
+    const fresh = notifications.filter((n) => !n.read && !heard.has(n.id) && n.createdAt > since);
     if (fresh.length === 0) return;
-    fresh.forEach((n) => heard.current.add(n.id));
+    fresh.forEach((n) => heard.add(n.id));
     playSound(fresh.some((n) => n.type === "zap") ? "zapReceived" : "message");
   }, [notifications]);
   const handleOffer = useSyncExternalStore(subscribeHandleOffer, getHandleOffer);

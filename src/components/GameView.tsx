@@ -87,6 +87,7 @@ import { nextSquare } from "../utils/nextSquare";
 import { addressFor, buildGameLink, buildShareLink } from "../utils/shareUrl";
 import type { RackReturnFlight } from "../utils/rackMotion";
 import {
+  PRACTICE_VICTORY_MS,
   VICTORY_CELEBRATION_MS,
   VictoryCelebration,
   ZAPATHON_CELEBRATION_MS,
@@ -770,7 +771,7 @@ export function GameView({
             setShowGameOverModal(true);
             victoryCelebrationRef.current = null;
           },
-          isPractice ? 3000 : VICTORY_CELEBRATION_MS,
+          isPractice ? PRACTICE_VICTORY_MS : VICTORY_CELEBRATION_MS,
         );
       } else {
         // The victory screen brings its own sound.
@@ -3089,7 +3090,11 @@ export function GameView({
       />
 
       {showVictoryCelebration && (
-        <VictoryCelebration my={gameEndScores.my} opponent={gameEndScores.opponent} />
+        <VictoryCelebration
+          my={gameEndScores.my}
+          opponent={gameEndScores.opponent}
+          ms={isPractice ? PRACTICE_VICTORY_MS : undefined}
+        />
       )}
 
       {!isPractice && (
