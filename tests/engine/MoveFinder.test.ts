@@ -389,6 +389,20 @@ describe("Difficulty bands", () => {
     expect(hardBand).toHaveLength(1);
     expect(hardBand[0].score).toBe(95);
   });
+
+  it("has Hard play most Zapathons but miss some, then play its best shorter move", () => {
+    const shorter = makeSyntheticMoves(40);
+    const zapathon = { ...shorter[0], word: "ZAPATHO", score: 95, tilesUsed: 7, mainWordLength: 7 };
+    const moves = [...shorter, zapathon];
+    const rng = createSeededRng(7);
+    const picks = Array.from({ length: 1000 }, () => pickMoveForDifficulty(moves, "hard", rng)!);
+    const missed = picks.filter((m) => m !== zapathon);
+    expect(missed.length / picks.length).toBeCloseTo(DIFFICULTY_CONFIG.hard.missedZapathonRate!, 1);
+    const best = getDifficultyBand(shorter, "hard");
+    expect(missed.every((m) => best.includes(m))).toBe(true);
+    // Nothing else to play: it can't miss it.
+    expect(pickMoveForDifficulty([zapathon], "hard", () => 0)).toBe(zapathon);
+  });
 });
 
 describe("MoveFinder with full wwzwords1.txt dictionary", () => {
