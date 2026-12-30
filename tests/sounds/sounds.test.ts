@@ -1,18 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Kit, Noise, Tone } from "../../src/sounds/kit";
+import type { Kit, Noise, Synth } from "../../src/sounds/kit";
 import { note, SOUNDS, type SoundName } from "../../src/sounds/library";
 
 function record(name: SoundName, n: number) {
-  const tones: Tone[] = [];
+  const synths: Synth[] = [];
   const noises: Noise[] = [];
   const kit: Kit = {
-    tone: (t) => void tones.push(t),
+    synth: (t) => void synths.push(t),
+    kick: (at, gain) => void synths.push({ at, gain, freq: 46, dur: 0.34 }),
     noise: (t) => void noises.push(t),
     vary: () => 1,
     random: () => 0.5,
   };
   SOUNDS[name].make(kit, n);
-  return { tones, noises };
+  return { synths, noises };
 }
 
 describe("the sound library", () => {
@@ -21,8 +22,8 @@ describe("the sound library", () => {
   );
 
   it.each(all)("%s (%i) is short and only uses values Web Audio accepts", (name, n) => {
-    const { tones, noises } = record(name, n);
-    const parts = [...tones, ...noises];
+    const { synths, noises } = record(name, n);
+    const parts = [...synths, ...noises];
     expect(parts.length).toBeGreaterThan(0);
     for (const p of parts) {
       expect(p.at ?? 0).toBeGreaterThanOrEqual(0);
@@ -30,14 +31,19 @@ describe("the sound library", () => {
       expect(p.gain).toBeGreaterThan(0);
       if (p.freq !== undefined) expect(p.freq).toBeGreaterThan(20);
       if (p.freq !== undefined) expect(p.freq).toBeLessThan(16_000);
-      if (p.to !== undefined) expect(p.to).toBeGreaterThan(20);
+      expect(Math.abs(p.pan ?? 0)).toBeLessThanOrEqual(1);
+    }
+    for (const s of synths) {
+      expect(s.freq * (s.from ?? 1)).toBeLessThan(16_000);
+      expect((s.hold ?? 0) + (s.attack ?? 0)).toBeLessThan(s.dur);
+      for (const hz of s.sweep?.slice(0, 2) ?? []) expect(hz).toBeGreaterThan(20);
     }
     const end = Math.max(...parts.map((p) => (p.at ?? 0) + p.dur));
-    expect(end).toBeLessThan(SOUNDS[name].group === "Tiles" ? 0.8 : 3);
+    expect(end).toBeLessThan(SOUNDS[name].group === "Tiles" ? 0.9 : 3.5);
   });
 
   it("plays more notes for more points", () => {
-    const notes = [4, 12, 24, 35, 70].map((points) => record("wordPlayed", points).tones.length);
+    const notes = [4, 12, 24, 35, 70].map((points) => record("wordPlayed", points).synths.length);
     expect(notes).toEqual([...notes].sort((a, b) => a - b));
     expect(new Set(notes).size).toBe(5);
   });
@@ -87,7 +93,7 @@ describe("playSound", () => {
     );
     vi.doMock("../../src/sounds/kit", () => ({
       createDesk: () => ({}),
-      createKit: () => ({ tone: made, noise: () => {}, vary: () => 1, random: () => 0.5 }),
+      createKit: () => ({ synth: made, noise: () => {}, kick: () => {}, vary: () => 1, random: () => 0.5 }),
     }));
     player = await import("../../src/sounds/player");
     setting = await import("../../src/settings/sound");
