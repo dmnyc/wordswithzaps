@@ -31,6 +31,23 @@
     font-size: 16px;
 }
 
+.new-game-id {
+    max-width: 100%;
+    color: var(--text-muted);
+    font-size: 14px;
+}
+
+.new-game-text {
+    margin: 16px 0 20px;
+    color: var(--text);
+    font-size: 15px;
+}
+
+/* A narrow screen breaks between the sentences, not inside one. */
+.new-game-text span {
+    display: inline-block;
+}
+
 .invite-body {
     display: flex;
     flex-direction: column;

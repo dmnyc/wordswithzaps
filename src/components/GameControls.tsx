@@ -32,7 +32,6 @@ interface GameControlsProps {
   /** Replaces the play button once the game is over. */
   onPlayAgain?: () => void;
   playAgainLabel?: string;
-  playAgainBusy?: boolean;
   onPlay: () => void;
   onNudge?: () => void;
   onPass: () => void;
@@ -120,7 +119,6 @@ export function GameControls({
   onNiceMove,
   onPlayAgain,
   playAgainLabel = "Rematch",
-  playAgainBusy = false,
   onPlay,
   onNudge,
   onPass,
@@ -170,7 +168,6 @@ export function GameControls({
           <button
             className="control-btn primary play-btn"
             onClick={onPlayAgain}
-            disabled={playAgainBusy}
           >
             <SwapText text={playAgainLabel} />
           </button>

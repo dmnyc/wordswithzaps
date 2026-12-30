@@ -61,6 +61,18 @@ select,
     -webkit-user-drag: auto;
 }
 
+/*
+ * iPhones zoom the page in on a text box under 16px, and it then slides
+ * sideways. Important, so no component's own size brings that back.
+ */
+@media (pointer: coarse) {
+    input,
+    textarea,
+    select {
+        font-size: 16px !important;
+    }
+}
+
 /* Height the menu bar takes in the page flow; 0 when it is split into
    floating pills (wide desktop only). The board sizes itself with it. */
 :root {
