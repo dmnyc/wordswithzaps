@@ -61,6 +61,14 @@ export interface Kit {
   random(): number;
 }
 
+/** A kit whose sound can be cut short. */
+export interface Playing extends Kit {
+  /** When its last note is over, on the audio clock. */
+  endsAt(): number;
+  /** Fade it out quickly, notes still to come included. */
+  stop(): void;
+}
+
 /** Shared by every sound on one audio context. */
 export interface Desk {
   ctx: BaseAudioContext;
@@ -148,7 +156,7 @@ export function createKit(
   start: number,
   level: number,
   random: () => number = Math.random,
-): Kit {
+): Playing {
   const { ctx } = desk;
   const bus = (to: AudioNode) => {
     const node = ctx.createGain();
@@ -156,6 +164,7 @@ export function createKit(
     node.connect(to);
     return node;
   };
+  let last = start;
   const main = bus(desk.out);
   const room = bus(desk.room);
   const echo = bus(desk.echo);
@@ -180,6 +189,7 @@ export function createKit(
     const { freq, dur, gain, attack = 0.004, hold = 0, voices = 1, spread = 0 } = o;
     const t = start + (o.at ?? 0);
     const end = t + dur + 0.3;
+    last = Math.max(last, t + dur);
 
     const env = ctx.createGain();
     const fadeAt = t + attack + hold;
@@ -226,6 +236,7 @@ export function createKit(
   const noise = (o: Noise) => {
     const { dur, gain } = o;
     const t = start + (o.at ?? 0);
+    last = Math.max(last, t + dur);
     const src = ctx.createBufferSource();
     src.buffer = desk.static;
     src.loop = true;
@@ -255,6 +266,13 @@ export function createKit(
     vary: (amount) => 1 + (random() * 2 - 1) * amount,
     synth,
     noise,
+    endsAt: () => last,
+    stop() {
+      for (const { gain } of [main, room, echo]) {
+        gain.setValueAtTime(level, ctx.currentTime);
+        gain.setTargetAtTime(0, ctx.currentTime, 0.025);
+      }
+    },
     kick(at, gain) {
       synth({ at, freq: 46, from: 4.2, glide: 0.07, dur: 0.34, gain, attack: 0.001 });
       noise({ at, dur: 0.012, gain: gain * 0.25, freq: 3200 });

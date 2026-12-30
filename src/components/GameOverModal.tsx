@@ -2,7 +2,6 @@ import { notSetUpText } from "../wallet/paymentOutcome";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   getZapNudgeDefaultAmount,
-  setZapNudgeDefaultAmount,
   getShareWith,
 } from "../settings/appSettings";
 import type { GameStatus } from "../types/game";
@@ -197,7 +196,7 @@ export function GameOverModal({
   const ledger = useSyncExternalStore(subscribePrizeLedger, getPrizeLedger);
   const walletConnected = hasWallet && !opponentNoZaps;
 
-  // Zap state
+  // A GG zap starts at the usual turn zap, but never changes it.
   const [selectedAmount, setSelectedAmount] = useState<number | "custom" | 0>(
     () => {
       const saved = getZapNudgeDefaultAmount();
@@ -238,11 +237,6 @@ export function GameOverModal({
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
   }, [customAmount]);
 
-  const selectPresetAmount = (amount: number) => {
-    setSelectedAmount(amount);
-    setZapNudgeDefaultAmount(amount);
-  };
-
   const resolvedAmount = useMemo(() => {
     if (selectedAmount === "custom") return customAmountValue;
     return selectedAmount;
@@ -267,12 +261,6 @@ export function GameOverModal({
 
   const handleSend = async () => {
     if (isSending || waitingForImage) return;
-
-    if (!isAbandoned && walletConnected) {
-      if (selectedAmount !== "custom" || customAmountValue > 0) {
-        setZapNudgeDefaultAmount(customAmountInvalid ? 0 : resolvedAmount);
-      }
-    }
 
     const shouldZap = walletConnected && resolvedAmount > 0;
     const shouldShare = canShare && willShare;
@@ -636,7 +624,7 @@ export function GameOverModal({
           <div className="zap-amounts">
             <button
               className={`zap-amount-btn ${selectedAmount === 0 ? "active" : ""}`}
-              onClick={() => selectPresetAmount(0)}
+              onClick={() => setSelectedAmount(0)}
               type="button"
             >
               No zap
@@ -645,7 +633,7 @@ export function GameOverModal({
               <button
                 key={amount}
                 className={`zap-amount-btn ${selectedAmount === amount ? "active" : ""}`}
-                onClick={() => selectPresetAmount(amount)}
+                onClick={() => setSelectedAmount(amount)}
                 type="button"
               >
                 <img
@@ -664,11 +652,6 @@ export function GameOverModal({
                 aria-label="Custom zap amount in sats"
                 value={customAmount}
                 onValueChange={setCustomAmount}
-                onBlur={() => {
-                  if (customAmountValue > 0) {
-                    setZapNudgeDefaultAmount(customAmountValue);
-                  }
-                }}
               />
             ) : (
               <button

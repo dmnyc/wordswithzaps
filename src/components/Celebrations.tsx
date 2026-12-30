@@ -4,12 +4,15 @@ import { CelebrationKicker } from "./CelebrationKicker";
 import { ConfettiCanvas } from "./ConfettiCanvas";
 import { QuietNote } from "./QuietNote";
 import { useStealth } from "../settings/theme";
+import { prefersCalm } from "../utils/calm";
 import { useSoundOnShow } from "../sounds/useSoundOnShow";
 import "./Celebrations.css";
 
 /** How long each one stays up; its overlay fades out in the same time. */
 export const ZAPATHON_CELEBRATION_MS = 2500;
 export const VICTORY_CELEBRATION_MS = 8000;
+/** After a computer game. */
+export const PRACTICE_VICTORY_MS = 3000;
 
 /** `player` names the opponent when it was their move. */
 export function ZapathonCelebration({ player }: { player?: string }) {
@@ -32,9 +35,19 @@ export function ZapathonCelebration({ player }: { player?: string }) {
   );
 }
 
-export function VictoryCelebration({ my, opponent }: { my: number; opponent: number }) {
+/** `ms`: how long it stays up. */
+export function VictoryCelebration({
+  my,
+  opponent,
+  ms = VICTORY_CELEBRATION_MS,
+}: {
+  my: number;
+  opponent: number;
+  ms?: number;
+}) {
   const stealth = useStealth();
-  useSoundOnShow("victory");
+  // The confetti shimmers as it falls.
+  useSoundOnShow("victory", prefersCalm() ? 0 : ms / 1000);
   // The result dialog says it.
   if (stealth) return null;
   return (
