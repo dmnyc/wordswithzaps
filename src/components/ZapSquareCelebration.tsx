@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { CelebrationKicker } from "./CelebrationKicker";
 import { QuietNote } from "./QuietNote";
 import { useStealth } from "../settings/theme";
+import { useSoundOnShow } from "../sounds/useSoundOnShow";
 import "./ZapSquareCelebration.css";
 
 /** Total run time of the celebration; the caller unmounts it after this. */
@@ -16,6 +17,7 @@ const SPARKS = 12;
  */
 export function ZapSquareCelebration({ points, player }: { points: number; player?: string }) {
   const stealth = useStealth();
+  useSoundOnShow("zapSquare");
   // Spread the sparks evenly with a little jitter so it doesn't look stamped.
   const sparks = useMemo(
     () =>

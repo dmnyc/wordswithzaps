@@ -49,6 +49,7 @@
 }
 
 .login-subtitle {
+    text-wrap: balance;
     font-size: 16px;
     color: #9a9a9a;
     margin-bottom: 24px;
@@ -225,26 +226,6 @@
 .login-app-grid small {
     font-size: 12px;
     color: #8f8f8f;
-}
-
-/* On the first screen: smaller, so the page stays short. */
-.login-options > .login-signer-tip {
-    margin: 8px 0 0;
-}
-
-.login-options > .login-signer-tip p {
-    text-align: center;
-}
-
-.login-options .login-app-grid {
-    row-gap: 12px;
-}
-
-.login-options .login-app-grid img {
-    width: 40px;
-    height: 40px;
-    margin-bottom: 4px;
-    border-radius: 9px;
 }
 
 /* Expanded View */
@@ -1224,6 +1205,71 @@
 
 .login-key-signin[open] summary {
     padding: 14px 4px;
+}
+
+/* Closed: the apps as small icons. Open: the full grid. */
+.login-signer-apps summary {
+    white-space: nowrap;
+}
+
+.login-mini-apps {
+    display: flex;
+    gap: 2px;
+    margin-left: auto;
+}
+
+.login-signer-apps summary::after {
+    margin-left: 0;
+    flex: none;
+}
+
+.login-signer-apps[open] summary::after {
+    margin-left: auto;
+}
+
+.login-signer-apps[open] .login-mini-apps {
+    display: none;
+}
+
+.login-mini-apps img {
+    border-radius: 5px;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+/* Too narrow for them side by side: overlap them. */
+@media (max-width: 385px) {
+    .login-mini-apps {
+        gap: 0;
+    }
+
+    .login-mini-apps img + img {
+        margin-left: -5px;
+    }
+}
+
+@media (max-width: 350px) {
+    .login-mini-apps img + img {
+        margin-left: -7px;
+    }
+
+    .login-key-signin:not([open]) summary {
+        gap: 8px;
+        padding: 14px;
+        font-size: 13px;
+        white-space: nowrap;
+    }
+}
+
+.login-signer-apps .login-app-grid {
+    row-gap: 12px;
+    padding: 4px 0 2px;
+}
+
+.login-signer-apps .login-app-grid img {
+    width: 40px;
+    height: 40px;
+    margin-bottom: 4px;
+    border-radius: 9px;
 }
 
 .login-key-signin .login-input {

@@ -66,7 +66,7 @@ export function isStealth(): boolean {
   return typeof document !== "undefined" && document.documentElement?.dataset?.theme === "stealth";
 }
 
-function subscribeTheme(listener: () => void): () => void {
+export function subscribeTheme(listener: () => void): () => void {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 }

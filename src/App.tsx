@@ -102,6 +102,7 @@ import { safeToReload } from "./utils/safeToReload";
 import { useFollowPrompt } from "./hooks/useFollowPrompt";
 import { useBusy } from "./hooks/useBusy";
 import { setNewLook } from "./settings/newLook";
+import { listenForSound, playSound } from "./sounds/player";
 import { loadListedKeys, useListedKey, wasListed } from "./hooks/useListedKey";
 import { ANNOUNCER_PUBKEY, EARLY_ACCESS } from "./settings/earlyAccess";
 
@@ -232,6 +233,7 @@ function App() {
     setNewLook(hasNewLook);
     return () => setNewLook(false);
   }, [hasNewLook]);
+  useEffect(listenForSound, []);
 
   // Usually published before sign-in; this covers starting offline.
   useEffect(() => {
@@ -322,6 +324,7 @@ function App() {
     (message, tone = "success", action) => {
       toastIdRef.current += 1;
       setToast({ id: toastIdRef.current, message, tone, action });
+      if (tone === "error") playSound("problem");
       if (toastTimeoutRef.current) {
         window.clearTimeout(toastTimeoutRef.current);
       }
@@ -347,6 +350,7 @@ function App() {
         showToast(message, result.unconfirmed ? "info" : "error");
         throw new Error(message);
       }
+      playSound("zapSent");
       if (zapAnimationAllowed()) setShowZapAnimation(true);
       showToast(`Sent ${amount} sat${amount === 1 ? "" : "s"}!`, "success");
     },
@@ -725,6 +729,7 @@ function App() {
       // Signed out or switched accounts while the signer was answering.
       if (getCurrentUser()?.pubkey !== pubkey) return;
       handleGameStart(gameId, opponentPubkey);
+      playSound("gameStart");
       showToast("Rematch started. You go first.", "success");
     } catch (err) {
       console.error("Failed to start a rematch:", err);
@@ -772,6 +777,7 @@ function App() {
       closeInvite();
       handleGameStart(gameId, inviter.pubkey);
       followPrompt.gameOpened(inviter);
+      playSound("gameStart");
       showToast("Game started. You go first.", "success");
     } catch (err) {
       console.error("Failed to start the invited game:", err);
@@ -860,6 +866,7 @@ function App() {
     }
     const session = createPracticeSession(current.pubkey, difficulty);
     savePracticeSession(current.pubkey, session);
+    playSound("gameStart");
     setGameSession({
       gameId: session.state.meta.gameId,
       opponentPubkey: session.state.meta.playerTwo,

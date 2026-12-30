@@ -4,6 +4,7 @@ import { CelebrationKicker } from "./CelebrationKicker";
 import { ConfettiCanvas } from "./ConfettiCanvas";
 import { QuietNote } from "./QuietNote";
 import { useStealth } from "../settings/theme";
+import { useSoundOnShow } from "../sounds/useSoundOnShow";
 import "./Celebrations.css";
 
 /** How long each one stays up; its overlay fades out in the same time. */
@@ -13,6 +14,7 @@ export const VICTORY_CELEBRATION_MS = 8000;
 /** `player` names the opponent when it was their move. */
 export function ZapathonCelebration({ player }: { player?: string }) {
   const stealth = useStealth();
+  useSoundOnShow("zapathon");
   if (stealth) return <QuietNote player={player} text="Zapathon" points={BINGO_BONUS} />;
   return (
     <div className="zapathon-celebration">
@@ -32,6 +34,7 @@ export function ZapathonCelebration({ player }: { player?: string }) {
 
 export function VictoryCelebration({ my, opponent }: { my: number; opponent: number }) {
   const stealth = useStealth();
+  useSoundOnShow("victory");
   // The result dialog says it.
   if (stealth) return null;
   return (
