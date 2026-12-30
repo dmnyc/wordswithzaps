@@ -237,41 +237,46 @@ describe("computeProgress", () => {
     expect(p.wordsmith.level).toBe(1);
   });
 
-  it("needs different opponents for Challenger II and up", () => {
-    const sameOpponent = Array.from({ length: 10 }, () => game(5));
-    expect(computeProgress(ledgerOf(sameOpponent), LAUNCH).challenger).toMatchObject({
-      value: 10,
-      level: 1,
-      opponents: 1,
-    });
-    const three = sameOpponent.map((g, i) => ({ ...g, opponent: `opp${i % 3}` }));
-    expect(computeProgress(ledgerOf(three), LAUNCH).challenger.level).toBe(2);
+  it("counts games for Wordsmith and different people for Challenger", () => {
+    const sameOpponent = Array.from({ length: 100 }, () => game(5));
+    const same = computeProgress(ledgerOf(sameOpponent), LAUNCH);
+    expect(same.wordsmith).toMatchObject({ value: 100, level: 4 });
+    expect(same.challenger).toMatchObject({ value: 1, level: 1 });
+
+    const levelWith = (people: number) =>
+      computeProgress(
+        ledgerOf(Array.from({ length: people }, (_, i) => game(5, { opponent: `opp${i}` }))),
+        LAUNCH,
+      ).challenger.level;
+    expect([0, 1, 2, 3, 4, 5, 9, 10].map(levelWith)).toEqual([0, 1, 1, 2, 2, 3, 3, 4]);
   });
 
-  it("keeps practice out of Challenger and Rack Star but in Wordsmith and skills", () => {
-    const practice = game(5, { source: "practice", opponent: undefined, difficulty: "medium" }, { placed: 7, score: 85, corners: 1 });
-    const p = computeProgress(ledgerOf([practice]), LAUNCH);
-    expect(p.wordsmith.level).toBe(1);
-    expect(p.challenger.level).toBe(0);
-    expect(p["rack-star"].level).toBe(0);
-    expect(p.zapathon.value).toBe(5);
-    expect(p["big-if-true"]).toMatchObject({ value: 85, level: 4 });
-    expect(p.cornered).toMatchObject({ value: 5, level: 2 });
-    expect(p["get-good"].level).toBe(2);
-  });
-
-  it("counts Practice on Easy for Wordsmith and Get Good only", () => {
-    const easy = game(
-      5,
-      { source: "practice", opponent: undefined, difficulty: "easy" },
-      { placed: 7, score: 85, corners: 1, bonusWords: ["BITCOIN", "ZAP"] },
+  it("needs a finished game with a person for Challenger", () => {
+    const p = computeProgress(
+      ledgerOf([
+        game(5, { opponent: "a" }),
+        game(4, { opponent: "b" }),
+        game(6, { opponent: "c", finish: "resigned", outcome: "lost" }),
+      ]),
+      LAUNCH,
     );
-    const p = computeProgress(ledgerOf([easy]), LAUNCH);
-    expect(p.wordsmith.level).toBe(1);
-    expect(p["get-good"].level).toBe(1);
-    for (const id of ["zapathon", "big-if-true", "cornered", "orange-pilled", "purple-pilled"] as const) {
-      expect(p[id].level).toBe(0);
-    }
+    expect(p.challenger.value).toBe(1);
+  });
+
+  it("counts games against the computer only for Get Good", () => {
+    const against = (difficulty: "easy" | "medium" | "hard" | "max") =>
+      game(
+        5,
+        { source: "practice", opponent: undefined, difficulty },
+        { placed: 7, score: 85, corners: 1, bonusWords: ["BITCOIN", "ZAP"] },
+      );
+    const p = computeProgress(
+      ledgerOf([against("easy"), against("medium"), against("hard"), against("max")]),
+      LAUNCH,
+    );
+    expect(Object.values(p).filter((f) => f.level > 0 || f.value > 0)).toMatchObject([
+      { family: "get-good", level: 4 },
+    ]);
   });
 
   it("counts moves even in games I resigned or that went idle", () => {
@@ -323,7 +328,7 @@ describe("awarding", () => {
   it("awards levels in order, once, and marks them unseen", () => {
     const l = ledgerOf(Array.from({ length: 10 }, (_, i) => game(5, { opponent: `o${i}` })));
     const first = awardPrizes(l, 2000, LAUNCH);
-    expect(first.awarded).toEqual(expect.arrayContaining(["wordsmith-1", "wordsmith-2", "challenger-1", "challenger-2"]));
+    expect(first.awarded).toEqual(expect.arrayContaining(["wordsmith-1", "wordsmith-2", "challenger-1", "challenger-4"]));
     expect(first.awarded).not.toContain("wordsmith-3");
     expect(first.ledger.unseen).toEqual(first.awarded);
     expect(awardPrizes(first.ledger, 3000, LAUNCH).awarded).toEqual([]);
@@ -390,7 +395,7 @@ describe("resetting computer play", () => {
   const win = (difficulty: "easy" | "medium", endedAt: number) =>
     game(4, { source: "practice", opponent: undefined, difficulty, finish: "played-out", outcome: "won", endedAt }, { placed: 7 });
   const before: PrizeLedger = awardPrizes(
-    { ...emptyLedger(), games: { e: win("easy", 100), m: win("medium", 200) } },
+    { ...emptyLedger(), games: { e: win("easy", 100), m: win("medium", 200), p: game(5, {}, { placed: 7 }) } },
     200,
     0,
   ).ledger;

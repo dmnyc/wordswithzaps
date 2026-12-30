@@ -261,6 +261,8 @@ export function GameView({
     null,
   );
   const [localRack, setLocalRack] = useState<string[]>([]);
+  const [zoomOut, setZoomOut] = useState<(() => void) | null>(null);
+  const handleZoomed = useCallback((fn: (() => void) | null) => setZoomOut(() => fn), []);
   const [exchangeMode, setExchangeMode] = useState(false);
   const [exchangeSelection, setExchangeSelection] = useState<number[]>([]);
   const [shuffleCount, setShuffleCount] = useState(0);
@@ -2592,6 +2594,7 @@ export function GameView({
                 }
           }
           onOpenWalletSettings={isPractice ? undefined : onOpenWalletSettings}
+          onZoomOut={zoomOut ?? undefined}
         />
 
         {gameState.meta.status !== "active" && (
@@ -2635,6 +2638,7 @@ export function GameView({
       <ZoomableBoard
         gameId={gameId}
         placing={pendingPlacements.length > 0 || pendingBlankPosition !== null}
+        onZoomed={handleZoomed}
       >
         <Board
           board={

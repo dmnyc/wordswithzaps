@@ -203,8 +203,10 @@
 .rules-btn,
 .hint-btn,
 .game-only-btn,
-.game-menu-btn {
+.game-menu-btn,
+.zoom-out-btn {
     display: flex;
+    flex-shrink: 0;
     align-items: center;
     justify-content: center;
     width: 32px;
@@ -223,6 +225,11 @@
 .back-btn {
     position: relative;
     background: rgba(255, 255, 255, 0.1);
+}
+
+.zoom-out-btn {
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
 }
 
 .back-btn:hover {
@@ -361,6 +368,12 @@
     .scoreboard {
         gap: 3px;
         padding: 4px 6px;
+    }
+
+    /* Room for every button plus zoom out. */
+    .scoreboard-status-row,
+    .scoreboard-actions {
+        gap: 4px;
     }
 
     .scoreboard-scores {

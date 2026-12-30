@@ -191,7 +191,7 @@ export function GameOverModal({
   const isTie = gameStatus === "completed" && !winner;
   const isAbandoned = gameStatus === "abandoned";
   const canShare = !isPractice && (iWon || isTie);
-  const newPrizeIds = usePrizeReveal(open);
+  const newPrizeIds = usePrizeReveal(open, isPractice);
   const walletConnected = hasWallet && !opponentNoZaps;
 
   // Zap state
@@ -495,7 +495,6 @@ export function GameOverModal({
         <PrizeReveal
           ids={newPrizeIds}
           onOpenAll={onOpenPrizeTiles}
-          first={isPractice ? "get-good" : undefined}
         />
 
         {!isPractice && zapExchange && zapExchange.count > 0 && (

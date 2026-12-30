@@ -5,7 +5,6 @@
 
 import {
   BITCOIN_WORD_GROUPS,
-  CHALLENGER_MIN_OPPONENTS,
   MIN_MOVES_FOR_FINISHED_GAME,
   NOSTR_WORD_GROUPS,
   PRIZE_FAMILIES,
@@ -26,8 +25,6 @@ export interface FamilyProgress {
   value: number;
   /** Levels reached, 0–4, counting up from 1 with none skipped. */
   level: number;
-  /** Challenger: different opponents among counted games. */
-  opponents?: number;
   /** Orange and Purple Pilled: base words found so far. */
   words?: string[];
 }
@@ -53,15 +50,11 @@ export function computeProgress(
 ): Record<PrizeFamilyId, FamilyProgress> {
   const games = Object.values(ledger.games);
   const counted = games.filter((g) => countsMoves(g, launchAt));
-  // The skill tiles (words, corners, Zapathons, best move) skip Practice on
-  // Easy, where the computer leaves the board open for them.
-  const totals = counted
-    .filter((g) => !(g.source === "practice" && g.difficulty === "easy"))
-    .map(gameTotals);
-
-  const finished = games.filter((g) => isFinished(g, launchAt));
-  const peopleFinished = finished.filter((g) => g.source === "people");
-  const opponents = new Set(peopleFinished.map((g) => g.opponent).filter(Boolean));
+  // Games against the computer count only toward Get Good.
+  const people = counted.filter((g) => g.source === "people");
+  const totals = people.map(gameTotals);
+  const finished = people.filter((g) => isFinished(g, launchAt));
+  const opponents = new Set(finished.map((g) => g.opponent).filter(Boolean));
 
   const btc = new Set<string>();
   const nostr = new Set<string>();
@@ -86,9 +79,8 @@ export function computeProgress(
       .map((g) => g.difficulty),
   );
 
-  const rackStarWins = counted.filter(
+  const rackStarWins = people.filter(
     (g) =>
-      g.source === "people" &&
       g.finish === "played-out" &&
       g.outcome === "won" &&
       gameTotals(g).passOrSwaps === 0,
@@ -96,7 +88,7 @@ export function computeProgress(
 
   const values: Record<PrizeFamilyId, number> = {
     wordsmith: finished.length,
-    challenger: peopleFinished.length,
+    challenger: opponents.size,
     zapathon: totals.reduce((sum, t) => sum + t.sevens, 0),
     "big-if-true": totals.reduce((best, t) => Math.max(best, t.best), 0),
     cornered: totals.reduce((sum, t) => sum + t.corners, 0),
@@ -113,7 +105,6 @@ export function computeProgress(
     let level = 0;
     for (const [i, lvl] of family.levels.entries()) {
       let met = value >= lvl.target;
-      if (family.id === "challenger") met &&= opponents.size >= CHALLENGER_MIN_OPPONENTS[i];
       // Purple Pilled level 4 counts plays, once level 3 (8 different Nostr words) is met.
       if (family.id === "purple-pilled" && i === 3) met = nostrPlays >= lvl.target;
       if (!met) break;
@@ -123,7 +114,6 @@ export function computeProgress(
       family: family.id,
       value: family.id === "purple-pilled" && level >= 3 ? nostrPlays : value,
       level,
-      ...(family.id === "challenger" ? { opponents: opponents.size } : {}),
       ...(family.id === "orange-pilled" ? { words: [...btc].sort() } : {}),
       ...(family.id === "purple-pilled" ? { words: [...nostr].sort() } : {}),
     };

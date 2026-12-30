@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
-import { PRIZE_FAMILIES, prizeById, type PrizeFamilyId } from "../prizes/catalog";
+import { PRIZE_FAMILIES, prizeById } from "../prizes/catalog";
 import { getPrizeLedger, markPrizesSeen, subscribePrizeLedger } from "../prizes/prizeStore";
 import { prizeShortName, type EarnedPrize } from "../utils/prizeCard";
 import PrizeShareModal from "./PrizeShareModal";
@@ -13,8 +13,11 @@ const MAX_SHOWN = 3;
  * Newly earned prize tiles to reveal while `open`. Each is marked seen as
  * soon as it's shown, and stays in the list until the next time it opens,
  * so the tiles stay put while the end screen animates out.
+ *
+ * A game against the computer reveals only the tiles for beating it. Others
+ * earned meanwhile wait for the next end screen or the prize tiles page.
  */
-export function usePrizeReveal(open: boolean): string[] {
+export function usePrizeReveal(open: boolean, isPractice = false): string[] {
   const ledger = useSyncExternalStore(subscribePrizeLedger, getPrizeLedger);
   const [shown, setShown] = useState<string[]>([]);
   const shownRef = useRef<string[]>([]);
@@ -26,29 +29,30 @@ export function usePrizeReveal(open: boolean): string[] {
     if (open && !wasOpen.current) shownRef.current = [];
     wasOpen.current = open;
     if (!open) return;
-    const added = ledger.unseen.filter((id) => !shownRef.current.includes(id));
+    const added = revealable(ledger.unseen, isPractice).filter(
+      (id) => !shownRef.current.includes(id),
+    );
     if (added.length > 0) shownRef.current = [...shownRef.current, ...added];
     setShown(shownRef.current);
     if (added.length > 0) markPrizesSeen(added);
-  }, [open, ledger.unseen]);
+  }, [open, isPractice, ledger.unseen]);
 
   return shown;
 }
 
-/**
- * The highest new level per family, in catalog order. `first` leads when it's
- * among them, so the tile this game was about isn't lost under "and 5 more".
- */
-export function revealTiles(ids: string[], first?: PrizeFamilyId) {
+/** The new prize tiles this kind of game can show. */
+export const revealable = (ids: string[], isPractice: boolean): string[] =>
+  isPractice ? ids.filter((id) => prizeById(id)?.family.practiceOnly) : ids;
+
+/** The highest new level per family, in catalog order. */
+export function revealTiles(ids: string[]) {
   const best = new Map<string, number>();
   for (const id of ids) {
     const found = prizeById(id);
     if (!found) continue;
     best.set(found.family.id, Math.max(best.get(found.family.id) ?? 0, found.level));
   }
-  const families = PRIZE_FAMILIES.filter((f) => best.has(f.id));
-  families.sort((a, b) => Number(b.id === first) - Number(a.id === first));
-  return families.map((family) => {
+  return PRIZE_FAMILIES.filter((f) => best.has(f.id)).map((family) => {
     const level = best.get(family.id)!;
     return { family, level, info: family.levels[level - 1] };
   });
@@ -58,14 +62,11 @@ export function revealTiles(ids: string[], first?: PrizeFamilyId) {
 export function PrizeReveal({
   ids,
   onOpenAll,
-  first,
 }: {
   ids: string[];
   onOpenAll?: () => void;
-  /** Shown first when it's new, e.g. Get Good after beating the computer. */
-  first?: PrizeFamilyId;
 }) {
-  const tiles = useMemo(() => revealTiles(ids, first), [ids, first]);
+  const tiles = useMemo(() => revealTiles(ids), [ids]);
   const [sharing, setSharing] = useState<EarnedPrize[] | null>(null);
   if (tiles.length === 0) return null;
   const several = tiles.length > 1;
