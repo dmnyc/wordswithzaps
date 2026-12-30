@@ -17,8 +17,10 @@ import {
 import { nameOf, shortNpub, useProfile } from "../hooks/useProfile";
 import { linkBareRefs, publishNote, type PostedNote } from "../nostr/notePost";
 import { getDefaultNostrClient } from "../settings/appSettings";
-import { isBlockLink, splitNoteContent, trimAroundBlocks } from "../utils/noteContent";
+import { isBlockLink, mediaKind, splitNoteContent, trimAroundBlocks } from "../utils/noteContent";
 import { nostrClientById, noteLinkIn } from "../utils/nostrClients";
+import { sitePathOf } from "../utils/shareUrl";
+import LinkCard from "./LinkCard";
 import Modal from "./Modal";
 import NoteLink from "./NoteLink";
 import QuotedPost, { MentionName } from "./QuotedPost";
@@ -41,6 +43,10 @@ function readCountdown(): number {
   return DEFAULT_COUNTDOWN;
 }
 
+/** Links to this site preview as the card other apps will show. */
+const hasCard = (url: string) => mediaKind(url) === null && sitePathOf(url) !== null;
+const isBlock = (url: string) => hasCard(url) || isBlockLink(url);
+
 function NotePreview({
   text,
   images,
@@ -60,9 +66,13 @@ function NotePreview({
         part.type === "quote" ? (
           <QuotedPost key={i} quoteRef={part.ref} />
         ) : (
-          trimAroundBlocks(splitNoteContent(part.text), isBlockLink).map((seg, j) =>
+          trimAroundBlocks(splitNoteContent(part.text), isBlock).map((seg, j) =>
             seg.type === "link" ? (
-              <NoteLink key={`${i}-${j}`} url={seg.url} />
+              hasCard(seg.url) ? (
+                <LinkCard key={`${i}-${j}-${seg.url}`} url={seg.url} />
+              ) : (
+                <NoteLink key={`${i}-${j}`} url={seg.url} />
+              )
             ) : seg.type === "mention" ? (
               <MentionName key={`${i}-${j}`} pubkey={seg.pubkey} />
             ) : (

@@ -12,6 +12,7 @@ import {
   isPreviewBot,
   pickGamePreview,
   previewDescription,
+  wantsPreview,
   writeRelaysFrom,
   type PreviewEvent,
 } from "../../api/_lib/gamePreview";
@@ -49,6 +50,20 @@ const INDEX = `<!doctype html><html><head>
 <meta name="twitter:description" content="default" />
 <meta name="twitter:image" content="https://wordswithzaps.top/assets/wwz_social_image.png" />
 </head><body></body></html>`;
+
+describe("wantsPreview", () => {
+  const chrome = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36";
+  const asks = (headers: Record<string, string>) => wantsPreview(new Headers(headers));
+
+  it("tells a page being read by a script from one being opened", () => {
+    expect(asks({ "user-agent": chrome, "sec-fetch-dest": "empty" })).toBe(true);
+    expect(asks({ "user-agent": chrome, "sec-fetch-dest": "document" })).toBe(false);
+    expect(asks({ "user-agent": chrome, "sec-fetch-dest": "iframe" })).toBe(false);
+    expect(asks({ "user-agent": chrome })).toBe(false);
+    expect(asks({ "user-agent": "Twitterbot/1.0" })).toBe(true);
+    expect(asks({})).toBe(false);
+  });
+});
 
 describe("isPreviewBot", () => {
   it("matches link-preview fetchers", () => {
@@ -236,7 +251,7 @@ describe("invite previews", () => {
 
   it("gives the page for making an invite its own title", () => {
     const out = injectNewInvitePreview(INDEX, "https://wordswithzaps.top/with");
-    expect(out).toContain('<meta property="og:title" content="Invite a friend to Words With Zaps" />');
+    expect(out).toContain('<meta property="og:title" content="Share Words With Zaps with a friend" />');
     expect(out).toContain('<meta property="og:url" content="https://wordswithzaps.top/with" />');
     expect(out).toContain('<meta property="og:image" content="https://wordswithzaps.top/api/invite-image?with=" />');
     expect(out).not.toContain("wwz_social_image.png");

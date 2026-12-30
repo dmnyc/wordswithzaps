@@ -32,6 +32,7 @@ vi.mock("../../src/nostr/encryption", () => ({
   decryptFromSelf: vi.fn(),
 }));
 
+import { publishEvent } from "../../src/nostr/client";
 import { NostrSync } from "../../src/nostr/NostrSync";
 import { otherPlayer } from "../../src/utils/otherPlayer";
 
@@ -77,5 +78,16 @@ describe("otherPlayer", () => {
     expect(otherPlayer([OPPONENT, BYSTANDER], ME)).toBeUndefined();
     expect(otherPlayer([undefined, ME], ME)).toBeUndefined();
     expect(otherPlayer([ME, OPPONENT], "")).toBeUndefined();
+  });
+});
+
+describe("a game with yourself", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("never starts, and nothing is published", async () => {
+    await expect(NostrSync.createGame(ME, ME)).rejects.toThrow("That's you");
+    await expect(NostrSync.createGame(ME, ME.toUpperCase())).rejects.toThrow("That's you");
+    expect(encryptGameState).not.toHaveBeenCalled();
+    expect(publishEvent).not.toHaveBeenCalled();
   });
 });

@@ -65,7 +65,12 @@ async function loadIndexHtml(origin: string): Promise<string | null> {
 
 function html(body: string, cache: string): Response {
   return new Response(body, {
-    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": cache },
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": cache,
+      // The same address opens the app itself when a person visits it.
+      Vary: "Sec-Fetch-Dest",
+    },
   });
 }
 
