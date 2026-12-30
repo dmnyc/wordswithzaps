@@ -914,6 +914,7 @@ function App() {
 
   // Stable so the memoized GameView doesn't re-render when App does.
   const handleBackToLobby = useCallback(() => {
+    playSound("backToLobby");
     const current = getCurrentUser();
     if (current?.pubkey) {
       markPracticeInGame(current.pubkey, false);

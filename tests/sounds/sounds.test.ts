@@ -39,13 +39,38 @@ describe("the sound library", () => {
       for (const hz of s.sweep?.slice(0, 2) ?? []) expect(hz).toBeGreaterThan(20);
     }
     const end = Math.max(...parts.map((p) => (p.at ?? 0) + p.dur));
-    expect(end).toBeLessThan(SOUNDS[name].group === "Tiles" ? 0.9 : 3.5);
+    expect(end).toBeLessThan(SOUNDS[name].group === "Tiles" ? 0.9 : name === "victory" ? Math.max(5, n) + 0.01 : 3.5);
   });
 
   it("plays more notes for more points", () => {
     const notes = [4, 12, 24, 35, 70].map((points) => record("wordPlayed", points).synths.length);
     expect(notes).toEqual([...notes].sort((a, b) => a - b));
     expect(new Set(notes).size).toBe(5);
+  });
+
+  it("keeps moving tiles light, with no low notes", () => {
+    for (const name of ["tilePick", "tilePlace", "tileReturn", "tileSlide", "tilesClear", "tilesShuffle"] as const) {
+      const { synths, noises } = record(name, 3);
+      for (const s of synths) expect(s.freq * Math.min(1, s.from ?? 1)).toBeGreaterThan(900);
+      for (const n of noises) expect(n.dur > 0.05 || n.freq > 2000).toBe(true);
+    }
+  });
+
+  it("keeps news to a short blip, and leaving to a click", () => {
+    const length = (name: SoundName) => {
+      const { synths, noises } = record(name, 0);
+      return Math.max(...[...synths, ...noises].map((p) => (p.at ?? 0) + p.dur));
+    };
+    for (const name of ["message", "yourTurn", "zapReceived"] as const) expect(length(name)).toBeLessThan(0.2);
+    expect(length("backToLobby")).toBeLessThan(0.03);
+  });
+
+  it("shimmers only while confetti falls, and fades out", () => {
+    const bells = record("victory", 8).synths.filter((s) => s.freq > 2000 && s.dur === 0.3);
+    expect(record("victory", 0).synths.some((s) => s.freq > 2000 && s.dur === 0.3)).toBe(false);
+    expect(bells.length).toBeGreaterThan(30);
+    expect(bells[bells.length - 1].at).toBeGreaterThan(7);
+    expect(bells[bells.length - 1].gain).toBeLessThan(bells[0].gain / 10);
   });
 
   it("climbs the scale across octaves", () => {
@@ -60,6 +85,8 @@ describe("playSound", () => {
   const dataset: Record<string, string> = {};
   const doc = { hidden: false, documentElement: { dataset }, addEventListener: () => {}, removeEventListener: () => {} };
   const made = vi.fn();
+  const stopped = vi.fn();
+  let endsAt = 0;
   let contexts = 0;
   let player: typeof import("../../src/sounds/player");
   let setting: typeof import("../../src/settings/sound");
@@ -67,6 +94,8 @@ describe("playSound", () => {
   beforeEach(async () => {
     vi.resetModules();
     made.mockClear();
+    stopped.mockClear();
+    endsAt = 0;
     store.clear();
     contexts = 0;
     doc.hidden = false;
@@ -93,7 +122,7 @@ describe("playSound", () => {
     );
     vi.doMock("../../src/sounds/kit", () => ({
       createDesk: () => ({}),
-      createKit: () => ({ synth: made, noise: () => {}, kick: () => {}, vary: () => 1, random: () => 0.5 }),
+      createKit: () => ({ synth: made, noise: () => {}, kick: () => {}, vary: () => 1, random: () => 0.5, endsAt: () => endsAt, stop: stopped }),
     }));
     player = await import("../../src/sounds/player");
     setting = await import("../../src/settings/sound");
@@ -139,6 +168,23 @@ describe("playSound", () => {
     store.set("wwz_sound_news", `yourTurn ${Date.now() - 60_000}`);
     expect(heard("yourTurn")).toBe(true);
     expect(heard("message")).toBe(false); // It came with the turn.
+  });
+
+  it("plays one sound at a time, and the bigger one wins", () => {
+    player.wakeSound();
+    endsAt = 1; // Whatever starts keeps playing.
+    expect(heard("message")).toBe(true);
+    expect(heard("wordPlayed")).toBe(true);
+    expect(stopped).toHaveBeenCalledTimes(1);
+    expect(heard("yourTurn")).toBe(false);
+    expect(heard("tilePlace")).toBe(true); // Tiles always sound.
+    expect(stopped).toHaveBeenCalledTimes(1);
+    expect(heard("victory")).toBe(true);
+    expect(heard("wordPlayed")).toBe(false);
+    expect(heard("backToLobby")).toBe(true);
+    expect(stopped).toHaveBeenCalledTimes(3);
+    endsAt = 0;
+    expect(heard("wordPlayed")).toBe(true);
   });
 
   it("remembers the choice", () => {
