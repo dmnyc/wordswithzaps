@@ -15,8 +15,7 @@ interface OpponentMoveCelebrationProps {
   opponentNoZaps?: boolean;
   /** Added after the zap message when it's sent. */
   gameLink: string;
-  /** Resolves to whether the zap was sent. */
-  onZap: (amount: number, message: string) => Promise<boolean>;
+  onZap: (amount: number, message: string) => void;
   onDone: () => void;
   onOpenWalletSettings?: () => void;
 }

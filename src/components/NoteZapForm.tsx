@@ -86,7 +86,7 @@ export default function NoteZapForm({
       onZapped?.(sats, trimmedMessage);
       onDone();
     } catch (err) {
-      setError(err ?? "Zap failed");
+      setError(err ?? "");
       setSending(false);
     }
   };

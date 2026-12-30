@@ -88,22 +88,11 @@ interface NavBarProps {
   temporaryRelayCount?: number;
   onOpenRelayList?: () => void;
   /**
-   * On desktop, let the bar collapse into a corner widget so more of the
-   * game board is visible (used on the game screen).
+   * On wide screens, show the bar as two corner pills so more of the game
+   * board is visible (used on the game screen).
    */
-  collapsible?: boolean;
+  compact?: boolean;
   onOpenGame?: OpenGameHandler;
-}
-
-const NAV_COLLAPSED_KEY = "wwz_game_nav_collapsed";
-
-function readNavCollapsed(): boolean {
-  try {
-    // Collapsed by default: the point is to give the board more room.
-    return localStorage.getItem(NAV_COLLAPSED_KEY) !== "false";
-  } catch {
-    return true;
-  }
 }
 
 export function NavBar({
@@ -134,22 +123,9 @@ export function NavBar({
   relayCount,
   temporaryRelayCount,
   onOpenRelayList,
-  collapsible = false,
+  compact = false,
   onOpenGame,
 }: NavBarProps) {
-  const [collapsedPref, setCollapsedPref] = useState(readNavCollapsed);
-  const collapsed = collapsible && collapsedPref;
-  const toggleCollapsed = () => {
-    setCollapsedPref((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(NAV_COLLAPSED_KEY, String(next));
-      } catch {
-        // ignore storage failures (private mode etc.)
-      }
-      return next;
-    });
-  };
   const temporaryRelays = temporaryRelayCount ?? 0;
   const relayCountTitle =
     temporaryRelays > 0
@@ -281,7 +257,7 @@ export function NavBar({
             : "Set up";
 
   return (
-    <nav className={`main-nav${collapsed ? " collapsed" : ""}`}>
+    <nav className={`main-nav${compact ? " compact" : ""}`}>
       <div className="nav-left">
         <BrandArt
           name="wwz_logo_full_horiz"
@@ -295,27 +271,6 @@ export function NavBar({
           className={`nav-logo abbr ${onBackToLobby ? "clickable" : ""}`}
           onClick={onBackToLobby}
         />
-        {collapsible && (
-          <button
-            type="button"
-            className="nav-dock-toggle"
-            onClick={toggleCollapsed}
-            title={collapsed ? "Show full menu bar" : "Compact menu bar"}
-            aria-label={collapsed ? "Show full menu bar" : "Compact menu bar"}
-            aria-pressed={collapsed}
-          >
-            <svg viewBox="0 0 12 12" aria-hidden="true">
-              <path
-                d={collapsed ? "M3 4.5l3 3 3-3" : "M3 7.5l3-3 3 3"}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
-        )}
       </div>
 
       <div className="nav-right" ref={menuRef}>

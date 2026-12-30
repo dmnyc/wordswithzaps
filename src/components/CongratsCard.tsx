@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { TbChevronDown } from "react-icons/tb";
 import { congratsZapMessage, type MoveHighlights } from "../utils/achievements";
 import { formatTurnZapComment } from "../utils/turnShareText";
@@ -17,16 +17,13 @@ interface CongratsCardProps {
   /** Their profile has no Lightning address. */
   opponentNoZaps?: boolean;
   gameLink: string;
-  /** Resolves to whether the zap was sent. */
-  onZap: (amount: number, message: string) => Promise<boolean>;
+  /** Sends in the background; the card closes right away. */
+  onZap: (amount: number, message: string) => void;
   onClose: () => void;
   onOpenWalletSettings?: () => void;
 }
 
 const PRESET_AMOUNTS = [21, 50, 100, 500];
-
-/** How long "Zap sent!" shows before the card closes. */
-const SENT_CLOSE_MS = 1200;
 
 /** Every bonus the move earned, and a small form to zap it. */
 export function CongratsCard({
@@ -45,24 +42,16 @@ export function CongratsCard({
   const [message, setMessage] = useState(() => congratsZapMessage(highlights));
   const [editing, setEditing] = useState(false);
   const customInputRef = useRef<HTMLInputElement>(null);
-  const [status, setStatus] = useState<"idle" | "sending" | "sent">("idle");
-  const busy = status !== "idle";
+  /** One zap per card, even if it's tapped again while it closes. */
+  const zappedRef = useRef(false);
   const walletConnected = hasWallet && !opponentNoZaps;
   const sats = amount === "custom" ? parseInt(customAmount, 10) || 0 : amount;
 
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-  useEffect(() => {
-    if (status !== "sent") return;
-    const timer = window.setTimeout(() => onCloseRef.current(), SENT_CLOSE_MS);
-    return () => window.clearTimeout(timer);
-  }, [status]);
-
-  const send = async () => {
-    if (sats <= 0 || busy) return;
-    setStatus("sending");
-    const sent = await onZap(sats, message).catch(() => false);
-    setStatus(sent ? "sent" : "idle");
+  const send = () => {
+    if (sats <= 0 || zappedRef.current) return;
+    zappedRef.current = true;
+    onZap(sats, message);
+    onClose();
   };
 
   const footer = walletConnected ? (
@@ -70,18 +59,10 @@ export function CongratsCard({
       type="button"
       className="congrats-main-btn"
       onClick={send}
-      disabled={sats <= 0 || busy}
+      disabled={sats <= 0}
     >
-      {status === "sent" ? (
-        "Zap sent!"
-      ) : status === "sending" ? (
-        "Sending..."
-      ) : (
-        <>
-          <img src="/assets/bolt.svg" alt="" />
-          {sats > 0 ? `Zap ${sats} ${sats === 1 ? "sat" : "sats"}` : "Zap"}
-        </>
-      )}
+      <img src="/assets/bolt.svg" alt="" />
+      {sats > 0 ? `Zap ${sats} ${sats === 1 ? "sat" : "sats"}` : "Zap"}
     </button>
   ) : onOpenWalletSettings && !opponentNoZaps ? (
     <button type="button" className="congrats-main-btn" onClick={onOpenWalletSettings}>
@@ -128,7 +109,6 @@ export function CongratsCard({
                 className={amount === preset ? "active" : ""}
                 aria-pressed={amount === preset}
                 onClick={() => setAmount(preset)}
-                disabled={busy}
               >
                 <img src="/assets/bolt-yellow.svg" alt="" />
                 {preset}
@@ -142,7 +122,6 @@ export function CongratsCard({
                 aria-label="Custom zap amount in sats"
                 value={customAmount}
                 onValueChange={setCustomAmount}
-                disabled={busy}
               />
             ) : (
               <button
@@ -152,7 +131,6 @@ export function CongratsCard({
                   setAmount("custom");
                   requestAnimationFrame(() => customInputRef.current?.focus());
                 }}
-                disabled={busy}
               >
                 Custom
               </button>
@@ -178,7 +156,6 @@ export function CongratsCard({
               aria-label="Zap message"
               value={message}
               onChange={(event) => setMessage(event.target.value)}
-              disabled={busy}
             />
           )}
         </>

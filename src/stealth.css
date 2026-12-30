@@ -113,11 +113,11 @@ html:root[data-theme="stealth"] .main-nav {
 
 /* Split into two pills (see NavBar.css): the bar itself is invisible. */
 @media (min-width: 1340px) {
-    html:root[data-theme="stealth"] .main-nav.collapsed {
+    html:root[data-theme="stealth"] .main-nav.compact {
         background: transparent;
     }
 
-    html:root[data-theme="stealth"] .main-nav.collapsed :is(.nav-left, .nav-right) {
+    html:root[data-theme="stealth"] .main-nav.compact :is(.nav-left, .nav-right) {
         background: rgba(3, 3, 4, 0.72);
     }
 }

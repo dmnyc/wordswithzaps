@@ -120,15 +120,29 @@ export async function settleUnanswered(
 const isNews = (err: unknown): err is Error =>
   err instanceof PaymentUnconfirmedError || err instanceof ZapNotSentError;
 
-/** What to tell the player when a payment throws. Only their own wallet can fail. */
+const reasonOf = (err: unknown): string =>
+  err instanceof Error ? err.message : typeof err === "string" ? err : "";
+
+/** The player said no in their wallet or signer. */
+const saysDeclined = (reason: string): boolean =>
+  /\b(user|you)\b.{0,12}\b(reject|declin|den(y|ied)|cancel)/i.test(reason);
+
+/** What to tell the player when a payment throws: whose side it stopped on. */
 export function paymentErrorText(err: unknown): string {
   if (isNews(err)) return err.message;
-  const reason = err instanceof Error ? err.message : typeof err === "string" ? err : "";
-  return reason ? `Zap failed: ${reason}` : "Zap failed";
+  const reason = reasonOf(err);
+  if (saysDeclined(reason)) return `Zap canceled. ${NOT_SENT}`;
+  if (err instanceof ZapPaymentError) {
+    return !reason || reason === PAYMENT_FAILED
+      ? `Your wallet couldn't pay. ${NOT_SENT}`
+      : `Your wallet couldn't pay: ${reason}`;
+  }
+  return reason ? `Zap not sent: ${reason}` : "Zap not sent";
 }
 
+/** Red is for what could be our side; a wallet's or a player's "no" is news. */
 export const paymentErrorTone = (err: unknown): "error" | "info" =>
-  isNews(err) ? "info" : "error";
+  isNews(err) || err instanceof ZapPaymentError || saysDeclined(reasonOf(err)) ? "info" : "error";
 
 export type ToastTone = "success" | "error" | "info";
 /** A button in a toast. Pressing it closes the toast. */
