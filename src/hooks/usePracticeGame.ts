@@ -1,3 +1,4 @@
+import { rackAfterTurn, withoutTiles } from "../utils/rackOrder";
 import { prefersCalm } from "../utils/calm";
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { GameState, TilePlacement, ValidationResult } from "../types/game";
@@ -40,15 +41,6 @@ const AFTER_CELEBRATION_MS = 700;
 const between = ([min, max]: [number, number]) => min + Math.random() * (max - min);
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-function removeTilesFromRack(rack: string[], tilesToRemove: string[]): string[] {
-  const next = [...rack];
-  for (const tile of tilesToRemove) {
-    const idx = next.indexOf(tile);
-    if (idx !== -1) next.splice(idx, 1);
-  }
-  return next;
-}
-
 function tallyPracticeState(state: GameState, difficulty: PracticeDifficulty): void {
   const ended = state.meta.status !== "active";
   recordGameState(state, {
@@ -81,10 +73,11 @@ export interface UsePracticeGameReturn {
   /** Tiles the computer has put down so far this turn, before it plays them. */
   computerPlacements: TilePlacement[];
   error: string | null;
-  makeMove: (placements: TilePlacement[]) => Promise<ValidationResult>;
+  /** `kept`: the tiles left on the rack, in the player's order. */
+  makeMove: (placements: TilePlacement[], kept?: string[]) => Promise<ValidationResult>;
   pass: () => Promise<void>;
   askForHint: () => Promise<void>;
-  exchange: (tiles: string[]) => Promise<void>;
+  exchange: (tiles: string[], kept?: string[]) => Promise<void>;
   resign: () => Promise<void>;
   validateMove: (placements: TilePlacement[]) => ValidationResult;
 }
@@ -208,7 +201,7 @@ export function usePracticeGame({
             p.isBlank ? "BLANK" : p.letter,
           );
           nextComputerRack = [
-            ...removeTilesFromRack(current.computerRack, usedTiles),
+            ...withoutTiles(current.computerRack, usedTiles),
             ...tilesDrawn,
           ];
           const didGoOut = nextComputerRack.length === 0;
@@ -226,7 +219,7 @@ export function usePracticeGame({
             "",
           );
           nextComputerRack = [
-            ...removeTilesFromRack(current.computerRack, decision.tiles),
+            ...withoutTiles(current.computerRack, decision.tiles),
             ...newTiles,
           ];
           nextState = afterExchange;
@@ -350,7 +343,7 @@ export function usePracticeGame({
   );
 
   const makeMove = useCallback(
-    async (placements: TilePlacement[]): Promise<ValidationResult> => {
+    async (placements: TilePlacement[], kept?: string[]): Promise<ValidationResult> => {
       const current = sessionRef.current;
       if (!current || !myPubkey) {
         return { valid: false, error: "Game not ready" };
@@ -377,10 +370,7 @@ export function usePracticeGame({
         "",
       );
       const usedTiles = placements.map((p) => (p.isBlank ? "BLANK" : p.letter));
-      const nextHumanRack = [
-        ...removeTilesFromRack(current.humanRack, usedTiles),
-        ...tilesDrawn,
-      ];
+      const nextHumanRack = rackAfterTurn(current.humanRack, usedTiles, tilesDrawn, kept);
 
       const didGoOut = nextHumanRack.length === 0;
       const finalState =
@@ -447,7 +437,7 @@ export function usePracticeGame({
   const askForHint = useCallback(() => skipTurn("hint"), [skipTurn]);
 
   const exchange = useCallback(
-    async (tiles: string[]) => {
+    async (tiles: string[], kept?: string[]) => {
       const current = sessionRef.current;
       if (!current || !myPubkey) {
         throw new Error("Game not ready");
@@ -465,10 +455,7 @@ export function usePracticeGame({
         myPubkey,
         "",
       );
-      const nextHumanRack = [
-        ...removeTilesFromRack(current.humanRack, tiles),
-        ...newTiles,
-      ];
+      const nextHumanRack = rackAfterTurn(current.humanRack, tiles, newTiles, kept);
 
       const updated: PracticeSessionData = {
         ...current,
