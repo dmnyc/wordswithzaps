@@ -5,6 +5,7 @@
  */
 import { useState } from "react";
 import { nip19 } from "nostr-tools";
+import ComposeFab from "../components/ComposeFab";
 import NoteComposer from "../components/NoteComposer";
 import { buildNote } from "../nostr/notePost";
 import { cacheProfile } from "../nostr/profiles";
@@ -37,9 +38,7 @@ export default function NoteDemo() {
   const [open, setOpen] = useState(true);
   return (
     <div style={{ padding: 24 }}>
-      <button type="button" onClick={() => setOpen(true)}>
-        New note
-      </button>
+      <ComposeFab pubkey={ME} onClick={() => setOpen(true)} />
       {open && (
         <NoteComposer
           pubkey={ME}

@@ -116,8 +116,7 @@ export function KeepAccountModal({
       ) : (
         <>
           <p className="anon-modal-text">
-            Your account is a secret key, and this browser has the only copy.
-            Save a backup: no one can reset it for you.
+            Save your key. It&apos;s the only way back into your account.
           </p>
           <KeyBackup backup={backup} />
           {error && <div className="login-error">{error}</div>}

@@ -11,6 +11,8 @@ interface ModalProps {
   titleClassName?: string;
   /** Shown at the left of the top row in place of a title. Needs an ariaLabel. */
   brand?: ReactNode;
+  /** Buttons before the expand and close buttons. */
+  actions?: ReactNode;
   className?: string;
   ariaLabel?: string;
   onClose: () => void;
@@ -39,6 +41,7 @@ export function Modal({
   title,
   titleClassName,
   brand,
+  actions,
   className,
   ariaLabel,
   onClose,
@@ -111,6 +114,7 @@ export function Modal({
               {title}
             </h2>
           )}
+          {actions}
           {expandKey && (
             <button
               className="wwz-modal-close wwz-modal-expand"

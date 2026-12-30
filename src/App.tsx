@@ -34,7 +34,7 @@ import { sendPayment } from "./wallet/walletManager";
 import { rebroadcastGame } from "./nostr/games";
 import { NostrSync } from "./nostr/NostrSync";
 import { findOpenGameWith, findStartedRematch } from "./utils/userGames";
-import { AcceptInviteModal, InviteFriendModal, type Inviter } from "./components/Invite";
+import { AcceptInviteModal, FollowInviterModal, InviteFriendModal, type Inviter } from "./components/Invite";
 import { openNotifications } from "./stores/notificationStore";
 import { startSubscriptions, stopSubscriptions } from "./nostr/zapReceipts";
 import {
@@ -99,6 +99,7 @@ import { checkHandleOffer } from "./stores/handleOfferStore";
 import { lazyScreen } from "./components/lazyScreen";
 import { startUpdateChecks } from "./stores/updateStore";
 import { safeToReload } from "./utils/safeToReload";
+import { useFollowPrompt } from "./hooks/useFollowPrompt";
 import { useBusy } from "./hooks/useBusy";
 import { setNewLook } from "./settings/newLook";
 import { loadListedKeys, useListedKey, wasListed } from "./hooks/useListedKey";
@@ -142,6 +143,7 @@ function App() {
   // Who sent the invite link this was opened from, until its game is open.
   const [inviter, setInviter] = useState<Inviter | null>(null);
   const [inviteStartsItself, setInviteStartsItself] = useState(false);
+  const [accountMadeHere, setAccountMadeHere] = useState(false);
   const [inviteStarting, setInviteStarting] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const inviteBusyRef = useRef(false);
@@ -687,6 +689,7 @@ function App() {
 
   const handleConnected = (newAccount = false) => {
     if (newAccount) setInviteStartsItself(true);
+    setAccountMadeHere(newAccount);
     setScreen("lobby");
   };
 
@@ -742,6 +745,13 @@ function App() {
     window.history.replaceState({}, "", addressFor(null, window.location.href));
   };
 
+  const followPrompt = useFollowPrompt({
+    me: isConnected && !isAnonymous ? user?.pubkey : undefined,
+    inviter,
+    madeHere: accountMadeHere,
+    inLobby: screen === "lobby",
+  });
+
   // Whoever opens the link starts the game: it's encrypted to both players,
   // so it can't exist before they have an account.
   const handleAcceptInvite = async () => {
@@ -750,6 +760,7 @@ function App() {
     if (inviteGameId) {
       closeInvite();
       handleGameStart(inviteGameId, inviter.pubkey);
+      followPrompt.gameOpened(inviter);
       return;
     }
     inviteBusyRef.current = true;
@@ -760,6 +771,7 @@ function App() {
       if (getCurrentUser()?.pubkey !== pubkey) return;
       closeInvite();
       handleGameStart(gameId, inviter.pubkey);
+      followPrompt.gameOpened(inviter);
       showToast("Game started. You go first.", "success");
     } catch (err) {
       console.error("Failed to start the invited game:", err);
@@ -974,8 +986,8 @@ function App() {
       )}
 
       {/* Lobby only: in a game it would sit on the rack and controls. */}
-      {screen === "lobby" && canAnnounce && (
-        <ComposeFab onClick={() => setShowNoteComposer(true)} />
+      {screen === "lobby" && canAnnounce && user && (
+        <ComposeFab pubkey={user.pubkey} onClick={() => setShowNoteComposer(true)} />
       )}
 
       {screen === "game" && gameSession && (
@@ -1102,7 +1114,10 @@ function App() {
           <NoteComposer
             key={user.pubkey}
             pubkey={user.pubkey}
-            onClose={() => setShowNoteComposer(false)}
+            onClose={(kept) => {
+              setShowNoteComposer(false);
+              if (kept) showToast("Draft saved");
+            }}
           />
         )}
 
@@ -1149,6 +1164,18 @@ function App() {
           error={inviteError}
           onAccept={() => void handleAcceptInvite()}
           onClose={closeInvite}
+        />
+      )}
+
+      {followPrompt.asking && (
+        <FollowInviterModal
+          key={followPrompt.asking.pubkey}
+          inviter={followPrompt.asking}
+          madeHere={accountMadeHere}
+          onClose={(followed) => {
+            followPrompt.close(followed);
+            if (followed) showToast("Following");
+          }}
         />
       )}
 
