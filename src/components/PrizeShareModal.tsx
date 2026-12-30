@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { PRIZE_FAMILY_BY_ID } from "../prizes/catalog";
 import { getCurrentUser } from "../nostr/client";
@@ -9,6 +9,7 @@ import { getMoveCardsEnabled } from "../settings/appSettings";
 import { CanvasBlockedError, type ImageStatus } from "../utils/canvasReadback";
 import {
   prizeFullName,
+  prizeGoalText,
   prizesCardAlt,
   prizesShareText,
   renderPrizesCard,
@@ -31,7 +32,14 @@ interface PrizeShareModalProps {
  * image, and a preview of exactly what will be posted. The image uploads
  * only when the player posts.
  */
-export function PrizeShareModal({ open, tiles, onClose }: PrizeShareModalProps) {
+export function PrizeShareModal({ open, tiles: earned, onClose }: PrizeShareModalProps) {
+  // How many games it took to beat the computer: the player can leave it out.
+  const [showTries, setShowTries] = useState(true);
+  const hasTries = earned.length === 1 && Boolean(earned[0].tries);
+  const tiles = useMemo(
+    () => (showTries ? earned : earned.map((t) => ({ ...t, tries: undefined }))),
+    [earned, showTries],
+  );
   const link = PUBLIC_APP_ORIGIN;
   const [text, setText] = useState(() => prizesShareText(tiles, link));
   const [author, setAuthor] = useState<{ name: string; picture: string | null }>({ name: "", picture: null });
@@ -47,12 +55,13 @@ export function PrizeShareModal({ open, tiles, onClose }: PrizeShareModalProps) 
   // Fresh text and state each time it opens.
   useEffect(() => {
     if (!open) return;
-    setText(prizesShareText(tiles, link));
+    setShowTries(true);
+    setText(prizesShareText(earned, link));
     setIncludeImage(getMoveCardsEnabled());
     setDrawImage(getMoveCardsEnabled());
     setPosted(false);
     setError(null);
-  }, [open, tiles, link]);
+  }, [open, earned, link]);
 
   const pubkey = getCurrentUser()?.pubkey;
   useEffect(() => {
@@ -102,6 +111,13 @@ export function PrizeShareModal({ open, tiles, onClose }: PrizeShareModalProps) 
   const chooseImage = (include: boolean) => {
     setIncludeImage(include);
     if (include) setDrawImage(true);
+  };
+  /** Changes only its own sentence in the text, so the player's edits stay. */
+  const chooseTries = (show: boolean) => {
+    const plain = prizeGoalText({ ...earned[0], tries: undefined });
+    const counted = prizeGoalText(earned[0]);
+    setShowTries(show);
+    setText((t) => (show ? t.replace(plain, () => counted) : t.replace(counted, () => plain)));
   };
   const empty = text.trim().length === 0;
 
@@ -170,12 +186,24 @@ export function PrizeShareModal({ open, tiles, onClose }: PrizeShareModalProps) 
           <textarea
             id="prize-share-text"
             className="prize-share-input"
-            rows={6}
+            rows={7}
             maxLength={600}
             value={text}
             onChange={(e) => setText(e.target.value)}
             disabled={posting}
           />
+          {hasTries && (
+            <label className="prize-share-switch">
+              Show tries
+              <input
+                type="checkbox"
+                role="switch"
+                checked={showTries}
+                onChange={(e) => chooseTries(e.target.checked)}
+                disabled={posting}
+              />
+            </label>
+          )}
           <div className="prize-share-preview">
             <div className="prize-share-preview-title">Post preview</div>
             <NotePreview
