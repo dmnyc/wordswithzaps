@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   getZapNudgeDefaultAmount,
   setZapNudgeDefaultAmount,
-  getShareToNostrDefault,
+  getShareWith,
 } from "../settings/appSettings";
 import type { GameStatus } from "../types/game";
 import type { PracticeDifficulty } from "../prizes/ledger";
@@ -26,6 +26,7 @@ interface GameOverModalProps {
   walletConnected: boolean;
   winner: string | undefined;
   myPubkey: string;
+  opponentPubkey?: string;
   gameStatus: GameStatus;
   scores: { my: number; opponent: number };
   gameStats: GameEndStats | null;
@@ -156,6 +157,7 @@ export function GameOverModal({
   opponentNoZaps = false,
   winner,
   myPubkey,
+  opponentPubkey,
   gameStatus,
   scores,
   gameStats,
@@ -210,7 +212,7 @@ export function GameOverModal({
 
   // Share state
   const [willShare, setWillShare] = useState(
-    () => canShare && getShareToNostrDefault(),
+    () => canShare && getShareWith(myPubkey, opponentPubkey),
   );
   const [includeImage, setIncludeImage] = useState(true);
   const [postTarget, setPostTarget] = useState<ResultPostTarget>("thread");
@@ -225,10 +227,10 @@ export function GameOverModal({
       saved > 0 && !PRESET_AMOUNTS.includes(saved) ? String(saved) : "",
     );
     setIsSending(false);
-    setWillShare(canShare && getShareToNostrDefault());
+    setWillShare(canShare && getShareWith(myPubkey, opponentPubkey));
     setIncludeImage(true);
     setPostTarget("thread");
-  }, [open, canShare]);
+  }, [open, canShare, myPubkey, opponentPubkey]);
 
   const customAmountValue = useMemo(() => {
     const parsed = parseInt(customAmount, 10);

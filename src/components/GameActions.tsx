@@ -20,6 +20,7 @@ export interface GameActionsProps {
   onSuggestSquare?: () => void;
   /** Not my turn, or nothing to suggest yet. The button stays, dimmed. */
   suggestDisabled?: boolean;
+  suggestionsLeft?: number;
 }
 
 interface MenuItem {
@@ -65,7 +66,10 @@ export default function GameActions({
   onRefresh,
   onSuggestSquare,
   suggestDisabled = false,
+  suggestionsLeft,
 }: GameActionsProps) {
+  const suggestLabel =
+    suggestionsLeft === undefined ? "Suggest a square" : `Suggest a square (${suggestionsLeft} left)`;
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = usePresence(menuOpen, 150);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -213,8 +217,8 @@ export default function GameActions({
           className="hint-btn"
           onClick={onSuggestSquare}
           disabled={suggestDisabled}
-          title="Suggest a square"
-          aria-label="Suggest a square"
+          title={suggestLabel}
+          aria-label={suggestLabel}
           type="button"
         >
           <TbBulb className="action-icon" aria-hidden="true" />

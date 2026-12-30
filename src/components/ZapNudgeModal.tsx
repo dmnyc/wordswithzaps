@@ -13,8 +13,7 @@ import {
   type ReactNode,
 } from "react";
 import {
-  setShareToNostrDefault,
-  setShareMethodDefault,
+  setShareWith,
   getZapNudgeDefaultAmount,
   setZapNudgeDefaultAmount,
 } from "../settings/appSettings";
@@ -157,7 +156,9 @@ export function ZapNudgeModal({
   const [zapOn, setZapOn] = useState(() => savedZap().on);
   const [selectedAmount, setSelectedAmount] = useState(() => savedZap().amount);
   const [customAmount, setCustomAmount] = useState(() => savedZap().custom);
-  const [shareMode, setShareMode] = useState<ShareMode>(savedTurnShareMode);
+  const [shareMode, setShareMode] = useState<ShareMode>(() =>
+    savedTurnShareMode(myPubkey, opponentPubkey),
+  );
   // For this post only: the next turn starts with its snapshot.
   const [includeImage, setIncludeImage] = useState(true);
   // Anonymous players have no wallet and can't set one up.
@@ -188,10 +189,10 @@ export function ZapNudgeModal({
       setZapOn(zap.on);
       setSelectedAmount(zap.amount);
       setCustomAmount(zap.custom);
-      setShareMode(savedTurnShareMode());
+      setShareMode(savedTurnShareMode(myPubkey, opponentPubkey));
       setIncludeImage(true);
     }
-  }, [open]);
+  }, [open, myPubkey, opponentPubkey]);
 
   const fallbackZapMemo = word
     ? `Played ${word} for ${points} point${points === 1 ? "" : "s"} in #WordsWithZaps — your turn!`
@@ -267,8 +268,7 @@ export function ZapNudgeModal({
     if (isSubmitting || waitingForImage || customAmountInvalid) return;
     // The next turn starts from what was used on this one.
     if (canZap && walletConnected) setZapNudgeDefaultAmount(resolvedZapAmount);
-    setShareToNostrDefault(hasShare);
-    if (shareMode !== "none") setShareMethodDefault(shareMode);
+    setShareWith(myPubkey, opponentPubkey, hasShare);
     setPressed(true);
     setIsSubmitting(true);
     setError(null);

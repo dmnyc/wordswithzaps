@@ -1,5 +1,6 @@
 import { inShownOrder, sameTiles } from "../utils/rackOrder";
 import { useState, useCallback, useMemo, useEffect, useRef, memo, useSyncExternalStore } from "react";
+import { TbBulb } from "react-icons/tb";
 import type { BoardTile, MoveHistory, TilePlacement } from "../types/game";
 import type { PracticeDifficulty } from "../prizes/ledger";
 import { useBusy } from "../hooks/useBusy";
@@ -7,6 +8,7 @@ import { useGame } from "../hooks/useGame";
 import { useHintSquare } from "../hooks/useHintSquare";
 import { getDictionary } from "../engine/Dictionary";
 import { computeHintSquare } from "../engine/practiceEngine";
+import { hintsLeft, offersHintForPass } from "../engine/hint";
 import { usePracticeGame } from "../hooks/usePracticeGame";
 import { useWallet } from "../hooks/useWallet";
 import { getComputerName, getComputerPicture } from "../practice/practiceStore";
@@ -330,7 +332,7 @@ export function GameView({
   const [resultImageAsked, setResultImageAsked] = useState(false);
   const uploadedResultImageRef = useRef<{ png: Blob; media: MediaAttachment } | null>(null);
   const [confirmAction, setConfirmAction] = useState<
-    "forfeit" | "delete" | "pass" | "hint" | "abandon" | null
+    "forfeit" | "delete" | "pass" | "pass-hint" | "pass-swap" | "hint" | "abandon" | null
   >(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [showGameOverModal, setShowGameOverModal] = useState(false);
@@ -960,6 +962,7 @@ export function GameView({
     () => onToast?.("No word fits now. Try swapping tiles.", "info"),
     [onToast],
   );
+  const suggestionsLeft = gameState ? hintsLeft(gameState, myPubkey) : 0;
   const hint = useHintSquare(gameState, playerRack, myPubkey, isMyTurn, handleNothingFits);
 
   // The board, plus any tiles the computer is putting down right now.
@@ -1707,8 +1710,20 @@ export function GameView({
   );
 
   const handlePass = useCallback(() => {
-    setConfirmAction("pass");
-  }, []);
+    if (!gameState || !offersHintForPass(gameState, myPubkey)) {
+      setConfirmAction("pass");
+      return;
+    }
+    setConfirmAction("pass-hint");
+    // Nearly always a word fits, so the dialog doesn't wait to find out.
+    computeHintSquare(gameState.board, playerRack)
+      .then((square) => {
+        if (square) return;
+        const instead = gameState.tileBag.length >= RACK_SIZE ? "pass-swap" : "pass";
+        setConfirmAction((now) => (now === "pass-hint" ? instead : now));
+      })
+      .catch((err) => console.warn("Hint not worked out:", err));
+  }, [gameState, myPubkey, playerRack]);
 
   const handleClear = useCallback(() => {
     // Note where each tile sits on the board so the rack can fly it home.
@@ -2237,10 +2252,35 @@ export function GameView({
         showCancel: true,
       };
     }
+    if (confirmAction === "pass-hint") {
+      return {
+        title: "Pass your turn?",
+        message: (
+          <>
+            A hint uses your turn too, but next turn a square where a word fits will glow. Tap{" "}
+            <TbBulb className="confirm-bulb" role="img" aria-label="the bulb" /> for another in
+            2 turns.
+          </>
+        ),
+        confirmLabel: "Get a hint",
+        confirmAs: "hint" as const,
+        tone: "primary",
+        passAnyway: true,
+      };
+    }
+    if (confirmAction === "pass-swap") {
+      return {
+        title: "Pass your turn?",
+        message: "No word fits your tiles. Swapping some uses your turn too, but you get new ones.",
+        confirmLabel: "Swap tiles",
+        tone: "primary",
+        passAnyway: true,
+      };
+    }
     if (confirmAction === "hint") {
       return {
         title: "Suggest a square?",
-        message: "This uses your turn. When it comes back, a square where a word fits will glow.",
+        message: `This uses your turn. When it comes back, a square where a word fits will glow. You have ${suggestionsLeft} left this game.`,
         confirmLabel: "Use my turn",
         tone: "primary",
         showCancel: true,
@@ -2266,7 +2306,7 @@ export function GameView({
       };
     }
     return null;
-  }, [confirmAction, isMyTurn, isPractice, opponentLabel]);
+  }, [confirmAction, isMyTurn, isPractice, opponentLabel, suggestionsLeft]);
   // Keep the last dialog's content on screen while it animates out.
   const [lastConfirm, setLastConfirm] = useState(confirmConfig);
   useEffect(() => {
@@ -2274,15 +2314,20 @@ export function GameView({
   }, [confirmConfig]);
   const shownConfirm = confirmConfig ?? lastConfirm;
 
-  const handleConfirmAction = useCallback(async () => {
-    if (!confirmAction) return;
+  const handleConfirmAction = useCallback(async (action: typeof confirmAction) => {
+    if (!action) return;
+    if (action === "pass-swap") {
+      setConfirmAction(null);
+      handleExchange();
+      return;
+    }
     setConfirmBusy(true);
     try {
-      if (confirmAction === "forfeit") {
+      if (action === "forfeit") {
         await resign();
         onToast?.("Game forfeited.", "info");
       }
-      if (confirmAction === "pass") {
+      if (action === "pass") {
         await pass();
         onToast?.("Turn passed", "info");
         setPendingPlacements([]);
@@ -2302,7 +2347,7 @@ export function GameView({
           openTurnScreen();
         }
       }
-      if (confirmAction === "hint") {
+      if (action === "hint") {
         // Free when there's nothing to show.
         if (!(await computeHintSquare(gameState?.board ?? {}, playerRack))) {
           onToast?.("No word fits now. Try swapping tiles.", "info");
@@ -2310,7 +2355,12 @@ export function GameView({
           return;
         }
         await askForHint();
-        onToast?.("Your square will glow next turn.", "info");
+        onToast?.(
+          suggestionsLeft > 1
+            ? "Your square will glow next turn. You can use the bulb again in 2 turns."
+            : "Your square will glow next turn. That was your last hint.",
+          "info",
+        );
         setPendingPlacements([]);
         if (!isPractice && gameState) {
           const { p1Score, p2Score, history } = gameState.scoring;
@@ -2329,11 +2379,11 @@ export function GameView({
           openTurnScreen();
         }
       }
-      if (confirmAction === "abandon") {
+      if (action === "abandon") {
         await declareAbandoned();
         onToast?.("Game declared abandoned.", "info");
       }
-      if (confirmAction === "delete") {
+      if (action === "delete") {
         await deleteGame();
         onToast?.("Game deleted", "info");
       }
@@ -2346,7 +2396,6 @@ export function GameView({
       setConfirmBusy(false);
     }
   }, [
-    confirmAction,
     declareAbandoned,
     deleteGame,
     isPractice,
@@ -2355,6 +2404,8 @@ export function GameView({
     resign,
     pass,
     askForHint,
+    handleExchange,
+    suggestionsLeft,
     playerRack,
     gameState,
     openTurnScreen,
@@ -2561,8 +2612,14 @@ export function GameView({
             gameState.meta.status === "active" ? () => setConfirmAction("hint") : undefined
           }
           suggestDisabled={
-            !isMyTurn || isLoading || rackMissing || hint.due || Object.keys(gameState.board).length === 0
+            !isMyTurn ||
+            isLoading ||
+            rackMissing ||
+            hint.due ||
+            suggestionsLeft === 0 ||
+            Object.keys(gameState.board).length === 0
           }
+          suggestionsLeft={suggestionsLeft}
           onShowRelays={isPractice ? undefined : onOpenRelayList}
           onShowThread={
             !isPractice && gameThreadContext
@@ -2850,6 +2907,16 @@ export function GameView({
           onClose={handleCloseConfirm}
           footer={
             <div className="wwz-modal-actions">
+              {shownConfirm.passAnyway && (
+                <button
+                  className="wwz-modal-btn"
+                  type="button"
+                  onClick={() => handleConfirmAction("pass")}
+                  disabled={confirmBusy}
+                >
+                  Pass anyway
+                </button>
+              )}
               {shownConfirm.showCancel && (
                 <button
                   className="wwz-modal-btn"
@@ -2863,7 +2930,7 @@ export function GameView({
               <button
                 className={`wwz-modal-btn ${shownConfirm.tone}`}
                 type="button"
-                onClick={handleConfirmAction}
+                onClick={() => handleConfirmAction(shownConfirm.confirmAs ?? confirmAction)}
                 disabled={confirmBusy}
               >
                 {confirmBusy ? "Working..." : shownConfirm.confirmLabel}
@@ -2894,6 +2961,7 @@ export function GameView({
           opponentNoZaps={opponentNoZaps}
           winner={devOverride?.winner ?? gameState.meta.winner}
           myPubkey={myPubkey}
+          opponentPubkey={opponentPubkey}
           gameStatus={devOverride?.status ?? gameState.meta.status}
           scores={devOverride?.scores ?? gameEndScores}
           gameStats={devOverride?.stats ?? gameEndStats}

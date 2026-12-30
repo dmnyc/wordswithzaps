@@ -102,6 +102,47 @@ export function setShareToNostrDefault(enabled: boolean): void {
   }
 }
 
+const SHARE_WITH_PREFIX = "wwz_share_with_";
+
+function loadShareChoices(myPubkey: string): Record<string, boolean> {
+  try {
+    const stored = JSON.parse(localStorage.getItem(SHARE_WITH_PREFIX + myPubkey) ?? "null");
+    return stored && typeof stored === "object" ? (stored as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Whether turns against this player start out shared: your last choice with
+ * them, whichever game it was. Kept on this device, since synced settings are
+ * public and this says which games you'd rather keep private.
+ */
+export function getShareWith(myPubkey?: string, opponentPubkey?: string): boolean {
+  const choice = myPubkey && opponentPubkey && loadShareChoices(myPubkey)[opponentPubkey];
+  return typeof choice === "boolean" ? choice : getShareToNostrDefault();
+}
+
+/**
+ * Remember the choice for this player. Keeping anyone private also starts
+ * players you haven't chosen for as private; sharing with one never changes
+ * the others.
+ */
+export function setShareWith(
+  myPubkey: string | undefined,
+  opponentPubkey: string | undefined,
+  share: boolean,
+): void {
+  if (!myPubkey || !opponentPubkey) return;
+  try {
+    const choices = { ...loadShareChoices(myPubkey), [opponentPubkey]: share };
+    localStorage.setItem(SHARE_WITH_PREFIX + myPubkey, JSON.stringify(choices));
+  } catch {
+    // Ignore storage errors
+  }
+  if (!share) setShareToNostrDefault(false);
+}
+
 export function getShareMethodDefault(): ShareMethod {
   if (typeof window === "undefined") return DEFAULT_SHARE_METHOD;
   try {
@@ -115,19 +156,6 @@ export function getShareMethodDefault(): ShareMethod {
     return DEFAULT_SHARE_METHOD;
   } catch {
     return DEFAULT_SHARE_METHOD;
-  }
-}
-
-export function setShareMethodDefault(method: ShareMethod): void {
-  try {
-    const current = getShareMethodDefault();
-    localStorage.setItem(SHARE_METHOD_DEFAULT_KEY, method);
-    if (current !== method) {
-      // Sync to relays
-      updateSetting("shareMethodDefault", method);
-    }
-  } catch {
-    // Ignore storage errors
   }
 }
 
