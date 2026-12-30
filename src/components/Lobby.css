@@ -667,53 +667,6 @@
     cursor: not-allowed;
 }
 
-/* Selected opponent preview */
-.selected-opponent {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 10px 12px;
-    background: rgba(255, 255, 255, 0.05);
-    border-radius: 8px;
-    margin-top: 12px;
-}
-
-.selected-opponent .opponent-avatar {
-    width: 32px;
-    height: 32px;
-}
-
-.selected-opponent-info {
-    flex: 1;
-    min-width: 0;
-}
-
-.selected-opponent-name {
-    font-size: 14px;
-    font-weight: 600;
-    color: #fff;
-}
-
-.selected-opponent-nip05 {
-    font-size: 11px;
-    color: #9a9a9a;
-}
-
-.clear-btn {
-    padding: 6px 10px;
-    font-size: 11px;
-    border: none;
-    border-radius: 4px;
-    background: rgba(255, 255, 255, 0.08);
-    color: #999;
-    cursor: pointer;
-}
-
-.clear-btn:hover {
-    background: rgba(255, 255, 255, 0.12);
-    color: #fff;
-}
-
 /* Join Game Toggle */
 .join-form {
     margin-top: 12px;

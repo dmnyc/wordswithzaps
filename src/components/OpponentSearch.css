@@ -61,6 +61,7 @@
     border-radius: 8px;
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
     max-height: 340px;
+    overflow-x: hidden;
     overflow-y: auto;
     z-index: 20;
 }
