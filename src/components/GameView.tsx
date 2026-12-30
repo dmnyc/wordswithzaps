@@ -1,3 +1,4 @@
+import { inShownOrder, sameTiles } from "../utils/rackOrder";
 import { useState, useCallback, useMemo, useEffect, useRef, memo, useSyncExternalStore } from "react";
 import type { BoardTile, MoveHistory, TilePlacement } from "../types/game";
 import type { PracticeDifficulty } from "../prizes/ledger";
@@ -261,6 +262,9 @@ export function GameView({
     null,
   );
   const [localRack, setLocalRack] = useState<string[]>([]);
+  // Tiles left on the rack by the turn being sent, in the player's order.
+  const keptRackRef = useRef<string[] | null>(null);
+  const seenRackRef = useRef<string[] | null>(null);
   const [zoomOut, setZoomOut] = useState<(() => void) | null>(null);
   const handleZoomed = useCallback((fn: (() => void) | null) => setZoomOut(() => fn), []);
   const [exchangeMode, setExchangeMode] = useState(false);
@@ -811,8 +815,8 @@ export function GameView({
     };
   }, []);
 
-  // Sync local rack with latest playerRack.
-  // Always sync when tile contents differ to pick up newly drawn tiles.
+  // Sync local rack with latest playerRack when the tiles differ. The player's
+  // order stays, and new tiles go on the right.
   const gameEnded =
     gameState?.meta.status === "completed" ||
     gameState?.meta.status === "abandoned";
@@ -856,13 +860,15 @@ export function GameView({
   useEffect(() => {
     // Allow syncing to empty rack when game has ended (player went out)
     if (playerRack.length === 0 && !gameEnded) return;
-    const sameLength = playerRack.length === localRack.length;
-    // Compare tile contents (sorted) rather than order to preserve shuffle
-    const sameTiles =
-      sameLength &&
-      [...playerRack].sort().join(",") === [...localRack].sort().join(",");
-    if (!sameTiles) {
-      setLocalRack(playerRack);
+    const isNew = playerRack !== seenRackRef.current;
+    seenRackRef.current = playerRack;
+    const kept = keptRackRef.current;
+    if (isNew && kept && sameTiles(playerRack.slice(0, kept.length), kept)) {
+      // My turn went through: what I kept, then the tiles I drew.
+      keptRackRef.current = null;
+      setLocalRack([...kept, ...playerRack.slice(kept.length)]);
+    } else if (!sameTiles(playerRack, localRack)) {
+      setLocalRack(inShownOrder(localRack, playerRack));
     }
   }, [playerRack, localRack, gameEnded]);
 
@@ -1111,6 +1117,7 @@ export function GameView({
   // in their original positions.
   const handleRackReorder = useCallback(
     (reorderedAvailable: string[]) => {
+      if (keptRackRef.current) keptRackRef.current = reorderedAvailable;
       setLocalRack((prev) => {
         // Figure out which localRack indices are "used" (on the board)
         const used = pendingPlacements.map((p) =>
@@ -1225,7 +1232,9 @@ export function GameView({
 
     const wasBingo = pendingPlacements.length === 7;
 
-    const result = await makeMove(pendingPlacements);
+    keptRackRef.current = availableRack;
+    const result = await makeMove(pendingPlacements, availableRack);
+    if (!result.valid) keptRackRef.current = null;
     if (result.valid) {
       if (openingWord && zapBonus > 0) {
         // Just a note: the full zap square burst is for the edge squares.
@@ -1750,7 +1759,9 @@ export function GameView({
     const tilesToExchange = exchangeSelection.map((idx) => availableRack[idx]);
 
     try {
-      await exchange(tilesToExchange);
+      const kept = availableRack.filter((_, i) => !exchangeSelection.includes(i));
+      keptRackRef.current = kept;
+      await exchange(tilesToExchange, kept);
       onToast?.(
         `Exchanged ${tilesToExchange.length} tile${tilesToExchange.length === 1 ? "" : "s"}`,
         "success",
@@ -1771,6 +1782,7 @@ export function GameView({
         openTurnScreen();
       }
     } catch (err) {
+      keptRackRef.current = null;
       const message = err instanceof Error ? err.message : "Exchange failed";
       onToast?.(message, "error");
     }

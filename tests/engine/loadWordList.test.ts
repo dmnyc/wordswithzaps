@@ -71,3 +71,29 @@ it("tries straight away when the connection comes back", async () => {
   expect(dictionary.isLoaded()).toBe(true);
   expect(online).toEqual([]);
 });
+
+it("replaces another version's list in the background", async () => {
+  const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
+  fetch.mockResolvedValueOnce(new Response("ZAP\nOLD\nWORDS\n"));
+  fetch.mockImplementation(async () => list());
+  vi.stubGlobal("fetch", fetch);
+  const { loadWordList, dictionary } = await load();
+  await loadWordList(URL, 2);
+  expect(dictionary.isValidWord("old")).toBe(true); // playable meanwhile
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(fetch.mock.calls[1][1]?.cache).toBe("reload");
+  expect(dictionary.isValidWord("nostr")).toBe(true);
+  expect(dictionary.isValidWord("old")).toBe(false);
+  await vi.advanceTimersByTimeAsync(600_000);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it("stops asking when the server only has another version's list", async () => {
+  const fetch = vi.fn(async () => list());
+  vi.stubGlobal("fetch", fetch);
+  const { loadWordList, dictionary } = await load();
+  await loadWordList(URL, 3);
+  await vi.advanceTimersByTimeAsync(600_000);
+  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(dictionary.isValidWord("zap")).toBe(true);
+});

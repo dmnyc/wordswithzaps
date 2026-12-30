@@ -21,6 +21,11 @@ const appVersion = (() => {
   }
 })();
 
+/** So the app can tell when it was given another version's list (loadWordList.ts). */
+const wordCount = readFileSync("src/dictionaries/wwzwords1.txt", "utf-8")
+  .split("\n")
+  .filter((word) => word.trim()).length;
+
 /**
  * NDK builds a regular expression with a lookbehind as it loads. Safari before
  * 16.4 can't, so the whole app failed to start there. Those browsers get one
@@ -91,6 +96,7 @@ export default defineConfig({
   define: {
     "import.meta.env.VITE_COMMIT_SHA": JSON.stringify(commitHash),
     "import.meta.env.VITE_APP_VERSION": JSON.stringify(appVersion),
+    "import.meta.env.VITE_WORD_COUNT": JSON.stringify(wordCount),
     // "production", "preview" or "development" on Vercel; unset locally.
     "import.meta.env.VITE_VERCEL_ENV": JSON.stringify(process.env.VERCEL_ENV ?? ""),
     "import.meta.env.VITE_PREVIEW_BUILD": JSON.stringify(process.env.VERCEL_ENV === "preview"),
