@@ -1,8 +1,9 @@
 import type { Kit } from "./kit";
 
 /**
- * Every sound in the game. All the notes come from one scale (C major
- * pentatonic), so any two sounds that overlap still fit together.
+ * Every sound in the game, in one synthwave style. Melodies stay on one scale
+ * (C major pentatonic) and chords in its key, so any two sounds that overlap
+ * still fit together.
  */
 
 const C5 = 523.25;
@@ -15,60 +16,101 @@ export function note(step: number): number {
   return C5 * 2 ** (octave + STEPS[step - octave * STEPS.length] / 12);
 }
 
-/** A tile touching the board: a hard click, a ring that dies at once, a little weight. */
-function clack(k: Kit, at: number, gain: number, pitch = 1): void {
-  const p = pitch * k.vary(0.05);
-  k.noise({ at, dur: 0.018, gain: gain * 0.9, freq: 3400 * p, q: 0.8 });
-  k.tone({ at, freq: 1240 * p, dur: 0.05, gain: gain * 0.5, attack: 0.001 });
-  k.tone({ at, freq: 2310 * p, dur: 0.03, gain: gain * 0.28, attack: 0.001 });
-  k.tone({ at, freq: 230 * p, to: 150 * p, dur: 0.07, gain: gain * 0.7, attack: 0.001 });
+/** A MIDI note number: 60 is middle C. */
+const midi = (n: number) => 440 * 2 ** ((n - 69) / 12);
+
+// Chords, lowest note first.
+const F_MAJ9 = [53, 57, 60, 64, 67];
+const G_SIX = [55, 59, 62, 64, 69];
+const A_MIN7 = [57, 60, 64, 67, 71];
+const A_MIN11 = [57, 60, 64, 67, 71, 74];
+const D_MIN9 = [50, 57, 60, 64, 65];
+const C_MAJ7 = [48, 55, 60, 64, 67, 71];
+const C_WIDE = [48, 55, 60, 62, 64, 67, 71];
+
+/** A tile touching the board: a snap, a quick drop in pitch, a little weight. */
+function tap(k: Kit, at: number, gain: number, pitch = 1): void {
+  k.noise({ at, dur: 0.028, gain: gain * 0.3, freq: 2600 * pitch, q: 1.4, room: 0.05 });
+  k.synth({ at, freq: 330 * pitch, from: 3, glide: 0.022, wave: "triangle", dur: 0.075, gain: gain * 0.42, attack: 0.001 });
+  k.synth({ at, freq: 95, from: 2, glide: 0.03, dur: 0.07, gain: gain * 0.4, attack: 0.001 });
 }
 
-/** One wooden bar, struck. */
-function mallet(k: Kit, at: number, step: number, gain: number, dur = 0.34, echo = 0.12): void {
+/** The lead: a fat saw whose filter snaps shut. */
+function pluck(
+  k: Kit,
+  at: number,
+  step: number,
+  gain: number,
+  { dur = 0.42, pan = 0, echo = 0.3 }: { dur?: number; pan?: number; echo?: number } = {},
+): void {
   const freq = note(step);
-  k.tone({ at, freq, dur, gain, attack: 0.002, echo });
-  k.tone({ at, freq: freq * 4, dur: dur * 0.22, gain: gain * 0.22, attack: 0.001 });
-  k.noise({ at, dur: 0.01, gain: gain * 0.25, freq: 2600 });
+  k.synth({
+    at,
+    freq,
+    wave: "sawtooth",
+    dur,
+    gain: gain * 0.8,
+    attack: 0.002,
+    voices: 5,
+    spread: 24,
+    sweep: [Math.min(9000, freq * 9), freq * 1.2, 0.16],
+    q: 4,
+    room: 0.22,
+    echo,
+    pan,
+  });
+  k.synth({ at, freq: freq / 2, wave: "square", dur: 0.16, gain: gain * 0.2, attack: 0.002, sweep: [1800, 300, 0.1] });
 }
 
-/** A small bell: the odd overtones are what make it metal. */
-function bell(k: Kit, at: number, step: number, gain: number, dur = 0.9, echo = 0.3): void {
-  const freq = note(step);
-  k.tone({ at, freq, dur, gain, attack: 0.002, echo });
-  k.tone({ at, freq: freq * 2.76, dur: dur * 0.45, gain: gain * 0.3, attack: 0.001, echo });
-  // Too high to hear past this, only harsh.
-  if (freq * 5.4 < 12_000) k.tone({ at, freq: freq * 5.4, dur: dur * 0.2, gain: gain * 0.12, attack: 0.001 });
+/** Notes from alternating sides. */
+function run(k: Kit, at: number, steps: number[], gap: number, gain: number, wide = 0.35, dur?: number): void {
+  steps.forEach((step, i) => pluck(k, at + i * gap, step, gain, { pan: i % 2 ? wide : -wide, dur }));
 }
 
-/** A horn section's worth of one note. */
-function brass(k: Kit, at: number, step: number, gain: number, dur: number, hold: number): void {
-  for (const detune of [0.997, 1, 1.004]) {
-    k.tone({
+function chord(k: Kit, at: number, notes: number[], gain: number, dur: number, hold = 0.1): void {
+  notes.forEach((n, i) =>
+    k.synth({
       at,
-      freq: note(step) * detune,
-      type: "sawtooth",
+      freq: midi(n),
+      wave: "sawtooth",
       dur,
       hold,
-      gain: gain / 3,
-      attack: 0.018,
-      lowpass: 2600,
-      echo: 0.25,
-    });
-  }
+      gain: gain / 1.9,
+      attack: 0.006,
+      voices: 7,
+      spread: 30,
+      sweep: [6500, 900, dur * 0.8],
+      q: 1.2,
+      room: 0.3,
+      duck: true,
+      pan: i % 2 ? 0.25 : -0.25,
+    }),
+  );
 }
 
-/** Electricity: a strike falling in pitch, with sparks around it. */
-function bolt(k: Kit, at: number, gain: number, dur = 0.32): void {
-  k.tone({ at, freq: 2400, to: 90, type: "sawtooth", dur: dur * 0.6, gain: gain * 0.4, lowpass: 5200, echo: 0.15 });
-  k.tone({ at, freq: 1500, to: 60, type: "square", dur: dur * 0.45, gain: gain * 0.16, lowpass: 3800 });
-  k.noise({ at, dur, gain: gain * 0.75, filter: "highpass", freq: 2600, crackle: true, echo: 0.2 });
+/** A soft bass note under a melody. */
+function bass(k: Kit, at: number, n: number, gain: number, dur: number): void {
+  k.synth({ at, freq: midi(n), dur, gain, attack: 0.01 });
 }
 
-function sparkle(k: Kit, at: number, from: number, count: number, gain: number, gap = 0.055): void {
-  for (let i = 0; i < count; i++) {
-    bell(k, at + i * gap * k.vary(0.15), from + i, gain * (1 - i / (count * 2)), 0.5, 0.45);
-  }
+/** A laser strike falling five octaves. */
+function zap(k: Kit, at: number, gain: number): void {
+  k.synth({
+    at,
+    freq: 70,
+    from: 30,
+    glide: 0.16,
+    wave: "sawtooth",
+    dur: 0.3,
+    gain: gain * 0.4,
+    voices: 5,
+    spread: 35,
+    sweep: [9000, 300, 0.24],
+    q: 9,
+    room: 0.2,
+    echo: 0.3,
+  });
+  k.noise({ at, dur: 0.16, gain: gain * 0.28, freq: 6500, to: 1200, q: 1.5, room: 0.2 });
 }
 
 /** `n`: points, tiles or a position, whatever the sound grows with. */
@@ -90,80 +132,77 @@ export const SOUNDS = define({
   tilePick: {
     about: "Pick up a tile",
     group: "Tiles",
-    level: 2,
+    level: 1.5,
     make: (k) => {
       const p = k.vary(0.04);
-      k.noise({ dur: 0.012, gain: 0.16, freq: 4200 * p });
-      k.tone({ freq: 1560 * p, to: 1900 * p, dur: 0.035, gain: 0.14, attack: 0.001 });
+      k.noise({ dur: 0.016, gain: 0.12, freq: 4200 * p, q: 1.4 });
+      k.synth({ freq: 620 * p, from: 0.6, glide: 0.03, wave: "triangle", dur: 0.055, gain: 0.2, attack: 0.001 });
     },
   },
   tilePlace: {
     about: "Put a tile on the board",
     group: "Tiles",
-    level: 1.4,
+    level: 0.8,
     samples: [0, 3, 6],
     // Each tile of the word lands a little higher than the last.
-    make: (k, n) => clack(k, 0, 0.42, 1 + Math.min(n, 6) * 0.035),
+    make: (k, n) => tap(k, 0, 1, (1 + Math.min(n, 6) * 0.055) * k.vary(0.02)),
   },
   tileReturn: {
     about: "Take a tile back",
     group: "Tiles",
-    level: 1.2,
+    level: 0.8,
     make: (k) => {
-      k.noise({ dur: 0.05, gain: 0.08, freq: 1500, to: 700, q: 1.4 });
-      clack(k, 0.045, 0.26, 0.82);
+      k.synth({ freq: 240, from: 2.4, glide: 0.07, wave: "triangle", dur: 0.09, gain: 0.26, attack: 0.002 });
+      tap(k, 0.06, 0.5, 0.8);
     },
   },
   tileSlide: {
     about: "Reorder the rack",
     group: "Tiles",
-    level: 1.2,
+    level: 0.85,
     make: (k) => {
-      k.noise({ dur: 0.06, gain: 0.09, freq: 2100, to: 1300, q: 1.2 });
-      clack(k, 0.05, 0.22, 1.1);
+      k.noise({ dur: 0.07, gain: 0.1, freq: 1400, to: 3200, q: 1.6 });
+      tap(k, 0.05, 0.5, 1.12);
     },
   },
   tilesClear: {
     about: "Clear: every tile flies back",
     group: "Tiles",
-    level: 1,
+    level: 0.75,
     samples: [4],
     // In step with the rack's animation: 55 ms apart.
     make: (k, n) => {
-      k.noise({ dur: 0.3, gain: 0.07, freq: 900, to: 2200, attack: 0.08, q: 0.8 });
-      for (let i = 0; i < Math.min(Math.max(n, 1), 7); i++) {
-        clack(k, 0.26 + i * 0.055, 0.26, 0.95 - i * 0.03);
-      }
+      k.noise({ dur: 0.24, gain: 0.1, freq: 700, to: 5200, q: 1.2, rise: true, room: 0.1 });
+      for (let i = 0; i < Math.min(Math.max(n, 1), 7); i++) tap(k, 0.26 + i * 0.055, 0.55, 1.2 - i * 0.06);
     },
   },
   tilesShuffle: {
     about: "Shuffle the rack",
     group: "Tiles",
-    level: 1,
+    level: 0.75,
     make: (k) => {
-      for (let i = 0; i < 9; i++) {
-        clack(k, i * 0.042 * k.vary(0.25), 0.12 + k.random() * 0.13, 0.85 + k.random() * 0.5);
-      }
+      for (let i = 0; i < 8; i++) tap(k, i * 0.045 * k.vary(0.2), 0.3 + k.random() * 0.25, 0.85 + k.random() * 0.6);
+      k.noise({ dur: 0.36, gain: 0.06, freq: 900, to: 4200, q: 1.4 });
     },
   },
   tilesSwap: {
     about: "Swap: tiles into the bag and out",
     group: "Tiles",
-    level: 1,
+    level: 0.8,
     make: (k) => {
-      k.noise({ dur: 0.36, gain: 0.2, freq: 700, to: 1500, attack: 0.1, q: 0.7 });
-      for (let i = 0; i < 7; i++) clack(k, 0.08 + i * 0.045 * k.vary(0.3), 0.13, 0.6 + k.random() * 0.3);
-      clack(k, 0.5, 0.3, 1);
-      clack(k, 0.58, 0.3, 1.08);
+      // Down into the bag, and back up with new ones.
+      k.synth({ freq: 110, from: 6, glide: 0.24, wave: "sawtooth", dur: 0.3, gain: 0.16, voices: 3, spread: 20, sweep: [3800, 300, 0.24], q: 5, room: 0.1 });
+      k.synth({ at: 0.26, freq: 660, from: 0.17, glide: 0.22, wave: "sawtooth", dur: 0.28, gain: 0.14, voices: 3, spread: 20, sweep: [400, 4200, 0.22], q: 5, room: 0.15 });
+      for (let i = 0; i < 3; i++) tap(k, 0.48 + i * 0.07, 0.6, 1 + i * 0.12);
     },
   },
   blankPick: {
     about: "Choose a blank's letter",
     group: "Tiles",
-    level: 1,
+    level: 0.8,
     make: (k) => {
-      clack(k, 0, 0.4, 1.1);
-      bell(k, 0.04, 9, 0.1, 0.35);
+      tap(k, 0, 0.9, 1.15);
+      pluck(k, 0.03, 5, 0.16, { dur: 0.3 });
     },
   },
 
@@ -174,21 +213,24 @@ export const SOUNDS = define({
     samples: [6, 18, 34, 60],
     make: (k, points) => {
       const notes = points >= 50 ? 6 : points >= 30 ? 5 : points >= 20 ? 4 : points >= 10 ? 3 : 2;
-      for (let i = 0; i < notes; i++) {
-        const last = i === notes - 1;
-        mallet(k, i * 0.075, i, 0.3, last ? 0.55 : 0.28, last ? 0.25 : 0.1);
-      }
-      if (points >= 50) sparkle(k, notes * 0.075, 7, 4, 0.08);
+      const last = notes - 1;
+      const steps = [-5, -3, -1, 0, 2, 3].slice(0, notes);
+      if (notes >= 4) k.kick(0, notes === 6 ? 0.6 : 0.45);
+      steps.forEach((step, i) =>
+        pluck(k, i * 0.068, step, i === last ? 0.28 : 0.2, { dur: i === last ? 1 : 0.45, pan: i % 2 ? 0.3 : -0.3, echo: 0.2 }),
+      );
+      if (notes >= 5) chord(k, last * 0.068, [60, 64, 67, 71], notes === 6 ? 0.22 : 0.16, 0.8, 0.05);
+      if (notes === 6) run(k, last * 0.068 + 0.09, [5, 7, 9], 0.07, 0.09, 0.5);
     },
   },
   wordOpponent: {
     about: "The computer's word",
     group: "Turns",
-    level: 1,
+    level: 0.85,
     samples: [12, 34],
     make: (k, points) => {
-      const notes = points >= 30 ? 3 : 2;
-      for (let i = 0; i < notes; i++) mallet(k, i * 0.09, i - 4, 0.3, 0.32);
+      const steps = points >= 30 ? [-3, -1, 0] : [-3, -1];
+      steps.forEach((step, i) => pluck(k, i * 0.1, step, 0.42, { echo: i === 0 ? 0.1 : 0.2 }));
     },
   },
   yourTurn: {
@@ -196,8 +238,9 @@ export const SOUNDS = define({
     group: "Turns",
     level: 1,
     make: (k) => {
-      bell(k, 0, 3, 0.2, 0.55);
-      bell(k, 0.15, 5, 0.22, 0.9);
+      pluck(k, 0, 1, 0.24, { pan: -0.25 });
+      pluck(k, 0.11, 4, 0.27, { dur: 1.1, pan: 0.25 });
+      bass(k, 0.11, 48, 0.22, 0.5);
     },
   },
   turnPassed: {
@@ -205,8 +248,8 @@ export const SOUNDS = define({
     group: "Turns",
     level: 1,
     make: (k) => {
-      mallet(k, 0, 0, 0.2, 0.24);
-      mallet(k, 0.11, -2, 0.2, 0.34);
+      pluck(k, 0, 0, 0.2, { dur: 0.25, echo: 0.1 });
+      pluck(k, 0.12, -3, 0.24, { dur: 0.5, echo: 0.2 });
     },
   },
   hintAsked: {
@@ -214,9 +257,7 @@ export const SOUNDS = define({
     group: "Turns",
     level: 1,
     make: (k) => {
-      mallet(k, 0, 2, 0.18, 0.2);
-      mallet(k, 0.1, 4, 0.18, 0.2);
-      mallet(k, 0.2, 3, 0.18, 0.4);
+      [2, 4, 3].forEach((step, i) => pluck(k, i * 0.1, step, 0.17, { dur: i === 2 ? 0.6 : 0.22, pan: (i - 1) * 0.4 }));
     },
   },
   hintShown: {
@@ -224,20 +265,21 @@ export const SOUNDS = define({
     group: "Turns",
     level: 1,
     make: (k) => {
-      k.noise({ dur: 0.02, gain: 0.1, freq: 5000 });
-      bell(k, 0.02, 7, 0.15, 0.7, 0.5);
-      bell(k, 0.09, 10, 0.12, 1, 0.5);
+      k.noise({ dur: 0.14, gain: 0.06, freq: 2000, to: 9000, rise: true, room: 0.3 });
+      pluck(k, 0.12, 7, 0.14, { pan: -0.4, echo: 0.5 });
+      pluck(k, 0.19, 10, 0.15, { pan: 0.4, echo: 0.5, dur: 0.8 });
     },
   },
   gameStart: {
     about: "A new game",
     group: "Turns",
-    level: 1,
+    level: 0.65,
     make: (k) => {
-      for (let i = 0; i < 4; i++) clack(k, i * 0.05, 0.2, 0.9 + i * 0.08);
-      mallet(k, 0.24, 0, 0.24);
-      mallet(k, 0.33, 3, 0.24);
-      mallet(k, 0.42, 5, 0.26, 0.6, 0.25);
+      for (let i = 0; i < 4; i++) tap(k, i * 0.055, 0.5, 0.9 + i * 0.12);
+      run(k, 0.22, [-5, -2, 0], 0.08, 0.2, 0.3);
+      k.kick(0.46, 0.7);
+      chord(k, 0.46, C_MAJ7, 0.22, 0.9, 0.12);
+      pluck(k, 0.46, 3, 0.2, { dur: 0.9 });
     },
   },
 
@@ -247,10 +289,11 @@ export const SOUNDS = define({
     level: 1,
     // The bolt lands 180 ms in, with the ring and sparks.
     make: (k) => {
-      k.noise({ dur: 0.18, gain: 0.14, freq: 600, to: 5000, attack: 0.15, q: 1.5 });
-      bolt(k, 0.17, 0.5, 0.45);
-      k.tone({ at: 0.17, freq: 130, to: 42, dur: 0.4, gain: 0.5, attack: 0.002 });
-      sparkle(k, 0.42, 5, 5, 0.13);
+      k.noise({ dur: 0.18, gain: 0.22, freq: 700, to: 9000, rise: true, q: 1.2, room: 0.2 });
+      zap(k, 0.18, 1);
+      k.kick(0.18, 0.9);
+      chord(k, 0.2, A_MIN7, 0.24, 1.1, 0.12);
+      run(k, 0.34, [5, 7, 9, 10], 0.075, 0.1, 0.5);
     },
   },
   zapathon: {
@@ -258,14 +301,19 @@ export const SOUNDS = define({
     group: "Big moments",
     level: 1,
     make: (k) => {
-      bolt(k, 0, 0.42, 0.35);
-      k.tone({ freq: 140, to: 40, dur: 0.5, gain: 0.5, attack: 0.002 });
-      // Seven tiles, seven notes.
-      for (let i = 0; i < 7; i++) mallet(k, 0.16 + i * 0.085, i, 0.26, 0.3, 0.2);
-      const hit = 0.16 + 7 * 0.085;
-      for (const step of [0, 3, 5, 7]) brass(k, hit, step, 0.22, 1, 0.3);
-      bolt(k, hit, 0.3, 0.5);
-      sparkle(k, hit + 0.12, 7, 6, 0.09, 0.07);
+      // Seven tiles, seven notes, up to the strike.
+      k.noise({ dur: 0.6, gain: 0.24, freq: 500, to: 11000, rise: true, q: 1, room: 0.25 });
+      for (let i = 0; i < 7; i++) {
+        pluck(k, i * 0.086, i - 5, 0.15 + i * 0.018, { echo: 0.12, pan: i % 2 ? 0.4 : -0.4, dur: 0.3 });
+      }
+      zap(k, 0.62, 1.1);
+      k.kick(0.62, 1);
+      chord(k, 0.63, F_MAJ9, 0.3, 0.5, 0.16);
+      k.kick(1, 0.8);
+      chord(k, 1, G_SIX, 0.3, 0.4, 0.12);
+      k.kick(1.28, 0.95);
+      chord(k, 1.28, C_WIDE, 0.32, 1.7, 0.3);
+      run(k, 1.36, [7, 9, 10, 12], 0.075, 0.08, 0.6);
     },
   },
   bonusBitcoin: {
@@ -273,13 +321,14 @@ export const SOUNDS = define({
     group: "Big moments",
     level: 1,
     make: (k) => {
-      // Coins, then a warm chord.
-      for (let i = 0; i < 4; i++) {
-        bell(k, i * 0.09, 8 + (i % 2) * 2, 0.16, 0.35, 0.3);
-        k.noise({ at: i * 0.09, dur: 0.012, gain: 0.1, freq: 6000 });
-      }
-      for (const step of [-5, 0, 2, 3]) brass(k, 0.38, step, 0.2, 1, 0.22);
-      bell(k, 0.4, 10, 0.14, 1.2, 0.5);
+      // Coins, then two chords.
+      [8, 10, 8, 11].forEach((step, i) =>
+        pluck(k, [0, 0.07, 0.21, 0.28][i], step, 0.13, { pan: i % 2 ? 0.45 : -0.45, dur: 0.4 }),
+      );
+      k.kick(0.42, 0.85);
+      chord(k, 0.42, D_MIN9, 0.27, 0.36, 0.1);
+      k.kick(0.72, 0.85);
+      chord(k, 0.72, C_MAJ7, 0.29, 1.3, 0.2);
     },
   },
   bonusNostr: {
@@ -288,16 +337,13 @@ export const SOUNDS = define({
     level: 1,
     make: (k) => {
       // A call, passed along from relay to relay.
-      for (let i = 0; i < 3; i++) {
-        const at = i * 0.17;
-        const gain = 0.2 * (1 - i * 0.25);
-        k.tone({ at, freq: note(5), dur: 0.1, gain, type: "triangle", echo: 0.5 });
-        k.tone({ at: at + 0.07, freq: note(8), dur: 0.18, gain, type: "triangle", echo: 0.5 });
-      }
-      for (const step of [-1, 2, 4, 7]) {
-        k.tone({ at: 0.5, freq: note(step), dur: 1.1, gain: 0.11, attack: 0.07, hold: 0.15, type: "triangle", echo: 0.4 });
-      }
-      bell(k, 0.55, 12, 0.08, 1, 0.6);
+      [-0.6, 0.6, 0].forEach((pan, i) => {
+        const fade = 1 - i * 0.25;
+        pluck(k, i * 0.15, 5, 0.2 * fade, { pan, echo: 0.45 });
+        pluck(k, i * 0.15 + 0.06, 8, 0.18 * fade, { pan, echo: 0.45 });
+      });
+      k.kick(0.5, 0.6);
+      chord(k, 0.5, A_MIN11, 0.28, 1.5, 0.3);
     },
   },
   victory: {
@@ -305,23 +351,23 @@ export const SOUNDS = define({
     group: "Big moments",
     level: 1,
     make: (k) => {
-      const tune: [at: number, step: number, dur: number, hold: number][] = [
-        [0, 0, 0.16, 0.05],
-        [0.14, 0, 0.16, 0.05],
-        [0.28, 0, 0.16, 0.05],
-        [0.42, 3, 0.42, 0.18],
-        [0.78, 2, 0.24, 0.08],
-        [0.98, 3, 0.24, 0.08],
-        [1.18, 5, 1.5, 0.6],
+      const chords: [at: number, notes: number[], dur: number][] = [
+        [0, F_MAJ9, 0.34],
+        [0.42, G_SIX, 0.3],
+        [0.7, A_MIN7, 0.3],
+        [1.12, C_WIDE, 2.2],
       ];
-      for (const [at, step, dur, hold] of tune) {
-        brass(k, at, step, 0.32, dur, hold);
-        brass(k, at, step - 5, 0.2, dur, hold);
+      chords.forEach(([at, notes, dur], i) => {
+        k.kick(at, 0.9);
+        chord(k, at, notes, 0.3, dur, i === 3 ? 0.5 : 0.12);
+        k.synth({ at, freq: midi(notes[0] - 12), wave: "triangle", dur: Math.min(dur, 0.9), hold: 0.1, gain: 0.26 });
+      });
+      run(k, 0, [0, 2, 3, 2, 3, 4, 5, 4], 0.14, 0.15, 0.35, 0.35);
+      pluck(k, 1.12, 7, 0.24, { pan: -0.35, dur: 1.4 });
+      for (const at of [0.21, 0.63, 0.91]) {
+        k.noise({ at, dur: 0.07, gain: 0.14, freq: 7500, filter: "highpass", room: 0.1 });
       }
-      for (const step of [2, 3]) brass(k, 1.18, step, 0.2, 1.5, 0.6);
-      for (const at of [0, 0.42, 1.18]) k.tone({ at, freq: 120, to: 45, dur: 0.35, gain: 0.45, attack: 0.002 });
-      k.noise({ at: 1.18, dur: 0.9, gain: 0.1, filter: "highpass", freq: 6000, echo: 0.3 });
-      sparkle(k, 1.35, 5, 8, 0.1, 0.09);
+      k.noise({ at: 1.12, dur: 1.2, gain: 0.13, freq: 6000, filter: "highpass", room: 0.4 });
     },
   },
   gameLost: {
@@ -329,8 +375,11 @@ export const SOUNDS = define({
     group: "Big moments",
     level: 1,
     make: (k) => {
-      [3, 2, 1, -1].forEach((step, i) => mallet(k, i * 0.17, step, 0.24, i === 3 ? 0.9 : 0.34, 0.3));
-      k.tone({ at: 0.51, freq: note(-6), dur: 1, gain: 0.16, attack: 0.03, echo: 0.3 });
+      // The tape slows down.
+      [0, -1, -2].forEach((step, i) => pluck(k, i * 0.17, step, 0.22, { dur: 0.4, pan: (i - 1) * 0.3 }));
+      k.kick(0.51, 0.5);
+      chord(k, 0.51, F_MAJ9, 0.24, 1.6, 0.2);
+      k.synth({ at: 0.51, freq: midi(41), from: 1.5, glide: 0.3, wave: "triangle", dur: 1, gain: 0.24 });
     },
   },
   gameTied: {
@@ -338,7 +387,9 @@ export const SOUNDS = define({
     group: "Big moments",
     level: 1,
     make: (k) => {
-      [0, 3, 0, 3].forEach((step, i) => mallet(k, i * 0.14, step, 0.24, i === 3 ? 0.7 : 0.26, 0.25));
+      run(k, 0, [0, 3, 0, 3], 0.13, 0.2, 0.5, 0.35);
+      k.kick(0.52, 0.5);
+      chord(k, 0.52, G_SIX, 0.22, 1, 0.12);
     },
   },
   prizeTile: {
@@ -346,20 +397,22 @@ export const SOUNDS = define({
     group: "Big moments",
     level: 1,
     make: (k) => {
-      clack(k, 0, 0.36, 0.8);
-      [2, 4, 5, 7].forEach((step, i) => bell(k, 0.08 + i * 0.1, step, 0.17, i === 3 ? 1.3 : 0.5, 0.45));
-      k.noise({ at: 0.38, dur: 0.5, gain: 0.04, filter: "highpass", freq: 7000, attack: 0.1, echo: 0.4 });
+      tap(k, 0, 1, 0.85);
+      run(k, 0.08, [0, 2, 3, 5], 0.085, 0.18, 0.4);
+      k.kick(0.42, 0.5);
+      chord(k, 0.42, C_MAJ7, 0.2, 1.3, 0.2);
+      k.noise({ at: 0.42, dur: 0.9, gain: 0.06, freq: 7000, filter: "highpass", room: 0.4 });
     },
   },
 
   zapSent: {
     about: "You sent a zap",
     group: "Zaps and messages",
-    level: 2,
+    level: 1.7,
     make: (k) => {
-      bolt(k, 0, 0.36, 0.26);
-      k.noise({ at: 0.06, dur: 0.32, gain: 0.12, freq: 900, to: 5200, attack: 0.05, q: 1.6, echo: 0.2 });
-      bell(k, 0.24, 8, 0.12, 0.5);
+      zap(k, 0, 0.7);
+      k.noise({ at: 0.06, dur: 0.24, gain: 0.12, freq: 900, to: 8000, rise: true, q: 1.4, room: 0.2 });
+      pluck(k, 0.3, 5, 0.18, { dur: 0.6 });
     },
   },
   zapReceived: {
@@ -367,29 +420,30 @@ export const SOUNDS = define({
     group: "Zaps and messages",
     level: 1,
     make: (k) => {
-      bolt(k, 0, 0.26, 0.2);
-      bell(k, 0.12, 5, 0.18, 0.4);
-      bell(k, 0.21, 7, 0.18, 0.4);
-      bell(k, 0.3, 10, 0.2, 1);
+      zap(k, 0, 0.55);
+      [5, 7, 9].forEach((step, i) =>
+        pluck(k, 0.12 + i * 0.07, step, 0.2, { pan: [-0.4, 0.4, 0][i], dur: i === 2 ? 1 : 0.35 }),
+      );
+      bass(k, 0.26, 48, 0.2, 0.4);
     },
   },
   message: {
     about: "A reply or mention",
     group: "Zaps and messages",
-    level: 1,
+    level: 1.4,
     make: (k) => {
-      mallet(k, 0, 4, 0.2, 0.2, 0.2);
-      mallet(k, 0.09, 7, 0.2, 0.4, 0.3);
+      pluck(k, 0, 4, 0.18, { dur: 0.2, pan: -0.2, echo: 0.1 });
+      pluck(k, 0.08, 7, 0.19, { dur: 0.5, pan: 0.2 });
     },
   },
   nudge: {
     about: "Nudge someone",
     group: "Zaps and messages",
-    level: 1,
+    level: 1.2,
     make: (k) => {
       for (const at of [0, 0.13]) {
-        k.tone({ at, freq: 210, to: 140, dur: 0.09, gain: 0.5, attack: 0.002 });
-        k.noise({ at, dur: 0.02, gain: 0.2, freq: 1100 });
+        k.synth({ at, freq: 105, from: 2.2, glide: 0.05, wave: "sawtooth", dur: 0.12, gain: 0.36, voices: 3, spread: 18, sweep: [1800, 260, 0.1], q: 4 });
+        k.noise({ at, dur: 0.02, gain: 0.14, freq: 1800 });
       }
     },
   },
@@ -398,8 +452,9 @@ export const SOUNDS = define({
     group: "Zaps and messages",
     level: 1,
     make: (k) => {
-      k.tone({ freq: note(-4), dur: 0.14, gain: 0.26, type: "triangle", lowpass: 1600 });
-      k.tone({ at: 0.13, freq: note(-6), dur: 0.26, gain: 0.26, type: "triangle", lowpass: 1600 });
+      for (const [at, n] of [[0, 57], [0.13, 52]]) {
+        k.synth({ at, freq: midi(n), wave: "square", dur: 0.22, gain: 0.2, voices: 3, spread: 16, sweep: [1500, 300, 0.18], q: 3, room: 0.08 });
+      }
     },
   },
 });
