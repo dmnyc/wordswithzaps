@@ -101,7 +101,7 @@ export default function MotionDemo() {
         walletType="spark"
         connectionMethod="nip07"
         relayCount={5}
-        collapsible
+        compact
       />
 
       <div className="motion-demo-body">
@@ -209,7 +209,7 @@ export default function MotionDemo() {
               opponentName="Nami"
               walletConnected
               gameLink="https://www.wordswithzaps.top/?gameId=demo"
-              onZap={() => new Promise((done) => setTimeout(() => done(true), 800))}
+              onZap={() => {}}
               onDone={() => setOpponentSample(null)}
               onOpenWalletSettings={() => {}}
             />

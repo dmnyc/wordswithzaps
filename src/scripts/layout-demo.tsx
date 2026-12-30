@@ -106,7 +106,7 @@ export default function LayoutDemo() {
         walletType="spark"
         connectionMethod="nip07"
         relayCount={5}
-        collapsible
+        compact
       />
       <div className="game-view">
         <div className="game-header">

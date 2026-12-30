@@ -61,14 +61,14 @@ select,
     -webkit-user-drag: auto;
 }
 
-/* Height the menu bar takes in the page flow; 0 when it is collapsed into
+/* Height the menu bar takes in the page flow; 0 when it is split into
    floating pills (wide desktop only). The board sizes itself with it. */
 :root {
     --nav-space: 58px;
 }
 
 @media (min-width: 1340px) {
-    :root:has(.main-nav.collapsed) {
+    :root:has(.main-nav.compact) {
         --nav-space: 0px;
     }
 }
@@ -91,7 +91,7 @@ h1 {
 .app-toast {
     position: fixed;
     /* Bottom center, under the game board and controls, so it never covers
-       the scoreboard when the menu bar is collapsed. */
+       the scoreboard when the menu bar is compact. */
     bottom: 24px;
     left: 50%;
     /* Centering and slide direction for the t-toast transition. */
