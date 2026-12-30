@@ -114,6 +114,7 @@ export function MoveHistoryModal({
       fetchGameThreadPosts(gameThreadContext, gameThread ?? null).catch(() => ({
         posts: [] as GameThreadPost[],
         thread: gameThread ?? null,
+        missing: true,
       })),
       fetchGameZapTimestamps(gameThreadContext).catch(
         () => [] as GameZapTimestamp[],

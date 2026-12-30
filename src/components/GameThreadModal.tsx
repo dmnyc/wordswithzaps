@@ -83,6 +83,11 @@ interface GameThreadModalProps {
   focusPostId?: string;
 }
 
+/** Waits before trying again by itself when the posts didn't load. */
+const RETRY_MS = [3000, 8000, 20000];
+/** With no connection a load can take half a minute to give up: say so sooner. */
+const SLOW_MS = 8000;
+
 const NO_WORDS: string[] = [];
 
 /** How long a post opened from a notification stays highlighted. */
@@ -131,7 +136,10 @@ export function GameThreadModal({
   const [gameZaps, setGameZaps] = useState<GameZap[]>([]);
   const [engagement, setEngagement] = useState<Record<string, NoteEngagement>>({});
   const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // The posts didn't load, which isn't the same as there being none.
+  const [missing, setMissing] = useState(false);
+  const [retries, setRetries] = useState(0);
+  const loadSeqRef = useRef(0);
   const [profiles, setProfiles] = useState<Record<string, NostrProfile | null>>(
     {},
   );
@@ -279,8 +287,14 @@ export function GameThreadModal({
 
   const load = useCallback(async () => {
     if (!gameContext) return;
+    // A newer load decides how things stand; an older one can still add posts.
+    const seq = ++loadSeqRef.current;
+    const isLatest = () => mountedRef.current && loadSeqRef.current === seq;
     setLoading(true);
-    setLoadError(null);
+    const slow = window.setTimeout(
+      () => isLatest() && setMissing(true),
+      navigator.onLine === false ? 0 : SLOW_MS,
+    );
     // Zaps are extra: posts never wait on them or fail with them.
     fetchGameZaps(gameContext, myPubkey)
       .then((zaps) => {
@@ -290,18 +304,25 @@ export function GameThreadModal({
     try {
       const result = await fetchGameThreadPosts(gameContext, threadRef.current);
       setPosts((prev) => {
-        // Keep optimistic posts the relays haven't returned yet.
+        // Keep what's already here: relays can answer with less than last time.
         const ids = new Set(result.posts.map((p) => p.id));
-        const stillPending = prev.filter((p) => p.pending && !ids.has(p.id));
-        return [...result.posts, ...stillPending];
+        const kept = prev.filter((p) => !ids.has(p.id));
+        return [...result.posts, ...kept].sort((a, b) => a.created_at - b.created_at);
       });
+      if (!result.missing) {
+        setMissing(false);
+        setLoads((n) => n + 1);
+      } else if (isLatest()) {
+        setMissing(true);
+      }
       if (result.thread) onThreadUpdated(result.thread);
       loadEngagement(result.posts, result.thread ?? threadRef.current);
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : "Couldn't load the thread");
+      console.warn("Game thread not loaded:", err);
+      if (isLatest()) setMissing(true);
     } finally {
-      setLoading(false);
-      setLoads((n) => n + 1);
+      window.clearTimeout(slow);
+      if (isLatest()) setLoading(false);
     }
   }, [gameContext, loadEngagement, myPubkey, onThreadUpdated]);
 
@@ -316,6 +337,29 @@ export function GameThreadModal({
       setSpamToggled(null);
     }
   }, [open, load]);
+
+  // A lost connection usually comes back: try again by itself a few times, and
+  // whenever the browser says it's online.
+  useEffect(() => {
+    if (!open || !missing) {
+      setRetries(0);
+      return;
+    }
+    const wait = RETRY_MS[retries];
+    const timer =
+      wait === undefined
+        ? undefined
+        : window.setTimeout(() => {
+            setRetries((n) => n + 1);
+            void load();
+          }, wait);
+    const online = () => void load();
+    window.addEventListener("online", online);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("online", online);
+    };
+  }, [open, missing, retries, load]);
 
   useEffect(() => {
     chooseAfterRef.current = open ? loadsRef.current + 1 : Infinity;
@@ -350,7 +394,8 @@ export function GameThreadModal({
     return items;
   }, [posts, zapLines]);
   // Until the posts are in, there's no telling which zaps belong to one.
-  const showList = unmutedPosts.length > 0 || !loading;
+  const notLoaded = missing && allPosts.length === 0;
+  const showList = unmutedPosts.length > 0 || (!loading && !notLoaded);
 
   // Fetch names and avatars for everyone in the thread, including mentions and zappers.
   useEffect(() => {
@@ -695,9 +740,11 @@ export function GameThreadModal({
       ? `Add a comment to quote ${nameFor(composeTarget.post.pubkey)}…`
       : target?.kind === "reply"
         ? `Public reply to ${nameFor(target.post.pubkey)}…`
-        : posts.length
+        : posts.length || gameThread
           ? "Public reply in the thread…"
-          : "Start the public game thread…";
+          : loading || notLoaded
+            ? "Post in the public game thread…"
+            : "Start the public game thread…";
 
   // Likely spam is only for reading: no live links, media or actions.
   const renderPost = (post: ThreadPostView, isSpam = false) => {
@@ -1124,7 +1171,11 @@ export function GameThreadModal({
               ) : undefined
             }
             onCancelContext={target ? clearTarget : undefined}
-            disabled={!gameContext && composeTarget?.kind !== "quote"}
+            disabled={
+              composeTarget?.kind !== "quote" &&
+              // Posting now could start a second thread.
+              (!gameContext || (notLoaded && !gameThread))
+            }
             autoFocus={Boolean(composeTarget)}
             onPost={handlePost}
             onPosted={clearTarget}
@@ -1134,9 +1185,11 @@ export function GameThreadModal({
     >
       <div className="thread-toolbar">
         <span className="thread-count">
-          {loading && unmutedPosts.length === 0
+          {loading && !notLoaded && unmutedPosts.length === 0
             ? "Loading…"
-            : `${posts.length} post${posts.length === 1 ? "" : "s"}`}
+            : notLoaded
+              ? ""
+              : `${posts.length} post${posts.length === 1 ? "" : "s"}`}
           {showList && zapLines.length > 0 &&
             ` · ${zapLines.length} zap${zapLines.length === 1 ? "" : "s"}`}
         </span>
@@ -1146,31 +1199,41 @@ export function GameThreadModal({
               Open in {client.name}
             </a>
           )}
-          <button
-            type="button"
-            className="thread-refresh"
-            onClick={() => {
-              chooseAfterRef.current = loads + 1;
-              void load();
-            }}
-            disabled={loading}
-          >
-            {loading ? "Refreshing…" : "Refresh"}
-          </button>
+          {/* "Try again" below stands in for it. */}
+          {!notLoaded && (
+            <button
+              type="button"
+              className="thread-refresh"
+              onClick={() => {
+                chooseAfterRef.current = loads + 1;
+                void load();
+              }}
+              disabled={loading}
+            >
+              {loading ? "Refreshing…" : "Refresh"}
+            </button>
+          )}
         </div>
       </div>
 
       <div className="thread-scroll">
-        {loadError && <div className="thread-error">{loadError}</div>}
+      {notLoaded && (
+        <div className="thread-not-loaded" role="alert">
+          <span>Couldn&apos;t load the posts.</span>
+          <button type="button" onClick={() => void load()} disabled={loading}>
+            {loading ? "Trying…" : "Try again"}
+          </button>
+        </div>
+      )}
 
-      {!loading && posts.length === 0 && spamPosts.length === 0 && zapLines.length === 0 && !loadError && (
+      {!loading && posts.length === 0 && spamPosts.length === 0 && zapLines.length === 0 && !notLoaded && (
         <div className="thread-empty">
           No posts yet. When you share a move to the game thread, it shows up
           here, along with any replies.
         </div>
       )}
 
-      {loading && unmutedPosts.length === 0 && !loadError && <ThreadSkeleton />}
+      {loading && !notLoaded && unmutedPosts.length === 0 && <ThreadSkeleton />}
 
       <ol className="thread-list">
         {showList && timeline.map((item) => {

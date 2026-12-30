@@ -577,11 +577,36 @@ function mergeThreadStates(
   };
 }
 
+/** This many relays must say "nothing here" before a game counts as having no thread. */
+const SURE_RELAYS = 2;
+
+/**
+ * Ask again when nothing came back, giving every relay time to answer. `sure`:
+ * enough of them looked, so an empty answer isn't just a bad connection.
+ */
+async function askEveryRelay(
+  filter: Parameters<typeof fetchEvents>[0],
+  relayUrls: string[],
+): Promise<{ events: Awaited<ReturnType<typeof fetchEvents>>; sure: boolean }> {
+  let answered = 0;
+  const events = await fetchEvents(filter, {
+    relayUrls,
+    timeoutMs: 6000,
+    waitForAllRelays: true,
+    graceAfterFirstAnswerMs: 2500,
+    onAnswered: (urls) => (answered = urls.size),
+  });
+  return { events, sure: events.length > 0 || answered >= SURE_RELAYS };
+}
+
 /**
  * Discover the existing kind 1 thread for a game from relays (merged with local cache).
+ * `thorough` waits for every relay: before posting, so a slow one holding the
+ * thread doesn't lead to a second thread.
  */
 export async function fetchGameThread(
   context: GameThreadContext,
+  { thorough = false }: { thorough?: boolean } = {},
 ): Promise<GameThreadState | null> {
   if (!context.gameId || !context.playerOne) return null;
 
@@ -593,15 +618,10 @@ export async function fetchGameThread(
 
   try {
     const relayUrls = await getDiscoveryRelayUrls(authors);
-    const events = await fetchEvents(
-      {
-        kinds: [1],
-        authors,
-        "#a": [gameAddress],
-        limit: 50,
-      },
-      { relayUrls, timeoutMs: 5000 },
-    );
+    const filter = { kinds: [1], authors, "#a": [gameAddress], limit: 50 };
+    const events = thorough
+      ? (await askEveryRelay(filter, relayUrls)).events
+      : await fetchEvents(filter, { relayUrls, timeoutMs: 5000 });
 
     const fromRelays = resolveGameThreadFromEvents(
       events.map((ev) => ({
@@ -662,7 +682,7 @@ export async function publishShareMessage(options: {
   if (shareMode === "public-thread") {
     let activeThread = gameThread ?? null;
     if (!activeThread && gameContext) {
-      activeThread = await fetchGameThread(gameContext);
+      activeThread = await fetchGameThread(gameContext, { thorough: true });
     }
 
     const tags = buildGameThreadTags({
@@ -834,7 +854,12 @@ export interface GameThreadPost {
 export async function fetchGameThreadPosts(
   context: GameThreadContext,
   thread: GameThreadState | null,
-): Promise<{ posts: GameThreadPost[]; thread: GameThreadState | null }> {
+): Promise<{
+  posts: GameThreadPost[];
+  thread: GameThreadState | null;
+  /** Nothing came back, but there is a thread, or too few relays answered to say. */
+  missing: boolean;
+}> {
   const gameAddress = getGameThreadAddress(context.gameId, context.playerOne);
   const authors = Array.from(
     new Set([context.playerOne, context.playerTwo].filter(Boolean) as string[]),
@@ -845,22 +870,28 @@ export async function fetchGameThreadPosts(
     : discovery;
   const opts = { relayUrls, timeoutMs: 6000 };
 
-  const gamePostsPromise = fetchEvents(
-    { kinds: [1], authors, "#a": [gameAddress], limit: 100 },
-    opts,
-  );
+  const gameFilter = { kinds: [1], authors, "#a": [gameAddress], limit: 100 };
   const fetchRootAndReplies = async (rootId: string) =>
     Promise.all([
       fetchEvents({ ids: [rootId], limit: 1 }, opts),
       fetchEvents({ kinds: [1], "#e": [rootId], limit: 200 }, opts),
     ]).then(([root, replies]) => [...root, ...replies]);
 
-  const [gamePosts, threadPosts] = await Promise.all([
-    gamePostsPromise,
+  const [firstPosts, threadPosts] = await Promise.all([
+    fetchEvents(gameFilter, opts),
     thread?.rootEventId
       ? fetchRootAndReplies(thread.rootEventId)
       : Promise.resolve([]),
   ]);
+
+  let gamePosts = firstPosts;
+  let missing = false;
+  const retried = firstPosts.length === 0 && threadPosts.length === 0;
+  if (retried) {
+    const again = await askEveryRelay(gameFilter, relayUrls);
+    gamePosts = again.events;
+    missing = gamePosts.length === 0 && (!again.sure || Boolean(thread?.rootEventId));
+  }
 
   // The thread root may only be known once the game posts are in.
   let resolved = mergeThreadStates(
@@ -875,7 +906,11 @@ export async function fetchGameThreadPosts(
     ),
   );
   let extra: typeof threadPosts = [];
-  if (resolved?.rootEventId && resolved.rootEventId !== thread?.rootEventId) {
+  if (
+    resolved?.rootEventId &&
+    gamePosts.length > 0 &&
+    (retried || resolved.rootEventId !== thread?.rootEventId)
+  ) {
     extra = await fetchRootAndReplies(resolved.rootEventId);
   }
 
@@ -944,7 +979,7 @@ export async function fetchGameThreadPosts(
     saveGameThreadCache(context.gameId, resolved);
   }
 
-  return { posts, thread: resolved };
+  return { posts, thread: resolved, missing };
 }
 
 /**

@@ -28,6 +28,7 @@ import {
   buildGameThreadTags,
   clearGameThreadCache,
   decodeReplyTarget,
+  fetchGameThreadPosts,
   getCachedGameThread,
   getFreshOpponentZapTarget,
   getGameThreadAddress,
@@ -71,6 +72,76 @@ describe("Game thread sharing (NIP-10 kind 1 replies)", () => {
       ev.pubkey = (mockGetCurrentUser() as { pubkey: string } | null)?.pubkey || P1;
       ev.created_at = 1700000000 + counter * 10;
       return new Set([{ url: "wss://relay.damus.io" }]);
+    });
+  });
+
+  describe("a thread that didn't load", () => {
+    const context = { gameId: "game-123", playerOne: P1, playerTwo: P2 };
+    const known = {
+      rootEventId: EV1,
+      rootAuthor: P1,
+      lastEventId: EV1,
+      lastAuthor: P1,
+      lastCreatedAt: 1700000000,
+      postCount: 1,
+    };
+    const post = {
+      id: EV1,
+      kind: 1,
+      pubkey: P1,
+      content: "CATS for 28",
+      created_at: 1700000000,
+      tags: [["a", getGameThreadAddress("game-123", P1)]],
+    };
+    type Options = { waitForAllRelays?: boolean; onAnswered?: (urls: Set<string>) => void };
+    /** The first look finds nothing; `second` answers the thorough one. */
+    const relays = (second: unknown[], answered: string[]) =>
+      mockFetchEvents.mockImplementation(async (_filter: unknown, options: Options) => {
+        if (!options.waitForAllRelays) return [];
+        options.onAnswered?.(new Set(answered));
+        return second;
+      });
+
+    it("isn't taken for no thread when too few relays answer", async () => {
+      relays([], []);
+      expect((await fetchGameThreadPosts(context, null)).missing).toBe(true);
+      relays([], ["wss://one"]);
+      expect((await fetchGameThreadPosts(context, null)).missing).toBe(true);
+    });
+
+    it("counts as no thread once two relays have looked", async () => {
+      relays([], ["wss://one", "wss://two"]);
+      expect(await fetchGameThreadPosts(context, null)).toEqual({
+        posts: [],
+        thread: null,
+        missing: false,
+      });
+    });
+
+    it("is missing, never empty, when the game is known to have one", async () => {
+      relays([], ["wss://one", "wss://two"]);
+      const result = await fetchGameThreadPosts(context, known);
+      expect(result.missing).toBe(true);
+      expect(result.thread?.rootEventId).toBe(EV1);
+    });
+
+    it("shows up when a slower relay has it", async () => {
+      relays([post], ["wss://one"]);
+      const result = await fetchGameThreadPosts(context, null);
+      expect(result.missing).toBe(false);
+      expect(result.posts.map((p) => p.id)).toEqual([EV1]);
+    });
+
+    it("is replied to, not started again, when a slower relay has it", async () => {
+      relays([post], ["wss://one"]);
+      const result = await publishShareMessage({
+        text: "My move",
+        shareMode: "public-thread",
+        recipientPubkey: P2,
+        gameContext: context,
+        gameThread: null,
+      });
+      expect(result.thread?.rootEventId).toBe(EV1);
     });
   });
 
