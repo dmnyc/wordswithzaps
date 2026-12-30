@@ -60,6 +60,7 @@ import {
   recordUserNudge,
   subscribeToNudgeCooldowns,
 } from "../stores/nudgeCooldownStore";
+import { playSound } from "../sounds/player";
 import "./Lobby.css";
 import {
   PaymentUnconfirmedError,
@@ -230,6 +231,7 @@ export function Lobby({
 
     try {
       const gameId = await createGame(pubkey);
+      playSound("gameStart");
       onGameStart(gameId, pubkey);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create game");

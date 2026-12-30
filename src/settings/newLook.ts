@@ -13,7 +13,7 @@ export function setNewLook(on: boolean): void {
   listeners.forEach((listener) => listener());
 }
 
-function isNewLook(): boolean {
+export function isNewLook(): boolean {
   return document.documentElement.dataset.look === "2";
 }
 

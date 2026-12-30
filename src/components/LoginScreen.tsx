@@ -74,20 +74,34 @@ const KEY_APPS = [
   { name: "Amethyst", where: "App browser", icon: "amethyst", url: "https://amethyst.social" },
 ];
 
-function KeyApps({ title }: { title: string }) {
+function KeyAppGrid() {
   return (
-    <div className="login-signer-tip">
-      <p>{title}</p>
-      <div className="login-app-grid">
-        {KEY_APPS.map((app) => (
-          <a key={app.name} href={app.url} target="_blank" rel="noopener noreferrer">
-            <img src={`/assets/apps/${app.icon}.webp`} alt="" width={48} height={48} />
-            <strong>{app.name}</strong>
-            <small>{app.where}</small>
-          </a>
-        ))}
-      </div>
+    <div className="login-app-grid">
+      {KEY_APPS.map((app) => (
+        <a key={app.name} href={app.url} target="_blank" rel="noopener noreferrer">
+          <img src={`/assets/apps/${app.icon}.webp`} alt="" width={48} height={48} />
+          <strong>{app.name}</strong>
+          <small>{app.where}</small>
+        </a>
+      ))}
     </div>
+  );
+}
+
+/** The sign-in screen's closed row: the apps as small icons until it's opened. */
+function SignerApps() {
+  return (
+    <details className="login-key-signin login-signer-apps">
+      <summary>
+        Need a signer?
+        <span className="login-mini-apps" aria-hidden="true">
+          {KEY_APPS.map((app) => (
+            <img key={app.name} src={`/assets/apps/${app.icon}.webp`} alt="" width={20} height={20} />
+          ))}
+        </span>
+      </summary>
+      <KeyAppGrid />
+    </details>
   );
 }
 
@@ -706,12 +720,12 @@ export function LoginScreen({
                   </>
                 )}
 
-                {keySignInDetails}
-
                 {/* Not for someone who has a signer, or came to answer or send an invite. */}
                 {!inviting && !inviter && !signerEnv.hasNip07 && (
-                  <KeyApps title="Need a signer?" />
+                  <SignerApps />
                 )}
+
+                {keySignInDetails}
 
                 {inviting && (
                   <>
@@ -1082,7 +1096,10 @@ export function LoginScreen({
               backup={backup}
               more={
                 <>
-                  <KeyApps title="Use your key across Nostr" />
+                  <div className="login-signer-tip">
+                    <p>Use your key across Nostr</p>
+                    <KeyAppGrid />
+                  </div>
                   <button
                     type="button"
                     className="login-other-options-link login-relays-link"

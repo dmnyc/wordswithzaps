@@ -108,6 +108,8 @@ import ZapSquareCelebration, { ZAP_SQUARE_CELEBRATION_MS } from "./ZapSquareCele
 import Modal from "./Modal";
 import { ZTileLoader } from "./ZTileLoader";
 import { isBigMove, moveHighlights, type MoveHighlights } from "../utils/achievements";
+import { playSound } from "../sounds/player";
+import { useSoundOnShow } from "../sounds/useSoundOnShow";
 import { nip19 } from "nostr-tools";
 import { fetchProfile } from "../nostr/profiles";
 import { canDeclareAbandoned, getDecayTier } from "../utils/gameDecay";
@@ -782,6 +784,9 @@ export function GameView({
           isPractice ? 3000 : VICTORY_CELEBRATION_MS,
         );
       } else {
+        // The victory screen brings its own sound.
+        if (!iWon && gameState.meta.winner) playSound("gameLost");
+        else if (!iWon && gameState.meta.status === "completed") playSound("gameTied");
         setShowGameOverModal(true);
       }
     }
@@ -884,6 +889,26 @@ export function GameView({
     }
   }, [achievementSeenKey]);
 
+  // Hear the turn come back to me while the game is open, but not on opening it.
+  const heardTurnRef = useRef<{ gameId: string; index: number; words: number } | null>(null);
+  useEffect(() => {
+    if (!gameState || gameState.meta.gameId !== gameId) return;
+    const { history } = gameState.scoring;
+    const before = heardTurnRef.current;
+    const index = gameState.turn.index;
+    heardTurnRef.current = { gameId, index, words: history.length };
+    if (before?.gameId !== gameId || index <= before.index || !isMyTurn) return;
+    if (gameState.meta.status !== "active") return;
+    const last = history.length > before.words ? history[history.length - 1] : undefined;
+    const theirs = last && last.player !== myPubkey ? last : undefined;
+    const highlights = theirs && moveHighlights(theirs);
+    // A big move has its own celebration, with its own sound.
+    if (highlights && isBigMove(highlights)) return;
+    if (!isPractice) playSound("yourTurn");
+    else if (theirs) playSound("wordOpponent", theirs.score);
+    else playSound("turnPassed");
+  }, [gameState, gameId, isMyTurn, isPractice, myPubkey]);
+
   // Celebrate the opponent's good move when our turn begins
   useEffect(() => {
     if (!gameState) return;
@@ -944,6 +969,10 @@ export function GameView({
 
   // Coords of the opponent's last-placed tiles (highlight when it's our turn)
   const { computerPlacements } = practiceGame;
+  const computerTiles = computerPlacements.length;
+  useEffect(() => {
+    if (computerTiles > 0) playSound("tilePlace", computerTiles - 1);
+  }, [computerTiles]);
   const highlightCoords = useMemo(() => {
     if (computerPlacements.length > 0) {
       return new Set(computerPlacements.map((p) => `${p.x},${p.y}`));
@@ -964,6 +993,7 @@ export function GameView({
   );
   const suggestionsLeft = gameState ? hintsLeft(gameState, myPubkey) : 0;
   const hint = useHintSquare(gameState, playerRack, myPubkey, isMyTurn, handleNothingFits);
+  useSoundOnShow(hint.square ? "hintShown" : null);
 
   // The board, plus any tiles the computer is putting down right now.
   const shownBoard = useMemo(() => {
@@ -1047,6 +1077,11 @@ export function GameView({
     [isMyTurn, exchangeMode, availableRack.length, gameState?.board, pendingPlacements],
   );
 
+  const handleSelectTile = useCallback((index: number | null) => {
+    if (index !== null) playSound("tilePick");
+    setSelectedTileIndex(index);
+  }, []);
+
   const handlePlaceTile = useCallback(
     (x: number, y: number) => {
       if (!isMyTurn) return;
@@ -1077,6 +1112,7 @@ export function GameView({
 
       setPendingPlacements((prev) => [...prev, placement]);
       setSelectedTileIndex(null);
+      playSound("tilePlace", pendingPlacements.length);
     },
     [
       selectedTileIndex,
@@ -1102,6 +1138,7 @@ export function GameView({
       setPendingPlacements((prev) => [...prev, placement]);
       setPendingBlankPosition(null);
       setSelectedTileIndex(null);
+      playSound("blankPick");
     },
     [pendingBlankPosition],
   );
@@ -1112,6 +1149,7 @@ export function GameView({
 
   const handleRemoveTile = useCallback((x: number, y: number) => {
     setPendingPlacements((prev) => prev.filter((p) => p.x !== x || p.y !== y));
+    playSound("tileReturn");
   }, []);
 
   // Reorder the full localRack to match a reordered availableRack.
@@ -1121,6 +1159,7 @@ export function GameView({
   const handleRackReorder = useCallback(
     (reorderedAvailable: string[]) => {
       if (keptRackRef.current) keptRackRef.current = reorderedAvailable;
+      playSound("tileSlide");
       setLocalRack((prev) => {
         // Figure out which localRack indices are "used" (on the board)
         const used = pendingPlacements.map((p) =>
@@ -1158,6 +1197,7 @@ export function GameView({
       if (!isMyTurn) return;
       if (fromX === toX && fromY === toY) return;
       if (gameState?.board[`${toX},${toY}`]) return;
+      playSound("tilePlace");
 
       setPendingPlacements((prev) => {
         const movingIndex = prev.findIndex(
@@ -1273,6 +1313,10 @@ export function GameView({
       const hasBonus = bonusWords.length > 0;
       // Only later words get the zap square burst.
       const zapSquareBonus = openingWord ? 0 : zapBonus;
+      // The bigger celebrations bring their own sound.
+      if (!wasBingo && zapSquareBonus === 0 && !gameOverRef.current) {
+        playSound("wordPlayed", points);
+      }
 
       // After an intro celebration, hand off after a breathing pause to either
       // the Bonus Word celebration or (in people games) the Turn Share modal.
@@ -1736,10 +1780,12 @@ export function GameView({
     if (tiles.length > 0) setReturnFlight((prev) => ({ key: (prev?.key ?? 0) + 1, tiles }));
     setPendingPlacements([]);
     setSelectedTileIndex(null);
+    playSound("tilesClear", pendingPlacements.length);
   }, [pendingPlacements]);
 
   const handleShuffle = useCallback(() => {
     setShuffleCount((c) => c + 1);
+    playSound("tilesShuffle");
     setLocalRack((prev) => shuffleArray(prev));
   }, []);
 
@@ -1753,6 +1799,7 @@ export function GameView({
   }, []);
 
   const handleToggleExchangeSelect = useCallback((index: number) => {
+    playSound("tilePick");
     setExchangeSelection((prev) => {
       if (prev.includes(index)) {
         return prev.filter((i) => i !== index);
@@ -1777,6 +1824,7 @@ export function GameView({
       const kept = availableRack.filter((_, i) => !exchangeSelection.includes(i));
       keptRackRef.current = kept;
       await exchange(tilesToExchange, kept);
+      playSound("tilesSwap");
       onToast?.(
         `Exchanged ${tilesToExchange.length} tile${tilesToExchange.length === 1 ? "" : "s"}`,
         "success",
@@ -2152,6 +2200,7 @@ export function GameView({
           })
             .then((result) => {
               anySucceeded = true;
+              playSound("nudge");
               if (result.thread) {
                 setGameThread(result.thread);
               }
@@ -2329,6 +2378,7 @@ export function GameView({
       }
       if (action === "pass") {
         await pass();
+        playSound("turnPassed");
         onToast?.("Turn passed", "info");
         setPendingPlacements([]);
         if (!isPractice) {
@@ -2355,6 +2405,7 @@ export function GameView({
           return;
         }
         await askForHint();
+        playSound("hintAsked");
         onToast?.(
           suggestionsLeft > 1
             ? "Your square will glow next turn. You can use the bulb again in 2 turns."
@@ -2745,7 +2796,7 @@ export function GameView({
         <Rack
           tiles={availableRack}
           selectedTile={selectedTileIndex}
-          onSelectTile={setSelectedTileIndex}
+          onSelectTile={handleSelectTile}
           onReturnTile={handleRemoveTile}
           onReorder={handleRackReorder}
           disabled={!isMyTurn || gameState.meta.status !== "active"}

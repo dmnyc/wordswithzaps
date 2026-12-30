@@ -36,13 +36,14 @@ const DEMOS = {
   prizetiles: () => import('./scripts/prize-tiles-demo'),
   prizeshare: () => import('./scripts/prize-share-demo'),
   note: () => import('./scripts/note-demo'),
+  sounds: () => import('./scripts/sounds-demo'),
 } as const
 
 const demoName = new URLSearchParams(window.location.search).get('demo')
 const Demo =
   demoName &&
   demoName in DEMOS &&
-  (import.meta.env.DEV || (ANIMATION_TOOLS && demoName === 'motion'))
+  (import.meta.env.DEV || (ANIMATION_TOOLS && ['motion', 'sounds'].includes(demoName)))
     ? lazy(DEMOS[demoName as keyof typeof DEMOS])
     : null
 

@@ -36,6 +36,7 @@ import {
   TbInfoCircle,
   TbKey,
   TbMoon,
+  TbVolume,
   TbLink,
   TbLogout,
   TbPhoto,
@@ -48,6 +49,9 @@ import {
 } from "react-icons/tb";
 import { presenceClass, usePresence } from "../hooks/usePresence";
 import { setTheme, useStealth } from "../settings/theme";
+import { useNewLook } from "../settings/newLook";
+import { setSoundOn, useSoundOn } from "../settings/sound";
+import { playSound, wakeSound } from "../sounds/player";
 import { getSignerDisplayLabel } from "../utils/signerEnvironment";
 import "./NavBar.css";
 import PopNumber from "./motion/PopNumber";
@@ -157,6 +161,8 @@ export function NavBar({
     wasSettingsOpen.current = settingsOpen;
   }, [settingsOpen]);
   const stealthOn = useStealth();
+  const newLook = useNewLook();
+  const soundOn = useSoundOn();
   const [zapAnimationOn, setZapAnimationOn] = useState(getZapAnimationEnabled);
   const [resetStep, setResetStep] = useState<"ask" | "done" | null>(null);
   const [devToolsOn, setDevToolsOn] = useState(getDevToolsVisible);
@@ -607,6 +613,25 @@ export function NavBar({
                       <TbBook className="menu-icon" aria-hidden="true" />
                       How to play
                     </button>
+                  )}
+                  {newLook && (
+                    <label className="menu-item icon-row menu-switch">
+                      <TbVolume className="menu-icon" aria-hidden="true" />
+                      Sound
+                      {/* Stealth mode is always silent. */}
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        checked={soundOn && !stealthOn}
+                        disabled={stealthOn}
+                        onChange={(e) => {
+                          setSoundOn(e.target.checked);
+                          if (!e.target.checked) return;
+                          wakeSound();
+                          playSound("hintShown");
+                        }}
+                      />
+                    </label>
                   )}
                   <label className="menu-item icon-row menu-switch">
                     <TbMoon className="menu-icon" aria-hidden="true" />

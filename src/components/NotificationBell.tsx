@@ -7,6 +7,7 @@ import { BellIcon, BellFilledIcon } from "./icons/NotificationIcons";
 import NotificationPanel from "./NotificationPanel";
 import { presenceClass, usePresence } from "../hooks/usePresence";
 import { useBodyScrollLock } from "../hooks/useBodyScrollLock";
+import { playSound } from "../sounds/player";
 import "./NotificationBell.css";
 import NotificationBadge from "./motion/NotificationBadge";
 
@@ -38,6 +39,9 @@ function readExpanded(): boolean {
   }
 }
 
+/** Older than this when it arrives, it isn't news: no sound. In seconds. */
+const NEW_S = 60;
+
 interface NotificationBellProps {
   onOpenGame?: OpenGameHandler;
 }
@@ -45,7 +49,15 @@ interface NotificationBellProps {
 export default function NotificationBell({ onOpenGame }: NotificationBellProps = {}) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const { totalUnread: unreadPosts } = useNotifications();
+  const { notifications, totalUnread: unreadPosts } = useNotifications();
+  const heard = useRef(new Set<string>());
+  useEffect(() => {
+    const since = Date.now() / 1000 - NEW_S;
+    const fresh = notifications.filter((n) => !n.read && !heard.current.has(n.id) && n.createdAt > since);
+    if (fresh.length === 0) return;
+    fresh.forEach((n) => heard.current.add(n.id));
+    playSound(fresh.some((n) => n.type === "zap") ? "zapReceived" : "message");
+  }, [notifications]);
   const handleOffer = useSyncExternalStore(subscribeHandleOffer, getHandleOffer);
   const totalUnread = unreadPosts + (handleOffer?.unread ? 1 : 0);
   const panel = usePresence(open, 150);
