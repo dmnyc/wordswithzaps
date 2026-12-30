@@ -32,7 +32,7 @@
  * Reply threading tags are built by the caller's `onPost`.
  *
  * The note composer (NoteComposer.tsx) uses this too, with a preview,
- * extra tools, a character count, and no saved draft.
+ * extra tools, a character count, and drafts of its own (noteDrafts.ts).
  */
 import {
   type CSSProperties,
@@ -156,10 +156,14 @@ export interface ThreadComposerProps {
   /** Extra buttons after the emoji button, and what they open under the row. */
   tools?: React.ReactNode;
   toolPanel?: React.ReactNode;
-  /** Adds a Cancel button beside Post. */
-  onCancel?: () => void;
-  /** Whether there's anything written, and whether it's on its way out. */
-  onStatus?: (status: { dirty: boolean; busy: boolean }) => void;
+  /** At the end of the Write and Preview row. */
+  tabsEnd?: React.ReactNode;
+  /** What to open with, when the caller keeps the draft itself (saveDraft false). */
+  initial?: { text: string; quote: AttachedQuote | null };
+  /** Every change to what's written, for a caller that keeps the draft. */
+  onDraft?: (draft: { text: string; quote: AttachedQuote | null; images: StagedImage[] }) => void;
+  /** Whether it's on its way out, or a picture is still being added. */
+  onBusy?: (busy: boolean) => void;
 }
 
 type Phase =
@@ -219,10 +223,12 @@ export default function ThreadComposer({
   gifWords,
   tools,
   toolPanel,
-  onCancel,
-  onStatus,
+  tabsEnd,
+  initial,
+  onDraft,
+  onBusy,
 }: ThreadComposerProps) {
-  const [text, setText] = useState(() => (saveDraft ? readDraft(draftKey) : ""));
+  const [text, setText] = useState(() => (saveDraft ? readDraft(draftKey) : (initial?.text ?? "")));
   const [previewing, setPreviewing] = useState(false);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const editorElRef = useRef<HTMLDivElement | null>(null);
@@ -248,7 +254,7 @@ export default function ThreadComposer({
   candidatesRef.current = mentionCandidates;
   const menuOpenRef = useRef(false);
   const images = useSyncExternalStore(subscribeStagedImages, () => getStagedImages(draftKey));
-  const [quote, setQuote] = useState<AttachedQuote | null>(null);
+  const [quote, setQuote] = useState<AttachedQuote | null>(initial?.quote ?? null);
   const [adding, setAdding] = useState(0);
   const [dropping, setDropping] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -497,12 +503,17 @@ export default function ThreadComposer({
     !disabled &&
     !busy;
 
-  const dirty = Boolean(text.trim()) || images.length > 0 || quote !== null;
-  const onStatusRef = useRef(onStatus);
-  onStatusRef.current = onStatus;
+  const onDraftRef = useRef(onDraft);
+  onDraftRef.current = onDraft;
   useEffect(() => {
-    onStatusRef.current?.({ dirty, busy });
-  }, [dirty, busy]);
+    onDraftRef.current?.({ text, quote, images });
+  }, [text, quote, images]);
+  const onBusyRef = useRef(onBusy);
+  onBusyRef.current = onBusy;
+  const occupied = busy || adding > 0;
+  useEffect(() => {
+    onBusyRef.current?.(occupied);
+  }, [occupied]);
 
   // What goes out is on screen while the countdown runs.
   const showPreview = Boolean(renderPreview) && (previewing || busy);
@@ -685,6 +696,7 @@ export default function ThreadComposer({
               {preview ? "Preview" : "Write"}
             </button>
           ))}
+          {tabsEnd}
         </div>
       )}
       {showPreview && (
@@ -930,11 +942,6 @@ export default function ThreadComposer({
           </>
         ) : (
           <>
-            {onCancel && (
-              <button type="button" className="tc-btn secondary" onClick={onCancel} disabled={busy}>
-                Cancel
-              </button>
-            )}
             <button
               type="button"
               className="tc-btn primary"

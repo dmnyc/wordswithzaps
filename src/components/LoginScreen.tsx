@@ -59,6 +59,38 @@ function BackLabel() {
 }
 import Shimmer from "./motion/Shimmer";
 
+/** Apps that hold a Nostr key. Amethyst opens this site in its own browser. */
+const KEY_APPS = [
+  { name: "Sidecar", where: "Computer", icon: "sidecar", url: "https://sidecar.top" },
+  { name: "Coaster", where: "Computer", icon: "coaster", url: "https://sidecar.top/coaster" },
+  { name: "Alby", where: "Computer", icon: "alby", url: "https://getalby.com/alby-extension" },
+  { name: "Primal", where: "Any phone", icon: "primal", url: "https://primal.net/downloads" },
+  {
+    name: "Amber",
+    where: "Android",
+    icon: "amber",
+    url: "https://zapstore.dev/apps/com.greenart7c3.nostrsigner",
+  },
+  { name: "Amethyst", where: "App browser", icon: "amethyst", url: "https://amethyst.social" },
+];
+
+function KeyApps({ title }: { title: string }) {
+  return (
+    <div className="login-signer-tip">
+      <p>{title}</p>
+      <div className="login-app-grid">
+        {KEY_APPS.map((app) => (
+          <a key={app.name} href={app.url} target="_blank" rel="noopener noreferrer">
+            <img src={`/assets/apps/${app.icon}.webp`} alt="" width={48} height={48} />
+            <strong>{app.name}</strong>
+            <small>{app.where}</small>
+          </a>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 const ENABLE_NOSTRCONNECT_QR = true;
 
 type LoginView =
@@ -676,6 +708,11 @@ export function LoginScreen({
 
                 {keySignInDetails}
 
+                {/* Not for someone who has a signer, or came to answer or send an invite. */}
+                {!inviting && !inviter && !signerEnv.hasNip07 && (
+                  <KeyApps title="Need a signer?" />
+                )}
+
                 {inviting && (
                   <>
                     <div className="login-divider">
@@ -1031,40 +1068,32 @@ export function LoginScreen({
               <span className="login-suboption-icon icon-green">
                 <KeyIcon />
               </span>
-              <div className="login-option-title">
-                Save your key <span className="login-nip">(nsec)</span>
-              </div>
+              <div className="login-option-title">Save your key</div>
             </div>
             <p className="login-intro-text">
-              Your key is saved in this browser, but browsers forget. This
-              backup is the only way back into your account.
+              It&apos;s the only way back into your account.
             </p>
 
             {relayPublishError && (
               <div className="login-error">{relayPublishError}</div>
             )}
 
-            <KeyBackup backup={backup} />
-
-            <p className="login-signer-tip">
-              Use it across Nostr with{" "}
-              <a href="https://sidecar.top" target="_blank" rel="noopener noreferrer">
-                Sidecar
-              </a>
-              ,{" "}
-              <a href="https://sidecar.top/coaster" target="_blank" rel="noopener noreferrer">
-                Coaster
-              </a>{" "}
-              or{" "}
-              <a
-                href="https://zapstore.dev/apps/com.greenart7c3.nostrsigner"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Amber
-              </a>{" "}
-              (Android).
-            </p>
+            <KeyBackup
+              backup={backup}
+              more={
+                <>
+                  <KeyApps title="Use your key across Nostr" />
+                  <button
+                    type="button"
+                    className="login-other-options-link login-relays-link"
+                    onClick={() => setView("create-relays")}
+                    disabled={isPublishingRelays || isConnecting}
+                  >
+                    Choose relays ({selectedRelays.length})
+                  </button>
+                </>
+              }
+            />
 
             <div className="login-btn-row">
               <button
@@ -1092,26 +1121,28 @@ export function LoginScreen({
               </button>
             </div>
 
-            <div className="login-relay-skip-row">
-              <button
-                type="button"
-                className="login-other-options-link"
-                onClick={() => setView("create-relays")}
-                disabled={isPublishingRelays || isConnecting}
-              >
-                Choose relays ({selectedRelays.length})
-              </button>
-              {relayPublishError && backup.confirmed && (
+            {relayPublishError && (
+              <div className="login-relay-skip-row">
                 <button
                   type="button"
                   className="login-other-options-link"
-                  onClick={handleSkipRelayPublish}
+                  onClick={() => setView("create-relays")}
                   disabled={isPublishingRelays || isConnecting}
                 >
-                  Skip relay setup for now
+                  Choose other relays
                 </button>
-              )}
-            </div>
+                {backup.confirmed && (
+                  <button
+                    type="button"
+                    className="login-other-options-link"
+                    onClick={handleSkipRelayPublish}
+                    disabled={isPublishingRelays || isConnecting}
+                  >
+                    Skip relay setup for now
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
 

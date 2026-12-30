@@ -97,8 +97,34 @@ export function serialized<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
-/** Follow or unfollow `target`. Resolves to whether the list changed. */
-export function setFollowing(target: string, follow: boolean): Promise<boolean> {
+/** Whether you follow `target`, or null when your list can't be read. */
+export async function checkFollowing(target: string): Promise<boolean | null> {
+  const me = self();
+  const { list, hasProfile, ownRelayAnswered } = await readOwnList(me, 3);
+  if (list?.tags.some((t) => t[0] === "p" && t[1]?.toLowerCase() === target)) return true;
+  const held = heldListEntries(me);
+  const safe = readLooksSafe({
+    hasProfile,
+    ownRelayAnswered,
+    found: !!list,
+    entries: list?.tags.filter((t) => t[0] === "p").length ?? 0,
+    createdAt: list?.createdAt,
+    heldEntries: held.follows,
+    heldAt: held.followsAt,
+  });
+  return safe ? false : null;
+}
+
+/**
+ * Follow or unfollow `target`. Resolves to whether the list changed.
+ * `madeHere`: the account was just made in this app, so finding neither a list
+ * nor a profile means there are none, not that a relay is missing them.
+ */
+export function setFollowing(
+  target: string,
+  follow: boolean,
+  { madeHere = false }: { madeHere?: boolean } = {},
+): Promise<boolean> {
   return serialized(async () => {
     const me = self();
     checkTarget(me, target);
@@ -108,6 +134,7 @@ export function setFollowing(target: string, follow: boolean): Promise<boolean> 
     if (
       !readLooksSafe({
         ...read,
+        hasProfile: read.hasProfile || madeHere,
         found: !!list,
         entries,
         createdAt: list?.createdAt,

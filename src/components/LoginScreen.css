@@ -178,15 +178,73 @@
 }
 
 .login-signer-tip {
-    font-size: 12px;
-    line-height: 1.5;
-    color: #7a7a7a;
-    margin: 0 0 12px;
-    text-wrap: balance;
+    margin: 0 0 18px;
 }
 
-.login-signer-tip a {
-    color: #ffcc00;
+.login-signer-tip p {
+    margin: 0 0 12px;
+    font-size: 14px;
+    color: var(--text);
+}
+
+.login-app-grid {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 16px 8px;
+}
+
+.login-app-grid a {
+    flex: 0 0 calc((100% - 16px) / 3);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    color: var(--text);
+    line-height: 1.35;
+    text-align: center;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.login-app-grid img {
+    margin-bottom: 6px;
+    border-radius: 11px;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
+    transition: transform 0.15s;
+}
+
+.login-app-grid a:hover img {
+    transform: translateY(-2px);
+}
+
+.login-app-grid strong {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.login-app-grid small {
+    font-size: 12px;
+    color: #8f8f8f;
+}
+
+/* On the first screen: smaller, so the page stays short. */
+.login-options > .login-signer-tip {
+    margin: 8px 0 0;
+}
+
+.login-options > .login-signer-tip p {
+    text-align: center;
+}
+
+.login-options .login-app-grid {
+    row-gap: 12px;
+}
+
+.login-options .login-app-grid img {
+    width: 40px;
+    height: 40px;
+    margin-bottom: 4px;
+    border-radius: 9px;
 }
 
 /* Expanded View */
@@ -1058,10 +1116,42 @@
     flex-shrink: 0;
 }
 
-.login-check.disabled {
-    border-color: rgba(255, 255, 255, 0.08);
-    color: #5a5a5a;
-    cursor: not-allowed;
+.login-more-toggle {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 16px;
+    padding: 6px 0;
+    border: none;
+    background: none;
+    color: #b8b8b8;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.login-more-toggle::after {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: translateY(-2px) rotate(45deg);
+}
+
+.login-more-toggle[aria-expanded="true"]::after {
+    transform: translateY(2px) rotate(-135deg);
+}
+
+.login-more-toggle:hover {
+    color: #fff;
+}
+
+.login-other-options-link.login-relays-link {
+    display: block;
+    margin: 0 0 16px;
+    padding: 0;
+    color: #8f8f8f;
 }
 
 .login-btn-full {

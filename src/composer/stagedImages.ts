@@ -31,7 +31,9 @@ export interface StagedImage {
 const NONE: StagedImage[] = [];
 const staged = new Map<string, StagedImage[]>();
 const listeners = new Set<() => void>();
-let nextId = 0;
+let made = 0;
+/** Never the id of a picture kept with a draft from an earlier visit. */
+const newId = () => `img${Date.now().toString(36)}-${++made}`;
 
 function set(key: string, images: StagedImage[]) {
   if (images.length) staged.set(key, images);
@@ -54,7 +56,7 @@ export function stageImage(
   const images = getStagedImages(key);
   if (images.length >= MAX_IMAGES) return false;
   const preview = URL.createObjectURL(image.blob);
-  set(key, [...images, { ...image, id: `img${++nextId}`, preview, alt: "" }]);
+  set(key, [...images, { ...image, id: newId(), preview, alt: "" }]);
   return true;
 }
 
@@ -64,7 +66,7 @@ export function stageLinkedImage(key: string, image: LinkedImage): boolean {
   if (images.length >= MAX_IMAGES) return false;
   const { url, mime, ...shown } = image;
   const uploaded = { url, mime, dim: `${image.width}x${image.height}` };
-  set(key, [...images, { ...shown, id: `img${++nextId}`, uploaded }]);
+  set(key, [...images, { ...shown, id: newId(), uploaded }]);
   return true;
 }
 
@@ -81,6 +83,12 @@ export function removeStagedImages(key: string, ids: string[]): void {
   const images = getStagedImages(key);
   for (const i of images) if (gone.has(i.id) && i.blob) URL.revokeObjectURL(i.preview);
   set(key, images.filter((i) => !gone.has(i.id)));
+}
+
+/** Swaps in a saved draft's pictures, with fresh thumbnails. */
+export function restoreStagedImages(key: string, images: StagedImage[]): void {
+  removeStagedImages(key, getStagedImages(key).map((i) => i.id));
+  set(key, images.map((i) => (i.blob ? { ...i, preview: URL.createObjectURL(i.blob) } : i)));
 }
 
 /** Alt text as published: tidy line breaks, and never cut through an emoji. */
