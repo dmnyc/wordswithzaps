@@ -239,6 +239,12 @@ html:root[data-theme="stealth"] .notification-filter.active {
     box-shadow: inset 0 0 0 1px var(--gold-edge);
 }
 
+html:root[data-theme="stealth"] .nc-drafts-count {
+    background: #17150c;
+    color: #ffd84d;
+    box-shadow: inset 0 0 0 1px var(--gold-edge);
+}
+
 html:root[data-theme="stealth"] :is(.menu-select, .nc-option) select {
     background: #0a0a0c;
 }

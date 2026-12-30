@@ -6,6 +6,7 @@ import BrandArt, { useBrandArtSrc } from "./BrandArt";
 import Modal from "./Modal";
 import UserAvatar from "./UserAvatar";
 import { loadListedKeys } from "../hooks/useListedKey";
+import { nameOf, useProfile } from "../hooks/useProfile";
 import { handleIn } from "../nostr/handle";
 import { buildInviteLink, shortLinkLabel } from "../utils/shareUrl";
 import "./Invite.css";
@@ -16,13 +17,19 @@ export interface Inviter {
   picture?: string;
 }
 
-/** Who sent the link: on the sign-in screen and when starting the game. */
-export function InviteFrom({ inviter }: { inviter: Inviter }) {
+/** Who sent the link: on the sign-in screen, when starting the game and after. */
+export function InviteFrom({
+  inviter,
+  text = "invited you to play",
+}: {
+  inviter: Inviter;
+  text?: string;
+}) {
   return (
     <div className="invite-from">
       <UserAvatar src={inviter.picture} alt="" className="invite-from-avatar" />
       <span className="invite-from-name">{inviter.name}</span>
-      <span className="invite-from-text">invited you to play</span>
+      <span className="invite-from-text">{text}</span>
     </div>
   );
 }
@@ -161,6 +168,70 @@ export function AcceptInviteModal({
         )}
         <button type="button" className="create-btn" onClick={onAccept} disabled={starting}>
           {starting ? "Starting your game…" : hasGame ? "Open your game" : "Start game"}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+/** Once their game is open: follow the person who sent the link. */
+export function FollowInviterModal({
+  inviter,
+  madeHere,
+  onClose,
+}: {
+  inviter: Inviter;
+  /** The account was just made here. */
+  madeHere: boolean;
+  onClose: (followed: boolean) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // The link may have opened its game before their profile arrived.
+  const profile = useProfile(inviter.pubkey);
+  const shown = {
+    ...inviter,
+    name: nameOf(profile) || inviter.name,
+    picture: profile?.picture ?? inviter.picture,
+  };
+  const follow = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { setFollowing } = await import("../nostr/listEdits");
+      await setFollowing(inviter.pubkey, true, { madeHere });
+      onClose(true);
+    } catch (err) {
+      console.error("Couldn't follow:", err);
+      setError(err instanceof Error ? err.message : "Couldn't update your follow list.");
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      open
+      ariaLabel={`Follow ${shown.name}`}
+      onClose={() => {
+        if (!busy) onClose(false);
+      }}
+    >
+      <div className="invite-body">
+        <InviteFrom inviter={shown} text="Follow them on Nostr?" />
+        {error && (
+          <p className="invite-error" role="alert">
+            {error}
+          </p>
+        )}
+        <button type="button" className="create-btn" onClick={() => void follow()} disabled={busy}>
+          {busy ? "Following…" : error ? "Try again" : "Follow"}
+        </button>
+        <button
+          type="button"
+          className="text-btn invite-copy"
+          onClick={() => onClose(false)}
+          disabled={busy}
+        >
+          Not now
         </button>
       </div>
     </Modal>
