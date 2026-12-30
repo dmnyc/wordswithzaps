@@ -102,12 +102,6 @@ export const NOSTR_WORD_GROUPS: Record<string, string[]> = {
 
 const BITCOIN_WORD_COUNT = Object.keys(BITCOIN_WORD_GROUPS).length;
 
-/**
- * Challenger levels 2–4 also need this many different opponents, so one second
- * account can't farm it. Index = level - 1.
- */
-export const CHALLENGER_MIN_OPPONENTS = [1, 3, 5, 10];
-
 /** A finished game counts toward Wordsmith and Challenger only with this many moves. */
 export const MIN_MOVES_FOR_FINISHED_GAME = 5;
 
@@ -139,14 +133,14 @@ export const PRIZE_FAMILIES: PrizeFamily[] = [
   {
     id: "challenger",
     name: "Challenger",
-    blurb: "Finish games against people.",
+    blurb: "Finish games against different people.",
     symbol: "glove",
     color: { c: "#e5486b", a: "#ff7aa0", b: "#ffad6b" },
     levels: tiered("challenger", "Challenger", [
-      [1, "Finish 1 game against a person."],
-      [10, "Finish 10 games against 3 or more people."],
-      [25, "Finish 25 games against 5 or more people."],
-      [50, "Finish 50 games against 10 or more people."],
+      [1, "Finish a game against a person."],
+      [3, "Finish games against 3 different people."],
+      [5, "Finish games against 5 different people."],
+      [10, "Finish games against 10 different people."],
     ]),
   },
   {

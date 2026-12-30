@@ -237,15 +237,30 @@ describe("computeProgress", () => {
     expect(p.wordsmith.level).toBe(1);
   });
 
-  it("needs different opponents for Challenger II and up", () => {
-    const sameOpponent = Array.from({ length: 10 }, () => game(5));
-    expect(computeProgress(ledgerOf(sameOpponent), LAUNCH).challenger).toMatchObject({
-      value: 10,
-      level: 1,
-      opponents: 1,
-    });
-    const three = sameOpponent.map((g, i) => ({ ...g, opponent: `opp${i % 3}` }));
-    expect(computeProgress(ledgerOf(three), LAUNCH).challenger.level).toBe(2);
+  it("counts games for Wordsmith and different people for Challenger", () => {
+    const sameOpponent = Array.from({ length: 100 }, () => game(5));
+    const same = computeProgress(ledgerOf(sameOpponent), LAUNCH);
+    expect(same.wordsmith).toMatchObject({ value: 100, level: 4 });
+    expect(same.challenger).toMatchObject({ value: 1, level: 1 });
+
+    const levelWith = (people: number) =>
+      computeProgress(
+        ledgerOf(Array.from({ length: people }, (_, i) => game(5, { opponent: `opp${i}` }))),
+        LAUNCH,
+      ).challenger.level;
+    expect([0, 1, 2, 3, 4, 5, 9, 10].map(levelWith)).toEqual([0, 1, 1, 2, 2, 3, 3, 4]);
+  });
+
+  it("needs a finished game with a person for Challenger", () => {
+    const p = computeProgress(
+      ledgerOf([
+        game(5, { opponent: "a" }),
+        game(4, { opponent: "b" }),
+        game(6, { opponent: "c", finish: "resigned", outcome: "lost" }),
+      ]),
+      LAUNCH,
+    );
+    expect(p.challenger.value).toBe(1);
   });
 
   it("counts games against the computer only for Get Good", () => {
@@ -313,7 +328,7 @@ describe("awarding", () => {
   it("awards levels in order, once, and marks them unseen", () => {
     const l = ledgerOf(Array.from({ length: 10 }, (_, i) => game(5, { opponent: `o${i}` })));
     const first = awardPrizes(l, 2000, LAUNCH);
-    expect(first.awarded).toEqual(expect.arrayContaining(["wordsmith-1", "wordsmith-2", "challenger-1", "challenger-2"]));
+    expect(first.awarded).toEqual(expect.arrayContaining(["wordsmith-1", "wordsmith-2", "challenger-1", "challenger-4"]));
     expect(first.awarded).not.toContain("wordsmith-3");
     expect(first.ledger.unseen).toEqual(first.awarded);
     expect(awardPrizes(first.ledger, 3000, LAUNCH).awarded).toEqual([]);
