@@ -39,7 +39,6 @@ interface GameOverModalProps {
   /** Games with people: start another one with this opponent. */
   onRematch?: () => void;
   rematchLabel?: string;
-  rematchBusy?: boolean;
   sharePreview?: string;
   myPicture?: string | null;
   opponentPicture?: string | null;
@@ -168,7 +167,6 @@ export function GameOverModal({
   onPlayAgain,
   onRematch,
   rematchLabel = "Rematch",
-  rematchBusy = false,
   sharePreview,
   myPicture,
   opponentPicture,
@@ -420,7 +418,6 @@ export function GameOverModal({
           disabled={
             isSending ||
             waitingForImage ||
-            rematchBusy ||
             (hasZap && customAmountInvalid)
           }
         >
@@ -436,7 +433,7 @@ export function GameOverModal({
           className="gameover-secondary-btn"
           type="button"
           onClick={hasAction ? onRematch : onClose}
-          disabled={isSending || rematchBusy}
+          disabled={isSending}
         >
           {hasAction ? rematchLabel : "Done"}
         </button>

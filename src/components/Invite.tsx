@@ -4,11 +4,14 @@ import { QRCodeSVG } from "qrcode.react";
 import { TbSend } from "react-icons/tb";
 import BrandArt, { useBrandArtSrc } from "./BrandArt";
 import Modal from "./Modal";
+import Nip05 from "./Nip05";
 import UserAvatar from "./UserAvatar";
 import { loadListedKeys } from "../hooks/useListedKey";
 import { nameOf, useProfile } from "../hooks/useProfile";
 import { handleIn } from "../nostr/handle";
+import { shortNpub } from "../utils/shortNpub";
 import { buildInviteLink, shortLinkLabel } from "../utils/shareUrl";
+import type { NostrProfile } from "../types/nostr";
 import "./Invite.css";
 
 export interface Inviter {
@@ -168,6 +171,63 @@ export function AcceptInviteModal({
         )}
         <button type="button" className="create-btn" onClick={onAccept} disabled={starting}>
           {starting ? "Starting your game…" : hasGame ? "Open your game" : "Start game"}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+/** A game about to start with someone who hasn't asked for one. */
+export interface NewGame {
+  opponent: NostrProfile;
+  /** Set for a rematch: the game that just ended. */
+  finishedGameId?: string;
+}
+
+/** The last look before a new game reaches the other player. */
+export function NewGameModal({
+  game: { opponent, finishedGameId },
+  starting,
+  error,
+  onStart,
+  onClose,
+}: {
+  game: NewGame;
+  starting: boolean;
+  error: string | null;
+  onStart: () => void;
+  onClose: () => void;
+}) {
+  const profile = useProfile(opponent.pubkey) ?? opponent;
+  const name = nameOf(profile);
+  const key = shortNpub(opponent.pubkey);
+  const close = () => {
+    if (!starting) onClose();
+  };
+  return (
+    <Modal open title={finishedGameId ? "Rematch" : "New game"} onClose={close}>
+      <div className="invite-body">
+        <UserAvatar src={profile.picture} alt="" className="invite-from-avatar" />
+        <span className="invite-from-name">{name || key}</span>
+        {/* Tells apart people with the same name. */}
+        {profile.nip05 ? (
+          <Nip05 address={profile.nip05} pubkey={opponent.pubkey} className="new-game-id" />
+        ) : (
+          name && <span className="new-game-id">{key}</span>
+        )}
+        <p className="new-game-text">
+          <span>This invites them to play.</span> <span>You go first.</span>
+        </p>
+        {error && (
+          <p className="invite-error" role="alert">
+            {error}
+          </p>
+        )}
+        <button type="button" className="create-btn" onClick={onStart} disabled={starting}>
+          {starting ? "Starting…" : error ? "Try again" : "Start game"}
+        </button>
+        <button type="button" className="text-btn invite-copy" onClick={close} disabled={starting}>
+          Cancel
         </button>
       </div>
     </Modal>

@@ -1,5 +1,4 @@
 import { useState, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { useGame } from "../hooks/useGame";
 import { useUserGames } from "../hooks/useUserGames";
 import { getCurrentUser } from "../nostr/client";
 import {
@@ -34,7 +33,6 @@ import UpdatePrompt from "./UpdatePrompt";
 import PrizeTilesCard from "./PrizeTilesCard";
 import type { PracticeDifficulty } from "../prizes/ledger";
 import type { PracticeSessionData } from "../practice/practiceStore";
-import Nip05 from "./Nip05";
 import UserAvatar from "./UserAvatar";
 import {
   canDeclareAbandoned,
@@ -61,7 +59,6 @@ import {
   recordUserNudge,
   subscribeToNudgeCooldowns,
 } from "../stores/nudgeCooldownStore";
-import { playSound } from "../sounds/player";
 import "./Lobby.css";
 import {
   PaymentUnconfirmedError,
@@ -69,15 +66,16 @@ import {
   showZapError,
   type ShowToast,
 } from "../wallet/paymentOutcome";
-import { OWN_GAME_ERROR } from "../utils/otherPlayer";
 import { gameOfCode } from "../utils/gameCode";
 import { shortNpub } from "../utils/shortNpub";
 import { buildGameLink, gameIdOfLink } from "../utils/shareUrl";
 
 interface LobbyProps {
   onGameStart: (gameId: string, opponentPubkey: string) => void;
+  /** Ask before starting a game with this person. */
+  onNewGame: (opponent: NostrProfile) => void;
   /** Start another game with a finished game's opponent. */
-  onRematch?: (finishedGameId: string, opponentPubkey: string) => Promise<void>;
+  onRematch?: (finishedGameId: string, opponentPubkey: string) => void;
   onStartPractice?: (difficulty: PracticeDifficulty) => void;
   onResumePractice?: (session: PracticeSessionData) => void;
   onToast?: ShowToast;
@@ -95,6 +93,7 @@ interface LobbyProps {
 
 export function Lobby({
   onGameStart,
+  onNewGame,
   onRematch,
   onStartPractice,
   onResumePractice,
@@ -108,9 +107,6 @@ export function Lobby({
   onOpenPrizeTiles,
 }: LobbyProps) {
   const [opponentInput, setOpponentInput] = useState("");
-  const [selectedOpponent, setSelectedOpponent] = useState<NostrProfile | null>(
-    null,
-  );
   // The wallet prompt can be closed for good; the nav bar's "Set up" button
   // still opens wallet setup.
   const [walletPromptDismissed, setWalletPromptDismissed] = useState(() => {
@@ -134,8 +130,6 @@ export function Lobby({
   const [joinOpponent, setJoinOpponent] = useState("");
   const [showJoinForm, setShowJoinForm] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
-  const [isCreating, setIsCreating] = useState(false);
-  const [rematchingId, setRematchingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showEndedGames, setShowEndedGames] = useState(false);
   const [showGameSearch, setShowGameSearch] = useState(false);
@@ -161,7 +155,6 @@ export function Lobby({
 
   // Suggested opponents arrive with 2.0; testers have them now.
   const newLook = useNewLook();
-  const { createGame } = useGame();
   const {
     games,
     isLoading: isLoadingGames,
@@ -207,41 +200,6 @@ export function Lobby({
     if (!user?.pubkey) return;
     loadGames();
   }, [user?.pubkey, loadGames]);
-
-  const handleOpponentSelect = (profile: NostrProfile) => {
-    setSelectedOpponent(profile);
-    setError(null);
-  };
-
-  const typedOwnKey =
-    !selectedOpponent && !!user?.pubkey && normalizePubkey(opponentInput.trim()) === user.pubkey;
-
-  const handleCreateGame = useCallback(async () => {
-    const pubkey =
-      selectedOpponent?.pubkey || normalizePubkey(opponentInput) || "";
-    if (!pubkey) {
-      setError("Select an opponent or enter a valid npub");
-      return;
-    }
-
-    if (pubkey === user?.pubkey) {
-      setError(OWN_GAME_ERROR);
-      return;
-    }
-
-    setIsCreating(true);
-    setError(null);
-
-    try {
-      const gameId = await createGame(pubkey);
-      playSound("gameStart");
-      onGameStart(gameId, pubkey);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create game");
-    } finally {
-      setIsCreating(false);
-    }
-  }, [opponentInput, selectedOpponent, user?.pubkey, createGame, onGameStart]);
 
   const handleJoinGame = useCallback(() => {
     if (!joinGameId.trim() || !joinOpponent.trim()) {
@@ -565,16 +523,12 @@ export function Lobby({
           <button
             className="rematch-btn"
             type="button"
-            disabled={rematchingId !== null}
             onClick={(e) => {
               e.stopPropagation();
-              setRematchingId(game.gameId);
-              void onRematch(game.gameId, opponentPubkey).finally(() =>
-                setRematchingId(null),
-              );
+              onRematch(game.gameId, opponentPubkey);
             }}
           >
-            {rematchingId === game.gameId ? "Starting…" : "Rematch"}
+            Rematch
           </button>
         )}
 
@@ -891,59 +845,14 @@ export function Lobby({
           value={opponentInput}
           onChange={(val) => {
             setOpponentInput(val);
-            if (selectedOpponent) setSelectedOpponent(null);
             if (error) setError(null);
           }}
-          onSelect={handleOpponentSelect}
+          onSelect={onNewGame}
           ownPubkey={user?.pubkey}
           suggest={newLook}
         />
 
-        {selectedOpponent && (
-          <div className="selected-opponent">
-            <UserAvatar
-              src={selectedOpponent.picture}
-              alt=""
-              className="opponent-avatar"
-            />
-            <div className="selected-opponent-info">
-              <div className="selected-opponent-name">
-                {selectedOpponent.displayName ||
-                  selectedOpponent.name ||
-                  "Anonymous"}
-              </div>
-              {selectedOpponent.nip05 && (
-                <Nip05
-                  address={selectedOpponent.nip05}
-                  pubkey={selectedOpponent.pubkey}
-                  className="selected-opponent-nip05"
-                />
-              )}
-            </div>
-            <button
-              className="clear-btn"
-              onClick={() => {
-                setSelectedOpponent(null);
-                setOpponentInput("");
-              }}
-            >
-              Clear
-            </button>
-          </div>
-        )}
-
-        {/* Only once there's someone to play, so your games sit higher. */}
-        {(selectedOpponent || opponentInput.trim()) && !typedOwnKey && (
-          <button
-            className="create-btn"
-            onClick={handleCreateGame}
-            disabled={isCreating}
-          >
-            {isCreating ? "Creating..." : "Create Game"}
-          </button>
-        )}
-
-        {user?.pubkey && !selectedOpponent && !opponentInput.trim() && !showJoinForm && (
+        {user?.pubkey && !opponentInput.trim() && !showJoinForm && (
           <button
             type="button"
             className="invite-friend-btn"

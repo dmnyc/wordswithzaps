@@ -34,7 +34,14 @@ import { sendPayment } from "./wallet/walletManager";
 import { rebroadcastGame } from "./nostr/games";
 import { NostrSync } from "./nostr/NostrSync";
 import { findOpenGameWith, findStartedRematch } from "./utils/userGames";
-import { AcceptInviteModal, FollowInviterModal, InviteFriendModal, type Inviter } from "./components/Invite";
+import {
+  AcceptInviteModal,
+  FollowInviterModal,
+  InviteFriendModal,
+  NewGameModal,
+  type Inviter,
+  type NewGame,
+} from "./components/Invite";
 import { openNotifications } from "./stores/notificationStore";
 import { startSubscriptions, stopSubscriptions } from "./nostr/zapReceipts";
 import {
@@ -709,33 +716,62 @@ function App() {
     setScreen("game");
   };
 
-  // Also opens the rematch if the opponent got there first.
-  const rematchBusyRef = useRef(false);
-  const handleRematch = async (finishedGameId: string, opponentPubkey: string) => {
-    const pubkey = user?.pubkey;
-    if (!pubkey || rematchBusyRef.current) return;
+  // Someone who hasn't asked for a game gets one only after a second look.
+  const [newGame, setNewGame] = useState<NewGame | null>(null);
+  const [newGameStarting, setNewGameStarting] = useState(false);
+  const [newGameError, setNewGameError] = useState<string | null>(null);
+  const newGameBusyRef = useRef(false);
+  // Signed out or switched accounts: the question was for someone else.
+  useEffect(() => setNewGame(null), [user?.pubkey]);
+  const askNewGame = (game: NewGame) => {
+    setNewGameError(null);
+    setNewGame(game);
+  };
+
+  /** Open the rematch the opponent already started, if they did. */
+  const openStartedRematch = (finishedGameId: string, opponentPubkey: string): boolean => {
     const started = findStartedRematch(
       getUserGamesSnapshot().games,
       finishedGameId,
       opponentPubkey,
     );
-    if (started) {
-      handleGameStart(started.gameId, opponentPubkey);
+    if (started) handleGameStart(started.gameId, opponentPubkey);
+    return Boolean(started);
+  };
+
+  const handleRematch = (finishedGameId: string, opponentPubkey: string) => {
+    if (openStartedRematch(finishedGameId, opponentPubkey)) return;
+    askNewGame({ opponent: { pubkey: opponentPubkey }, finishedGameId });
+  };
+
+  const handleStartNewGame = async () => {
+    const pubkey = user?.pubkey;
+    if (!pubkey || !newGame || newGameBusyRef.current) return;
+    const { opponent, finishedGameId } = newGame;
+    // They may have started it while you were deciding.
+    if (finishedGameId && openStartedRematch(finishedGameId, opponent.pubkey)) {
+      setNewGame(null);
       return;
     }
-    rematchBusyRef.current = true;
+    newGameBusyRef.current = true;
+    setNewGameStarting(true);
+    setNewGameError(null);
     try {
-      const { gameId } = await NostrSync.createGame(pubkey, opponentPubkey);
+      const { gameId } = await NostrSync.createGame(pubkey, opponent.pubkey);
       // Signed out or switched accounts while the signer was answering.
-      if (getCurrentUser()?.pubkey !== pubkey) return;
-      handleGameStart(gameId, opponentPubkey);
+      if (getCurrentUser()?.pubkey !== pubkey) {
+        setNewGame(null);
+        return;
+      }
+      setNewGame(null);
+      handleGameStart(gameId, opponent.pubkey);
       playSound("gameStart");
-      showToast("Rematch started. You go first.", "success");
     } catch (err) {
-      console.error("Failed to start a rematch:", err);
-      showToast("Couldn't start the rematch. Try again.", "error");
+      console.error("Failed to start a game:", err);
+      setNewGameError("Couldn't start the game. Try again.");
     } finally {
-      rematchBusyRef.current = false;
+      newGameBusyRef.current = false;
+      setNewGameStarting(false);
     }
   };
 
@@ -977,6 +1013,7 @@ function App() {
           />
           <Lobby
             onGameStart={handleGameStart}
+            onNewGame={(opponent) => askNewGame({ opponent })}
             onRematch={handleRematch}
             onStartPractice={hasPrizesAndPractice ? handleStartPractice : undefined}
             onResumePractice={hasPrizesAndPractice ? handleResumePractice : undefined}
@@ -1171,6 +1208,16 @@ function App() {
           error={inviteError}
           onAccept={() => void handleAcceptInvite()}
           onClose={closeInvite}
+        />
+      )}
+
+      {newGame && isConnected && user && screen !== "login" && (
+        <NewGameModal
+          game={newGame}
+          starting={newGameStarting}
+          error={newGameError}
+          onStart={() => void handleStartNewGame()}
+          onClose={() => setNewGame(null)}
         />
       )}
 
