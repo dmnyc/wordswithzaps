@@ -1,0 +1,48 @@
+.link-card {
+    display: block;
+    max-width: 100%;
+    margin: 8px 0;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+    text-decoration: none;
+    white-space: normal;
+}
+
+.link-card:hover {
+    border-color: rgba(255, 255, 255, 0.24);
+}
+
+/* The whole picture, at the shape previews are made in. */
+.link-card-image {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1200 / 630;
+    object-fit: contain;
+    background: #000;
+}
+
+.link-card-text {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 10px 12px;
+    color: var(--text-muted, #9a9a9a);
+    font-size: 13px;
+    line-height: 1.4;
+    text-wrap: balance;
+}
+
+.link-card-text strong {
+    color: var(--text, #f5f5f5);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.link-card-url {
+    overflow: hidden;
+    color: #a7a1ff;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}

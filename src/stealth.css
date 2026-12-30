@@ -49,6 +49,10 @@ html:root[data-theme="stealth"]
     filter: grayscale(1) brightness(0.42);
 }
 
+html:root[data-theme="stealth"] .link-card-image {
+    filter: grayscale(1) brightness(0.5);
+}
+
 html:root[data-theme="stealth"] .invite-qr image {
     filter: grayscale(1);
 }

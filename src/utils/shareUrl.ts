@@ -70,6 +70,17 @@ export function gameIdOfLink(url: string): string | null {
   }
 }
 
+/** The path and query of a link to this site, or null for any other link. */
+export function sitePathOf(url: string): string | null {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" || !PUBLIC_HOSTS.has(u.host.toLowerCase())) return null;
+    return u.pathname + u.search;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * A link as people read it: the site without "www.", then as much of the
  * path and query as fits, ending in "…" when cut. The full address stays in

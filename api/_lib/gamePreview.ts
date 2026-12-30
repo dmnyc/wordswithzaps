@@ -68,6 +68,15 @@ export function isPreviewBot(userAgent: string | null | undefined): boolean {
   return !!userAgent && PREVIEW_BOT_RE.test(userAgent);
 }
 
+/**
+ * Whether a request is for a link preview. Web clients and extensions fetch the
+ * page with the reader's own browser, so it looks like a player's. But a browser
+ * marks a page being opened as a "document", and one a script reads as "empty".
+ */
+export function wantsPreview(headers: Headers): boolean {
+  return headers.get("sec-fetch-dest") === "empty" || isPreviewBot(headers.get("user-agent"));
+}
+
 /** The game a link opens, or null when there is none or it looks malformed. */
 export function gameIdFromUrl(url: string | URL): string | null {
   try {
@@ -284,7 +293,7 @@ export function injectInvitePreview(
 
 /** The same for `/with`, where someone signs in to invite a friend. */
 export function injectNewInvitePreview(html: string, pageUrl: string): string {
-  const title = "Invite a friend to Words With Zaps";
+  const title = "Share Words With Zaps with a friend";
   return setInviteTags(html, pageUrl, "", title, "Sign in and get your own invite link.");
 }
 

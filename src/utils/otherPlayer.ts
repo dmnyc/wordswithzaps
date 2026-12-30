@@ -10,3 +10,5 @@ export function otherPlayer(
   if (!myPubkey || !players.includes(myPubkey)) return undefined;
   return players.find((pubkey) => pubkey && pubkey !== myPubkey);
 }
+
+export const OWN_GAME_ERROR = "That's you. Pick someone else to play.";
