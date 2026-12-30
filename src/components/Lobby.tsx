@@ -51,6 +51,7 @@ import {
 import { declareGameAbandoned } from "../nostr/abandonGame";
 import { Modal } from "./Modal";
 import { useWallet } from "../hooks/useWallet";
+import { useNewLook } from "../settings/newLook";
 import { isGameDismissed, addDismissedGame } from "../settings/appSettings";
 import {
   clearUserNudge,
@@ -158,6 +159,8 @@ export function Lobby({
   } | null>(null);
   const gameSearchInputRef = useRef<HTMLInputElement>(null);
 
+  // Suggested opponents arrive with 2.0; testers have them now.
+  const newLook = useNewLook();
   const { createGame } = useGame();
   const {
     games,
@@ -893,6 +896,7 @@ export function Lobby({
           }}
           onSelect={handleOpponentSelect}
           ownPubkey={user?.pubkey}
+          suggest={newLook}
         />
 
         {selectedOpponent && (
