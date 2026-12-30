@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { NostrProfile } from "../types/nostr";
 import { normalizePubkey, searchProfiles } from "../nostr/profiles";
+import { shortNpub } from "../utils/shortNpub";
 import { ZTileLoader } from "./ZTileLoader";
 import Nip05 from "./Nip05";
 import UserAvatar from "./UserAvatar";
@@ -96,9 +97,6 @@ export function OpponentSearch({
 
   const getDisplayName = (profile: NostrProfile) =>
     profile.displayName || profile.name || "Anonymous";
-
-  const getTruncatedPubkey = (pubkey: string) =>
-    `${pubkey.slice(0, 8)}...${pubkey.slice(-8)}`;
 
   const handleSelect = (profile: NostrProfile) => {
     onSelect(profile);
@@ -217,7 +215,7 @@ export function OpponentSearch({
                     />
                   )}
                   <div className="opponent-search-pubkey">
-                    {getTruncatedPubkey(profile.pubkey)}
+                    {shortNpub(profile.pubkey)}
                   </div>
                 </div>
               </button>

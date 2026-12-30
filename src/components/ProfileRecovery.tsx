@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { nip19, type Event } from "nostr-tools";
+import { type Event } from "nostr-tools";
 import {
   restoreVersion,
   scanOlderVersions,
@@ -16,6 +16,7 @@ import {
   type LazarusCandidate,
   type LazarusKind,
 } from "../nostr/lazarus/versions";
+import { shortNpub } from "../utils/shortNpub";
 import { fetchFollowProfiles } from "../nostr/followProfiles";
 import Shimmer from "./motion/Shimmer";
 import UserAvatar from "./UserAvatar";
@@ -60,15 +61,6 @@ const formatDate = (seconds: number) =>
 
 const messageOf = (err: unknown) =>
   err instanceof Error ? err.message : "Something went wrong";
-
-function shortNpub(pubkey: string): string {
-  try {
-    const npub = nip19.npubEncode(pubkey);
-    return `${npub.slice(0, 12)}...${npub.slice(-6)}`;
-  } catch {
-    return pubkey.slice(0, 12);
-  }
-}
 
 function profileName(event: Event): string {
   const fields = profileFieldsOf(event);

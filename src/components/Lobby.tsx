@@ -68,6 +68,7 @@ import {
   type ShowToast,
 } from "../wallet/paymentOutcome";
 import { gameOfCode } from "../utils/gameCode";
+import { shortNpub } from "../utils/shortNpub";
 import { buildGameLink, gameIdOfLink } from "../utils/shareUrl";
 
 interface LobbyProps {
@@ -252,7 +253,7 @@ export function Lobby({
 
   const getOpponentName = (pubkey: string) => {
     const profile = profiles[pubkey];
-    return profile?.displayName || profile?.name || pubkey.slice(0, 8) + "...";
+    return profile?.displayName || profile?.name || shortNpub(pubkey);
   };
 
   const getOpponentPicture = (pubkey: string) => profiles[pubkey]?.picture;

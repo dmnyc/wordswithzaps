@@ -7,14 +7,22 @@
     },
     {
       "source": "/dictionaries/wwzwords1.txt",
-      "destination": "/assets/wwzwords1-BZMizeu8.txt"
+      "destination": "/assets/wwzwords1-yPFcBvc3.txt"
     },
     {
       "source": "/assets/wwzwords1-:old.txt",
-      "destination": "/assets/wwzwords1-BZMizeu8.txt"
+      "destination": "/assets/wwzwords1-yPFcBvc3.txt"
     },
     {
       "source": "/g/:code",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/with",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/with/",
       "destination": "/index.html"
     },
     {

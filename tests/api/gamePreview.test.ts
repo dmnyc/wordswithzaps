@@ -7,6 +7,7 @@ import {
   gamePlayers,
   injectGamePreview,
   injectInvitePreview,
+  injectNewInvitePreview,
   inviterName,
   isPreviewBot,
   pickGamePreview,
@@ -230,6 +231,14 @@ describe("invite previews", () => {
       expect(out).toContain(`<meta property="og:${key}" content="${value}" />`);
       expect(out).toContain(`<meta name="twitter:${key}" content="${value}" />`);
     }
+    expect(out).not.toContain("wwz_social_image.png");
+  });
+
+  it("gives the page for making an invite its own title", () => {
+    const out = injectNewInvitePreview(INDEX, "https://wordswithzaps.top/with");
+    expect(out).toContain('<meta property="og:title" content="Invite a friend to Words With Zaps" />');
+    expect(out).toContain('<meta property="og:url" content="https://wordswithzaps.top/with" />');
+    expect(out).toContain('<meta property="og:image" content="https://wordswithzaps.top/api/invite-image?with=" />');
     expect(out).not.toContain("wwz_social_image.png");
   });
 });

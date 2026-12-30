@@ -45,8 +45,8 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { nip19 } from "nostr-tools";
 import type { NostrProfile } from "../types/nostr";
+import { shortNpub } from "../utils/shortNpub";
 import { fetchProfile, getCachedProfile, searchProfilesRanked } from "../nostr/profiles";
 import { ensureFollowProfiles, searchFollowProfiles } from "../nostr/followProfiles";
 import { getModeration, subscribeToModeration } from "../stores/moderationStore";
@@ -105,15 +105,6 @@ function readDraft(draftKey: string): string {
     return encodeMentions(text, picked);
   } catch {
     return text;
-  }
-}
-
-function shortNpub(pubkey: string): string {
-  try {
-    const npub = nip19.npubEncode(pubkey);
-    return `${npub.slice(0, 10)}…${npub.slice(-4)}`;
-  } catch {
-    return pubkey.slice(0, 8);
   }
 }
 

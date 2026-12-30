@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { fetchProfile } from "../nostr/profiles";
 import { isComputerPlayerId } from "../practice/practiceStore";
 import type { NostrProfile } from "../types/nostr";
+import { shortNpub } from "../utils/shortNpub";
 import GameActions, { type GameActionsProps } from "./GameActions";
 import PlayerProfileModal from "./PlayerProfileModal";
 import UserAvatar from "./UserAvatar";
@@ -33,11 +34,6 @@ interface ScoreBoardProps extends GameActionsProps {
   onOpenWalletSettings?: () => void;
   /** Set while the board is zoomed in. */
   onZoomOut?: () => void;
-}
-
-function truncatePubkey(pubkey: string): string {
-  if (pubkey.length <= 10) return pubkey;
-  return `${pubkey.slice(0, 6)}…${pubkey.slice(-4)}`;
 }
 
 export function ScoreBoard({
@@ -111,7 +107,7 @@ export function ScoreBoard({
     if (pubkey === currentUserPubkey) return "You";
     if (isComputerPlayerId(pubkey)) return practiceOpponentLabel || "Computer";
     const profile = profiles[pubkey];
-    return profile?.displayName || profile?.name || truncatePubkey(pubkey);
+    return profile?.displayName || profile?.name || shortNpub(pubkey);
   };
 
   const renderPlayerName = (pubkey: string) => {
