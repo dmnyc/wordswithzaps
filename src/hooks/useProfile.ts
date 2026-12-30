@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { nip19 } from "nostr-tools";
 import type { NostrProfile } from "../types/nostr";
 import { fetchProfile, getCachedProfile } from "../nostr/profiles";
 
@@ -22,7 +21,4 @@ export function useProfile(pubkey: string): NostrProfile | null {
 
 export const nameOf = (p: NostrProfile | null | undefined) => p?.displayName || p?.name;
 
-export function shortNpub(pubkey: string): string {
-  const npub = nip19.npubEncode(pubkey);
-  return `${npub.slice(0, 14)}…${npub.slice(-6)}`;
-}
+export { shortNpub } from "../utils/shortNpub";

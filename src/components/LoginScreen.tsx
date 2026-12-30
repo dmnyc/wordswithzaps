@@ -79,6 +79,8 @@ interface LoginScreenProps {
   onConnected: (newAccount?: boolean) => void;
   /** Who sent the invite link this was opened from. */
   inviter?: Inviter | null;
+  /** They came to invite someone, so signing in comes first. */
+  inviting?: boolean;
   user: NDKUser | null;
   isConnecting: boolean;
   error: string | null;
@@ -97,6 +99,7 @@ interface LoginScreenProps {
 export function LoginScreen({
   onConnected,
   inviter,
+  inviting = false,
   user,
   isConnecting,
   error,
@@ -467,7 +470,7 @@ export function LoginScreen({
   const createAccountBlock = (
     <div className="login-new-user">
       <button
-        className="login-btn login-create-cta"
+        className={`${inviting ? "login-btn-secondary" : "login-btn"} login-create-cta`}
         onClick={startCreateAccount}
         disabled={isConnecting}
       >
@@ -476,20 +479,23 @@ export function LoginScreen({
       {anonymousError && view === "main" && (
         <div className="login-error">{anonymousError}</div>
       )}
-      <button
-        type="button"
-        className="login-btn-secondary login-anonymous-cta"
-        onClick={() =>
-          savedAnonymous ? void handlePlayAnonymously(savedAnonymous) : startAnonymous()
-        }
-        disabled={isConnecting || startingAnonymous}
-      >
-        {startingAnonymous
-          ? "Starting..."
-          : savedAnonymous
-            ? `Continue as ${savedAnonymous.name}`
-            : "Play anonymously"}
-      </button>
+      {/* An invite link needs an account that outlives this browser. */}
+      {!inviting && (
+        <button
+          type="button"
+          className="login-btn-secondary login-anonymous-cta"
+          onClick={() =>
+            savedAnonymous ? void handlePlayAnonymously(savedAnonymous) : startAnonymous()
+          }
+          disabled={isConnecting || startingAnonymous}
+        >
+          {startingAnonymous
+            ? "Starting..."
+            : savedAnonymous
+              ? `Continue as ${savedAnonymous.name}`
+              : "Play anonymously"}
+        </button>
+      )}
     </div>
   );
 
@@ -580,7 +586,9 @@ export function LoginScreen({
         {inviter ? (
           <InviteFrom inviter={inviter} />
         ) : (
-          <p className="login-subtitle">A P2P Crossword Game on Nostr</p>
+          <p className="login-subtitle">
+            {inviting ? "Sign in to invite a friend" : "A P2P Crossword Game on Nostr"}
+          </p>
         )}
 
         {visibleError && <div className="login-error">{visibleError}</div>}
@@ -645,11 +653,14 @@ export function LoginScreen({
               </div>
             ) : (
               <>
-                {createAccountBlock}
-
-                <div className="login-divider">
-                  <span>Already on Nostr? Sign in</span>
-                </div>
+                {!inviting && (
+                  <>
+                    {createAccountBlock}
+                    <div className="login-divider">
+                      <span>Already on Nostr? Sign in</span>
+                    </div>
+                  </>
+                )}
 
                 {signerEnv.preferRemoteSigner ? (
                   <>
@@ -664,6 +675,15 @@ export function LoginScreen({
                 )}
 
                 {keySignInDetails}
+
+                {inviting && (
+                  <>
+                    <div className="login-divider">
+                      <span>New to Nostr?</span>
+                    </div>
+                    {createAccountBlock}
+                  </>
+                )}
               </>
             )}
           </div>

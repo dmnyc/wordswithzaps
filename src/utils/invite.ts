@@ -14,6 +14,11 @@ export function isInvitePath(pathname: string): boolean {
   return pathname === "/with" || pathname.startsWith("/with/");
 }
 
+/** Whether a path is the page for making an invite: `/with`, naming nobody. */
+export function isNewInvitePath(pathname: string): boolean {
+  return /^\/with\/?$/.test(pathname);
+}
+
 /** Who an invite link names, as written in it, or null. */
 export function inviterInUrl(url: URL): string | null {
   const who = url.pathname.match(INVITE_PATH_RE)?.[1];

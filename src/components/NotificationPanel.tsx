@@ -23,6 +23,7 @@ import {
 } from "../utils/notificationGroups";
 import { getUserGamesSnapshot, subscribeUserGames } from "../stores/userGamesStore";
 import { isMutedNotification } from "../utils/mute";
+import { shortNpub } from "../utils/shortNpub";
 import { getModeration, subscribeToModeration } from "../stores/moderationStore";
 import { imageAlts, isBlockLink, splitNoteContent, trimAroundBlocks } from "../utils/noteContent";
 import UserAvatar from "./UserAvatar";
@@ -81,10 +82,6 @@ function formatTime(timestamp: number): string {
     hour: "numeric",
     minute: "2-digit",
   });
-}
-
-function shortKey(pubkey: string): string {
-  return pubkey.slice(0, 8) + "…";
 }
 
 export default function NotificationPanel({
@@ -242,7 +239,7 @@ export default function NotificationPanel({
   const nameFor = (pubkey: string) => {
     if (pubkey === myPubkey) return "you";
     const p = profiles.get(pubkey);
-    return p?.displayName || p?.name || shortKey(pubkey);
+    return p?.displayName || p?.name || shortNpub(pubkey);
   };
 
   const openGame = (gameId: string, options?: OpenGameOptions) => {

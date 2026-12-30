@@ -9,8 +9,8 @@ import {
 } from "react";
 import { gameOfUrl, isGamePath } from "./utils/gameCode";
 import { addressFor } from "./utils/shareUrl";
-import { inviterInUrl, isInvitePath, keyOfName, keyOfNpub } from "./utils/invite";
-import { nip19 } from "nostr-tools";
+import { inviterInUrl, isInvitePath, isNewInvitePath, keyOfName, keyOfNpub } from "./utils/invite";
+import { shortNpub } from "./utils/shortNpub";
 import { useNostr } from "./hooks/useNostr";
 import { useWallet } from "./hooks/useWallet";
 import { loadWordList } from "./engine/loadWordList";
@@ -34,7 +34,7 @@ import { sendPayment } from "./wallet/walletManager";
 import { rebroadcastGame } from "./nostr/games";
 import { NostrSync } from "./nostr/NostrSync";
 import { findOpenGameWith, findStartedRematch } from "./utils/userGames";
-import { AcceptInviteModal, type Inviter } from "./components/Invite";
+import { AcceptInviteModal, InviteFriendModal, type Inviter } from "./components/Invite";
 import { openNotifications } from "./stores/notificationStore";
 import { startSubscriptions, stopSubscriptions } from "./nostr/zapReceipts";
 import {
@@ -115,15 +115,6 @@ interface GameSession {
   threadRequest?: ThreadRequest;
 }
 
-function truncateNpub(pk: string): string {
-  try {
-    const np = nip19.npubEncode(pk);
-    return np.slice(0, 12) + "…" + np.slice(-4);
-  } catch {
-    return pk.slice(0, 12) + "…";
-  }
-}
-
 function buildMismatchMessage(playerLabels: string[], me: string): string {
   const between =
     playerLabels.length === 2
@@ -146,6 +137,8 @@ function App() {
     threadRequest?: ThreadRequest;
   } | null>(null);
   const [prefillError, setPrefillError] = useState<string | null>(null);
+  // Opened at `/with`: sign in, then straight to their own invite.
+  const [inviting, setInviting] = useState(() => isNewInvitePath(window.location.pathname));
   // Who sent the invite link this was opened from, until its game is open.
   const [inviter, setInviter] = useState<Inviter | null>(null);
   const [inviteStartsItself, setInviteStartsItself] = useState(false);
@@ -391,7 +384,7 @@ function App() {
       // The connection is up a moment before the hook has the user.
       const pubkey = user?.pubkey ?? getCurrentUser()?.pubkey;
       const saved = pubkey ? loadPracticeSession(pubkey) : null;
-      if (pubkey && saved?.inGame && saved.state.meta.status === "active") {
+      if (!inviting && pubkey && saved?.inGame && saved.state.meta.status === "active") {
         // Back to the Practice game they were in, once the user is here.
         if (!user && (!EARLY_ACCESS || wasListed(pubkey))) return;
         if (hasPrizesAndPractice) {
@@ -407,7 +400,7 @@ function App() {
       }
       setScreen("lobby");
     }
-  }, [isConnected, screen, prefillGameId, introOver, user?.pubkey, hasPrizesAndPractice]);
+  }, [isConnected, screen, prefillGameId, introOver, user?.pubkey, hasPrizesAndPractice, inviting]);
 
   // Taken off the list in the middle of a Practice game: back to the lobby.
   const inPractice = gameSession?.mode === "practice";
@@ -489,7 +482,7 @@ function App() {
   // An invite link: find out who sent it, then show their profile once it's in.
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (!isInvitePath(url.pathname)) return;
+    if (!isInvitePath(url.pathname) || isNewInvitePath(url.pathname)) return;
     const who = inviterInUrl(url);
     const broken = () => {
       setPrefillError("That invite link isn't complete.");
@@ -571,11 +564,11 @@ function App() {
 
         if (!meta.players.includes(user.pubkey)) {
           if (canceled) return;
-          const initialLabels = meta.players.map(truncateNpub);
+          const initialLabels = meta.players.map(shortNpub);
           setPrefillGameId(null);
           setPrefillHintPubkey(null);
           setPrefillError(
-            buildMismatchMessage(initialLabels, truncateNpub(user.pubkey)),
+            buildMismatchMessage(initialLabels, shortNpub(user.pubkey)),
           );
           window.history.replaceState({}, "", addressFor(null, window.location.href));
           setScreen("lobby");
@@ -641,7 +634,7 @@ function App() {
       const labelFor = (
         pk: string,
         profile: { displayName?: string; name?: string } | null,
-      ) => profile?.displayName || profile?.name || truncateNpub(pk);
+      ) => profile?.displayName || profile?.name || shortNpub(pk);
       const playerProfiles = profiles.slice(0, players.length);
       const myProfile = profiles[profiles.length - 1];
       const enrichedLabels = players.map((pk, i) =>
@@ -736,6 +729,11 @@ function App() {
     } finally {
       rematchBusyRef.current = false;
     }
+  };
+
+  const closeNewInvite = () => {
+    setInviting(false);
+    window.history.replaceState({}, "", addressFor(null, window.location.href));
   };
 
   const closeInvite = () => {
@@ -909,6 +907,7 @@ function App() {
         <LoginScreen
           onConnected={handleConnected}
           inviter={inviter}
+          inviting={inviting}
           user={user}
           isConnecting={isConnecting}
           error={error}
@@ -1133,6 +1132,14 @@ function App() {
           />
         )}
       </Suspense>
+
+      {isConnected && user && (
+        <InviteFriendModal
+          open={inviting && screen === "lobby"}
+          pubkey={user.pubkey}
+          onClose={closeNewInvite}
+        />
+      )}
 
       {inviter && isConnected && user && user.pubkey !== inviter.pubkey && screen !== "login" && (
         <AcceptInviteModal

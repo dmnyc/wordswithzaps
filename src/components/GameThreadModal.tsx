@@ -1,6 +1,6 @@
+import { shortNpub } from "../utils/shortNpub";
 import { prefersCalm } from "../utils/calm";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { nip19 } from "nostr-tools";
 import {
   TbBolt,
   TbBoltFilled,
@@ -101,15 +101,6 @@ function formatWhen(createdAt: number): string {
   if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
   if (diff < 86400 * 7) return `${Math.floor(diff / 86400)}d ago`;
   return new Date(createdAt * 1000).toLocaleDateString();
-}
-
-function shortNpub(pubkey: string): string {
-  try {
-    const npub = nip19.npubEncode(pubkey);
-    return `${npub.slice(0, 10)}…${npub.slice(-4)}`;
-  } catch {
-    return `${pubkey.slice(0, 8)}…`;
-  }
 }
 
 export function GameThreadModal({

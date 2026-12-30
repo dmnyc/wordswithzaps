@@ -16,6 +16,7 @@
  * them.
  */
 import { nip19 } from "nostr-tools";
+import { shortNpub } from "../utils/shortNpub";
 
 // ---- reading the editor ----
 
@@ -348,11 +349,6 @@ export interface MentionEditor {
   setPlaceholder: (placeholder: string) => void;
   destroy: () => void;
 }
-
-const shortNpub = (pubkey: string) => {
-  const npub = nip19.npubEncode(pubkey);
-  return `${npub.slice(0, 10)}…${npub.slice(-4)}`;
-};
 
 export function createMentionEditor(
   editor: HTMLElement,

@@ -4,6 +4,7 @@ import {
   inviteCodeFor,
   inviterInUrl,
   isInvitePath,
+  isNewInvitePath,
   keyOfName,
   keyOfNpub,
 } from "../../src/utils/invite";
@@ -41,6 +42,14 @@ describe("invite links", () => {
     expect(keyOfNpub(NPUB.slice(0, -1))).toBeNull();
     expect(isInvitePath("/with/")).toBe(true);
     expect(isInvitePath("/without")).toBe(false);
+  });
+
+  it("knows the page for making an invite from an invite", () => {
+    expect(isNewInvitePath("/with")).toBe(true);
+    expect(isNewInvitePath("/with/")).toBe(true);
+    expect(isNewInvitePath("/with/theo")).toBe(false);
+    expect(isNewInvitePath("/without")).toBe(false);
+    expect(addressFor(null, at("/with").href)).toBe("https://www.wordswithzaps.top/");
   });
 
   it("leaves the address bar once the game or the lobby is open", () => {
