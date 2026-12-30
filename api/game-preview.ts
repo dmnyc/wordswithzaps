@@ -13,6 +13,7 @@ import {
   gameIdFromUrl,
   SITE_ORIGIN,
   injectInvitePreview,
+  injectNewInvitePreview,
   gamePageUrl,
   gamePlayers,
   injectGamePreview,
@@ -71,6 +72,11 @@ function html(body: string, cache: string): Response {
 export async function GET(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const who = url.searchParams.get("with");
+  if (who === "") {
+    const pageUrl = `${SITE_ORIGIN}/with`;
+    const page = (await loadIndexHtml(url.origin)) ?? fallbackHtml(pageUrl);
+    return html(injectNewInvitePreview(page, pageUrl), FOUND_CACHE);
+  }
   if (who) {
     const pageUrl = `${SITE_ORIGIN}/with/${encodeURIComponent(who)}`;
     const [index, name] = await Promise.all([

@@ -14,7 +14,7 @@
 
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
-import { nip19 } from "nostr-tools";
+import { shortNpub } from "../utils/shortNpub";
 import { fetchEvents, getDiscoveryRelayUrls } from "../nostr/client";
 import { gameAddressOf, gameIdFromAddress } from "../nostr/threadReply";
 import { readZapRequest } from "../nostr/zapRequest";
@@ -610,15 +610,6 @@ export async function enrichTransactionsWithZapReceipts(
 }
 
 // --- Display name & handle formatting ---
-
-export function shortNpub(pubkey: string): string {
-  try {
-    const npub = nip19.npubEncode(pubkey);
-    return `${npub.slice(0, 10)}…${npub.slice(-4)}`;
-  } catch {
-    return `${pubkey.slice(0, 8)}…`;
-  }
-}
 
 /**
  * Format a Nostr counterparty's display name and secondary handle (`nip05` or `@name`).

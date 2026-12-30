@@ -1,4 +1,4 @@
-/** The picture in an invite link's preview: the site's tiles and who sent it. */
+/** The picture in an invite link's preview: the site's tiles over two lines of text. */
 import { ImageResponse } from "@vercel/og";
 import { createElement as h } from "react";
 
@@ -17,7 +17,11 @@ export function nameSize(name: string): number {
   return Math.round(Math.max(44, Math.min(76, 1080 / emsOf(name))));
 }
 
-export function inviteImage(name: string, background: string, font: ArrayBuffer): ImageResponse {
+/** `name` is who sent the invite, or null for `/with`, where people make one. */
+export function inviteImage(name: string | null, background: string, font: ArrayBuffer): ImageResponse {
+  const [title, text] = name === null
+    ? ["Invite a friend", "to play with you"]
+    : [name, "invited you to play"];
   const line = { display: "block", maxWidth: 1080, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
   return new ImageResponse(
     h(
@@ -37,8 +41,8 @@ export function inviteImage(name: string, background: string, font: ArrayBuffer)
           backgroundSize: `${WIDTH}px ${HEIGHT}px`,
         },
       },
-      h("div", { style: { ...line, fontSize: nameSize(name), lineHeight: 1.3, color: "#ffcc00" } }, name),
-      h("div", { style: { ...line, fontSize: 46, lineHeight: 1.3, color: "#ffffff" } }, "invited you to play"),
+      h("div", { style: { ...line, fontSize: nameSize(title), lineHeight: 1.3, color: "#ffcc00" } }, title),
+      h("div", { style: { ...line, fontSize: 46, lineHeight: 1.3, color: "#ffffff" } }, text),
     ),
     {
       width: WIDTH,

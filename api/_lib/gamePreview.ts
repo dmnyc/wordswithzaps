@@ -248,15 +248,14 @@ export function inviterName(profiles: PreviewEvent[], pubkey: string): string | 
   }
 }
 
-/** Swap the default social tags in index.html for an invitation from `name`. */
-export function injectInvitePreview(
+/** The words and picture of an invite page's preview. */
+function setInviteTags(
   html: string,
-  name: string,
   pageUrl: string,
   who: string,
+  title: string,
+  description: string,
 ): string {
-  const title = `${name} invited you to play Words With Zaps`;
-  const description = `Start a game with ${name}. No Nostr account needed.`;
   const image = `${SITE_ORIGIN}/api/invite-image?with=${encodeURIComponent(who)}`;
   let out = setMeta(html, "property", "og:url", pageUrl);
   out = setMeta(out, "property", "og:title", title);
@@ -269,6 +268,24 @@ export function injectInvitePreview(
   out = setMeta(out, "property", "og:image:height", "630");
   out = setMeta(out, "property", "og:image:alt", title);
   return setMeta(out, "name", "twitter:image:alt", title);
+}
+
+/** Swap the default social tags in index.html for an invitation from `name`. */
+export function injectInvitePreview(
+  html: string,
+  name: string,
+  pageUrl: string,
+  who: string,
+): string {
+  const title = `${name} invited you to play Words With Zaps`;
+  const description = `Start a game with ${name}. No Nostr account needed.`;
+  return setInviteTags(html, pageUrl, who, title, description);
+}
+
+/** The same for `/with`, where someone signs in to invite a friend. */
+export function injectNewInvitePreview(html: string, pageUrl: string): string {
+  const title = "Invite a friend to Words With Zaps";
+  return setInviteTags(html, pageUrl, "", title, "Sign in and get your own invite link.");
 }
 
 /** Bare page for when index.html can't be loaded; previewers only need the tags. */
