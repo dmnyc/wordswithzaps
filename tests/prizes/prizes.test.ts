@@ -248,30 +248,20 @@ describe("computeProgress", () => {
     expect(computeProgress(ledgerOf(three), LAUNCH).challenger.level).toBe(2);
   });
 
-  it("keeps practice out of Challenger and Rack Star but in Wordsmith and skills", () => {
-    const practice = game(5, { source: "practice", opponent: undefined, difficulty: "medium" }, { placed: 7, score: 85, corners: 1 });
-    const p = computeProgress(ledgerOf([practice]), LAUNCH);
-    expect(p.wordsmith.level).toBe(1);
-    expect(p.challenger.level).toBe(0);
-    expect(p["rack-star"].level).toBe(0);
-    expect(p.zapathon.value).toBe(5);
-    expect(p["big-if-true"]).toMatchObject({ value: 85, level: 4 });
-    expect(p.cornered).toMatchObject({ value: 5, level: 2 });
-    expect(p["get-good"].level).toBe(2);
-  });
-
-  it("counts Practice on Easy for Wordsmith and Get Good only", () => {
-    const easy = game(
-      5,
-      { source: "practice", opponent: undefined, difficulty: "easy" },
-      { placed: 7, score: 85, corners: 1, bonusWords: ["BITCOIN", "ZAP"] },
+  it("counts games against the computer only for Get Good", () => {
+    const against = (difficulty: "easy" | "medium" | "hard" | "max") =>
+      game(
+        5,
+        { source: "practice", opponent: undefined, difficulty },
+        { placed: 7, score: 85, corners: 1, bonusWords: ["BITCOIN", "ZAP"] },
+      );
+    const p = computeProgress(
+      ledgerOf([against("easy"), against("medium"), against("hard"), against("max")]),
+      LAUNCH,
     );
-    const p = computeProgress(ledgerOf([easy]), LAUNCH);
-    expect(p.wordsmith.level).toBe(1);
-    expect(p["get-good"].level).toBe(1);
-    for (const id of ["zapathon", "big-if-true", "cornered", "orange-pilled", "purple-pilled"] as const) {
-      expect(p[id].level).toBe(0);
-    }
+    expect(Object.values(p).filter((f) => f.level > 0 || f.value > 0)).toMatchObject([
+      { family: "get-good", level: 4 },
+    ]);
   });
 
   it("counts moves even in games I resigned or that went idle", () => {
@@ -390,7 +380,7 @@ describe("resetting computer play", () => {
   const win = (difficulty: "easy" | "medium", endedAt: number) =>
     game(4, { source: "practice", opponent: undefined, difficulty, finish: "played-out", outcome: "won", endedAt }, { placed: 7 });
   const before: PrizeLedger = awardPrizes(
-    { ...emptyLedger(), games: { e: win("easy", 100), m: win("medium", 200) } },
+    { ...emptyLedger(), games: { e: win("easy", 100), m: win("medium", 200), p: game(5, {}, { placed: 7 }) } },
     200,
     0,
   ).ledger;

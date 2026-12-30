@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { revealTiles } from "../../src/components/PrizeReveal";
+import { revealable, revealTiles } from "../../src/components/PrizeReveal";
 
 describe("prize reveal", () => {
   it("shows the highest new level per family, in catalog order", () => {
@@ -10,15 +10,10 @@ describe("prize reveal", () => {
     ]);
   });
 
-  it("leads with the tile the game was about, only when it's new", () => {
-    const names = (ids: string[]) => revealTiles(ids, "get-good").map((t) => t.family.id);
-    expect(names(["wordsmith-2", "challenger-2", "zapathon-1", "shuffler"])).toEqual([
-      "get-good",
-      "wordsmith",
-      "challenger",
-      "zapathon",
-    ]);
-    expect(names(["zapathon-1", "wordsmith-2"])).toEqual(["wordsmith", "zapathon"]);
+  it("shows only Get Good after a game against the computer", () => {
+    const ids = ["wordsmith-2", "challenger-3", "zapathon-1", "shuffler", "over-9000"];
+    expect(revealable(ids, true)).toEqual(["shuffler", "over-9000"]);
+    expect(revealable(ids, false)).toEqual(ids);
   });
 
   it("shows nothing when there's nothing new", () => {

@@ -5,6 +5,7 @@ import type { NostrProfile } from "../types/nostr";
 import GameActions, { type GameActionsProps } from "./GameActions";
 import PlayerProfileModal from "./PlayerProfileModal";
 import UserAvatar from "./UserAvatar";
+import { TbZoomOut } from "react-icons/tb";
 import "./ScoreBoard.css";
 import PopNumber from "./motion/PopNumber";
 
@@ -30,6 +31,8 @@ interface ScoreBoardProps extends GameActionsProps {
   openGamesCount?: number;
   onZapUser?: (pubkey: string, amount: number, message: string) => void;
   onOpenWalletSettings?: () => void;
+  /** Set while the board is zoomed in. */
+  onZoomOut?: () => void;
 }
 
 function truncatePubkey(pubkey: string): string {
@@ -50,6 +53,7 @@ export function ScoreBoard({
   openGamesCount = 0,
   onZapUser,
   onOpenWalletSettings,
+  onZoomOut,
   ...actions
 }: ScoreBoardProps) {
   const [profiles, setProfiles] = useState<Record<string, NostrProfile | null>>(
@@ -207,6 +211,17 @@ export function ScoreBoard({
           </button>
         )}
         <div className="scoreboard-actions">
+          {onZoomOut && (
+            <button
+              className="zoom-out-btn"
+              onClick={onZoomOut}
+              title="Zoom out"
+              aria-label="Zoom out"
+              type="button"
+            >
+              <TbZoomOut className="action-icon" aria-hidden="true" />
+            </button>
+          )}
           <GameActions {...actions} />
         </div>
       </div>
