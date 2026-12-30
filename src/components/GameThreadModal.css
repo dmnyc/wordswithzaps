@@ -73,10 +73,30 @@
     cursor: default;
 }
 
-.thread-error {
-    color: var(--danger);
-    font-size: 13px;
-    margin-bottom: 10px;
+.thread-not-loaded {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    padding: 32px 8px;
+    color: var(--text);
+    font-size: 15px;
+}
+
+.thread-not-loaded button {
+    padding: 8px 16px;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.thread-not-loaded button:disabled {
+    opacity: 0.6;
+    cursor: default;
 }
 
 .thread-empty {
