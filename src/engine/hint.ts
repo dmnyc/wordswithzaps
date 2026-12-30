@@ -5,6 +5,17 @@ import { getDifficultyBand } from "./MoveFinder";
 /** How a turn spent on "Suggest a square" is recorded in the game's history. */
 export const HINT_WORD = "(HINT)";
 
+/** How many you may ask for in one game. Never two turns in a row, either. */
+export const HINTS_PER_GAME = 3;
+
+/** How many hints a player can still ask for in this game. */
+export function hintsLeft(state: GameState, player: string): number {
+  const used = state.scoring.history.filter(
+    (h) => h.player === player && h.word === HINT_WORD,
+  ).length;
+  return Math.max(0, HINTS_PER_GAME - used);
+}
+
 /** An empty square to try, as "x,y"; null when no word fits. */
 export type HintSquare = string | null;
 
@@ -16,6 +27,17 @@ export function isHintDue(state: GameState, player: string): boolean {
   if (state.meta.status !== "active" || state.turn.activePlayer !== player) return false;
   const mine = state.scoring.history.filter((h) => h.player === player);
   return mine[mine.length - 1]?.word === HINT_WORD;
+}
+
+/**
+ * Whether Pass should offer a hint instead: once a game, to someone who hasn't
+ * passed or asked for one yet. There's no hint for an empty board.
+ */
+export function offersHintForPass(state: GameState, player: string): boolean {
+  if (Object.keys(state.board).length === 0) return false;
+  return !state.scoring.history.some(
+    (h) => h.player === player && (h.word === HINT_WORD || h.word === "(PASS)"),
+  );
 }
 
 /**

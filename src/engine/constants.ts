@@ -244,11 +244,22 @@ export function isBonusWord(word: string): boolean {
   return BONUS_WORDS.has(word.toUpperCase());
 }
 
-// Fisher-Yates shuffle
+/** A whole number from 0 up to but not including `n`, from the browser's secure source. */
+function randomBelow(n: number): number {
+  // Draw again above the last full multiple of n, or low numbers come up more.
+  const limit = 2 ** 32 - (2 ** 32 % n);
+  const draw = new Uint32Array(1);
+  do {
+    crypto.getRandomValues(draw);
+  } while (draw[0] >= limit);
+  return draw[0] % n;
+}
+
+// Fisher-Yates shuffle: every order is equally likely
 export function shuffleArray<T>(array: T[]): T[] {
   const shuffled = [...array];
   for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = randomBelow(i + 1);
     [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
   }
   return shuffled;

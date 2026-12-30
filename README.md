@@ -23,7 +23,7 @@ Words With Zaps has its own board and scoring. It isn't a Scrabble clone. Like b
 - **Zap squares:** the four corners and the center are worth **+21** for each word that uses a newly placed tile on one. The first word must cover the center.
 - **Zapathon:** use all 7 tiles in one move for **+42**.
 - **Bonus words:** Bitcoin and Nostr words (BITCOIN, HODL, LIGHTNING, NOSTR, ZAP, and more) score **double**.
-- **Each turn:** play a word, swap tiles, pass, or resign. Stuck? Spend a turn on Suggest a square, and a square where a word fits will glow on your next one.
+- **Each turn:** play a word, swap tiles, pass, or resign. Stuck? Spend a turn on Suggest a square, and a square where a word fits will glow on your next one. You get 3 per game, never two turns in a row.
 
 The full rules are in the app: tap the rules button next to the score during a game.
 

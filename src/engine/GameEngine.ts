@@ -1,4 +1,4 @@
-import { HINT_WORD } from "./hint";
+import { HINT_WORD, hintsLeft, isHintDue } from "./hint";
 import { newGameId } from "../utils/gameCode";
 import type {
   GameState,
@@ -261,6 +261,12 @@ export class GameEngine {
     playerPubkey: string,
     previousEventId: string,
   ): GameState {
+    if (hintsLeft(state, playerPubkey) === 0) {
+      throw new Error("You've used all your hints this game.");
+    }
+    if (isHintDue(state, playerPubkey)) {
+      throw new Error("No hints two turns in a row.");
+    }
     return this.skipTurn(state, playerPubkey, previousEventId, HINT_WORD);
   }
 

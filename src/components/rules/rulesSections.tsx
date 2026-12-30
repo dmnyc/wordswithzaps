@@ -12,6 +12,7 @@ import {
   TILE_DISTRIBUTION,
   ZAP_BONUS_POINTS,
 } from "../../engine/constants";
+import { HINTS_PER_GAME } from "../../engine/hint";
 
 export interface RulesSection {
   id: string;
@@ -180,7 +181,10 @@ export const RULES_SECTIONS: RulesSection[] = [
           <div className="rules-card-head">
             <span className="rules-card-title">Suggest a square</span>
           </div>
-          <p>Next turn, a square where a word fits will glow. This uses your turn.</p>
+          <p>
+            Next turn, a square where a word fits will glow. This uses your turn. You get {HINTS_PER_GAME} per
+            game, never two turns in a row.
+          </p>
         </li>
         <li className="rules-card">
           <div className="rules-card-head">

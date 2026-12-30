@@ -29,44 +29,51 @@
     transition: opacity 260ms var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
-/* Soft ambient family-tinted light pool behind the word. */
+/* Soft ambient family-tinted light pool behind the word. It fades to nothing
+   inside its box, along a bell curve, so no edge shows. */
 .bonus-2-glow {
     position: absolute;
-    width: min(560px, 92vw);
-    height: min(320px, 60vh);
-    border-radius: 50%;
+    flex: none;
+    width: min(960px, 190vw);
+    height: min(620px, 92vh);
     pointer-events: none;
     opacity: 0;
     transform: scale(0.86);
+    background: radial-gradient(
+        closest-side,
+        rgba(var(--glow), 0.3) 0%,
+        rgba(var(--glow), 0.27) 14%,
+        rgba(var(--glow), 0.207) 28%,
+        rgba(var(--glow), 0.135) 42%,
+        rgba(var(--glow), 0.072) 56%,
+        rgba(var(--glow), 0.03) 70%,
+        rgba(var(--glow), 0.009) 84%,
+        rgba(var(--glow), 0) 100%
+    );
     transition:
         opacity 420ms var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1)),
         transform 520ms var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .bonus-2-overlay.kind-bitcoin .bonus-2-glow {
-    background: radial-gradient(
-        circle,
-        rgba(247, 147, 26, 0.28) 0%,
-        rgba(247, 147, 26, 0.08) 45%,
-        transparent 72%
-    );
+    --glow: 247, 147, 26;
 }
 
 .bonus-2-overlay.kind-nostr .bonus-2-glow {
-    background: radial-gradient(
-        circle,
-        rgba(138, 92, 246, 0.3) 0%,
-        rgba(138, 92, 246, 0.09) 45%,
-        transparent 72%
-    );
+    --glow: 138, 92, 246;
 }
 
+/* Bitcoin orange in the middle, Nostr purple around it. */
 .bonus-2-overlay.kind-mixed .bonus-2-glow {
     background: radial-gradient(
-        circle,
-        rgba(247, 147, 26, 0.22) 0%,
-        rgba(138, 92, 246, 0.16) 45%,
-        transparent 72%
+        closest-side,
+        rgba(247, 147, 26, 0.24) 0%,
+        rgba(222, 134, 70, 0.21) 16%,
+        rgba(180, 113, 148, 0.17) 34%,
+        rgba(138, 92, 246, 0.11) 52%,
+        rgba(138, 92, 246, 0.045) 70%,
+        rgba(138, 92, 246, 0.012) 85%,
+        rgba(138, 92, 246, 0) 100%
     );
 }
 

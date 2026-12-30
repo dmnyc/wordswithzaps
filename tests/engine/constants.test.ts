@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   BOARD_SIZE,
   RACK_SIZE,
@@ -155,6 +155,31 @@ describe('constants', () => {
         results.add(shuffleArray(arr).join(','));
       }
       expect(results.size).toBeGreaterThan(50);
+    });
+
+    it('gives every order an equal chance', () => {
+      const counts: Record<string, number> = {};
+      const runs = 60_000;
+      for (let i = 0; i < runs; i++) {
+        const order = shuffleArray(['A', 'B', 'C']).join('');
+        counts[order] = (counts[order] ?? 0) + 1;
+      }
+      expect(Object.keys(counts)).toHaveLength(6);
+      // Each is expected 10,000 times; 600 away is more than six standard deviations.
+      for (const n of Object.values(counts)) expect(Math.abs(n - runs / 6)).toBeLessThan(600);
+    });
+
+    it('draws again when a number would favor some tiles, and never uses Math.random', () => {
+      const random = vi.spyOn(Math, 'random');
+      const draws = [2 ** 32 - 1, 0, 0]; // 2^32 - 1 is past the last multiple of 3
+      const secure = vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => {
+        (array as Uint32Array)[0] = draws.shift()!;
+        return array;
+      });
+      expect(shuffleArray(['A', 'B', 'C'])).toEqual(['B', 'C', 'A']);
+      expect(secure).toHaveBeenCalledTimes(3);
+      expect(random).not.toHaveBeenCalled();
+      vi.restoreAllMocks();
     });
   });
 });
