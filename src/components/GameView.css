@@ -248,3 +248,11 @@
     opacity: 0.5;
     cursor: not-allowed;
 }
+
+/* The hint button's bulb, inside a sentence. */
+.confirm-bulb {
+    width: 1.2em;
+    height: 1.2em;
+    vertical-align: -0.22em;
+    color: #ffcc00;
+}

@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { nip19 } from "nostr-tools";
 import { TbPhotoPlus, TbX } from "react-icons/tb";
-import { getShareToNostrDefault } from "../settings/appSettings";
+import { getShareWith } from "../settings/appSettings";
 import { MEDIA_SLOT } from "../nostr/moveCardPost";
 import type { ShareMode } from "../nostr/share";
 import { displayUrl } from "../utils/displayUrl";
@@ -16,9 +16,9 @@ export const TURN_SHARE_OPTIONS: { value: ShareMode; label: string }[] = [
   { value: "none", label: "Don't share" },
 ];
 
-/** Saved defaults from older versions may name modes that are no longer offered. */
-export function savedTurnShareMode(): ShareMode {
-  return getShareToNostrDefault() ? "public-thread" : "none";
+/** What turns against this player start with. */
+export function savedTurnShareMode(myPubkey?: string, opponentPubkey?: string): ShareMode {
+  return getShareWith(myPubkey, opponentPubkey) ? "public-thread" : "none";
 }
 
 export function ShareToggle({

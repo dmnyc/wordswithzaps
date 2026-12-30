@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { nip19 } from "nostr-tools";
 import {
-  setShareToNostrDefault,
-  setShareMethodDefault,
-  type ShareMethod,
+  setShareWith,
   getSaveShareSettingDefault,
   setSaveShareSettingDefault,
 } from "../settings/appSettings";
@@ -96,7 +94,9 @@ export function NudgeModal({
 }: NudgeModalProps) {
   const [selectedAmount, setSelectedAmount] = useState<number | "custom">(21);
   const [customAmount, setCustomAmount] = useState("");
-  const [shareMode, setShareMode] = useState<ShareMode>(savedTurnShareMode);
+  const [shareMode, setShareMode] = useState<ShareMode>(() =>
+    savedTurnShareMode(myPubkey, opponentPubkey),
+  );
   const [saveShareSetting, setSaveShareSetting] = useState(() =>
     getSaveShareSettingDefault(),
   );
@@ -110,10 +110,10 @@ export function NudgeModal({
   useEffect(() => {
     if (open) {
       setSaveShareSetting(getSaveShareSettingDefault());
-      setShareMode(savedTurnShareMode());
+      setShareMode(savedTurnShareMode(myPubkey, opponentPubkey));
       setZapMessageDraft(null);
     }
-  }, [open]);
+  }, [open, myPubkey, opponentPubkey]);
 
   const customAmountValue = useMemo(() => {
     const parsed = parseInt(customAmount, 10);
@@ -189,16 +189,10 @@ export function NudgeModal({
     return "Done";
   }, [hasShare, hasZap]);
 
-  // Persist share settings
-  useEffect(() => {
-    if (!open || !saveShareSetting) return;
-    if (shareMode === "none") {
-      setShareToNostrDefault(false);
-      return;
-    }
-    setShareToNostrDefault(true);
-    setShareMethodDefault(shareMode as ShareMethod);
-  }, [open, shareMode, saveShareSetting]);
+  const chooseShare = (mode: ShareMode) => {
+    setShareMode(mode);
+    if (saveShareSetting) setShareWith(myPubkey, opponentPubkey, mode !== "none");
+  };
 
   const onCooldown = cooldownRemainingMs > 0;
 
@@ -374,14 +368,7 @@ export function NudgeModal({
                   setSaveShareSetting((prev) => {
                     const next = !prev;
                     setSaveShareSettingDefault(next);
-                    if (next) {
-                      if (shareMode === "none") {
-                        setShareToNostrDefault(false);
-                      } else {
-                        setShareToNostrDefault(true);
-                        setShareMethodDefault(shareMode as ShareMethod);
-                      }
-                    }
+                    if (next) setShareWith(myPubkey, opponentPubkey, shareMode !== "none");
                     return next;
                   });
                 }}
@@ -389,7 +376,7 @@ export function NudgeModal({
               <span>Save share setting</span>
             </label>
           </div>
-          <ShareToggle value={shareMode} onChange={setShareMode} disabled={isSubmitting} />
+          <ShareToggle value={shareMode} onChange={chooseShare} disabled={isSubmitting} />
         </div>
 
         {showZapPreview && (

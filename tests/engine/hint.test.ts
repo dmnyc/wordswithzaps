@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isHintDue, pickHintSquare } from "../../src/engine/hint";
+import { HINTS_PER_GAME, hintsLeft, isHintDue, offersHintForPass, pickHintSquare } from "../../src/engine/hint";
 import { GameEngine } from "../../src/engine/GameEngine";
 import { findAllMoves } from "../../src/engine/MoveFinder";
 import { WordTrie } from "../../src/engine/WordTrie";
@@ -40,5 +40,48 @@ describe("isHintDue", () => {
     expect(isHintDue(back, "them")).toBe(false);
     const played = GameEngine.applyPass(GameEngine.applyPass(back, "me", ""), "them", "");
     expect(isHintDue(played, "me")).toBe(false);
+  });
+});
+
+describe("the limit on hints", () => {
+  const start = GameEngine.initializeGame("me", "them");
+  /** A turn each: mine is a hint or a swap, theirs a swap. */
+  const round = (state: typeof start, hint: boolean) => {
+    const swap = (s: typeof start, who: string) =>
+      GameEngine.exchangeTiles(s, ["A"], ["A"], who, "").state;
+    return swap(hint ? GameEngine.applyHint(state, "me", "") : swap(state, "me"), "them");
+  };
+
+  it("allows three per game, counted for each player", () => {
+    let state = start;
+    for (let left = HINTS_PER_GAME; left > 0; left--) {
+      expect(hintsLeft(state, "me")).toBe(left);
+      state = round(round(state, true), false);
+    }
+    expect(hintsLeft(state, "me")).toBe(0);
+    expect(hintsLeft(state, "them")).toBe(HINTS_PER_GAME);
+    expect(() => GameEngine.applyHint(state, "me", "")).toThrow("used all your hints");
+  });
+
+  it("refuses two turns in a row", () => {
+    const state = round(start, true);
+    expect(() => GameEngine.applyHint(state, "me", "")).toThrow("two turns in a row");
+    expect(() => GameEngine.applyHint(round(state, false), "me", "")).not.toThrow();
+  });
+});
+
+describe("offering a hint to someone about to pass", () => {
+  const start = { ...GameEngine.initializeGame("me", "them"), board };
+
+  it("happens until you pass or ask for one", () => {
+    expect(offersHintForPass(start, "me")).toBe(true);
+    const passed = GameEngine.applyPass(start, "me", "");
+    expect(offersHintForPass(passed, "me")).toBe(false);
+    expect(offersHintForPass(passed, "them")).toBe(true);
+    expect(offersHintForPass(GameEngine.applyHint(start, "me", ""), "me")).toBe(false);
+  });
+
+  it("waits for a word on the board", () => {
+    expect(offersHintForPass({ ...start, board: {} }, "me")).toBe(false);
   });
 });
