@@ -6,9 +6,10 @@
  */
 import {
   PRIZE_FAMILY_BY_ID,
-  type PrizeFamily, 
+  type PrizeFamily,
   type PrizeFamilyId,
 } from "../prizes/catalog";
+import { countTries, nthTry } from "../prizes/tries";
 import { PRIZE_SYMBOLS, type PrizeSymbolKey } from "../prizes/symbols";
 import { assertCanvasReadback } from "./canvasReadback";
 import {
@@ -28,6 +29,8 @@ export interface EarnedPrize {
   family: PrizeFamilyId;
   /** 1–4. */
   level: number;
+  /** Games it took to beat the computer, when the player shares that. */
+  tries?: number;
 }
 
 export interface PrizeCardData extends EarnedPrize {
@@ -55,16 +58,27 @@ export function prizeShortName(family: PrizeFamily, level: number): string {
 /** "the Challenger Level 2", but "The Great Wordsmith" brings its own. */
 const withArticle = (name: string) => (name.startsWith("The ") ? name : `the ${name}`);
 
+/** "On the 4th try", under the goal on the picture. */
+const onTry = (tries: number) => `On the ${nthTry(tries)}`;
+
+/** The goal as a post says it: "Beat the computer on Hard on my 4th try." */
+export function prizeGoalText(d: EarnedPrize): string {
+  const { info } = familyAndLevel(d);
+  if (!d.tries) return info.shareGoal ?? info.goal;
+  if (info.shareGoal) return `${info.shareGoal} It took me ${countTries(d.tries)}.`;
+  return `${info.goal.replace(/\.$/, "")} on my ${nthTry(d.tries)}.`;
+}
+
 /** Alt text for the image, for screen readers and the imeta tag. */
 export function prizeCardAlt(d: PrizeCardData): string {
   const { family, level, info } = familyAndLevel(d);
-  return `${d.playerName} earned ${withArticle(prizeFullName(family, level))} prize tile in Words With Zaps. ${info.shareGoal ?? info.goal}`;
+  return `${d.playerName} earned ${withArticle(prizeFullName(family, level))} prize tile in Words With Zaps. ${info.shareGoal ?? info.goal}${d.tries ? ` ${onTry(d.tries)}.` : ""}`;
 }
 
 /** The post's starting text. The player can edit it before posting. */
 export function prizeShareText(d: EarnedPrize, link: string): string {
-  const { family, level, info } = familyAndLevel(d);
-  return `I earned ${withArticle(prizeFullName(family, level))} prize tile in #WordsWithZaps.\n\n${info.shareGoal ?? info.goal}\n\n${link}`;
+  const { family, level } = familyAndLevel(d);
+  return `I earned ${withArticle(prizeFullName(family, level))} prize tile in #WordsWithZaps.\n\n${prizeGoalText(d)}\n\n${link}`;
 }
 
 /** The same for several tiles in one post. The picture names them. */
@@ -449,7 +463,13 @@ export function drawPrizeCard(ctx: CanvasRenderingContext2D, d: PrizeCardData, i
 
   ctx.fillStyle = "#d0d0d0";
   ctx.font = `500 26px ${FONT}`;
-  wrapLines(ctx, info.shareGoal ?? info.goal, rw, 5).forEach((line, i) => ctx.fillText(line, rx, 360 + i * 34));
+  const goal = wrapLines(ctx, info.shareGoal ?? info.goal, rw, 5);
+  goal.forEach((line, i) => ctx.fillText(line, rx, 360 + i * 34));
+  if (d.tries) {
+    ctx.fillStyle = "#f5f5f5";
+    ctx.font = `700 26px ${FONT}`;
+    ctx.fillText(onTry(d.tries), rx, 360 + goal.length * 34 + 12);
+  }
 
   drawFooter(ctx, rx, rx + rw, H - 30);
 }

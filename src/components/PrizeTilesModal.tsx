@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSPro
 import { levelLabel, prizeById, visibleFamilies } from "../prizes/catalog";
 import { nextStep } from "../prizes/nextStep";
 import { computeProgress, earnedLevels } from "../prizes/rules";
+import { prizeTries } from "../prizes/tries";
 import { getPrizeLedger, markPrizesSeen, subscribePrizeLedger } from "../prizes/prizeStore";
 import { countOldGames, getOldGames, subscribeOldGames, type OldGames } from "../prizes/oldGames";
 import type { PrizeLedger } from "../prizes/ledger";
@@ -95,7 +96,7 @@ export function PrizeTilesModal({ open, onClose, ledger: ledgerOverride, oldGame
                       <button
                         type="button"
                         className="prize-family-share"
-                        onClick={() => setSharing([{ family: family.id, level: earned }])}
+                        onClick={() => setSharing([{ family: family.id, level: earned, tries: prizeTries(ledger, family.id, earned) }])}
                         aria-label={`Share ${levelLabel(family, earned)} of ${family.name}`}
                       >
                         Share
