@@ -9,6 +9,8 @@ interface ModalProps {
   open: boolean;
   title?: string;
   titleClassName?: string;
+  /** Shown at the left of the top row in place of a title. Needs an ariaLabel. */
+  brand?: ReactNode;
   className?: string;
   ariaLabel?: string;
   onClose: () => void;
@@ -36,6 +38,7 @@ export function Modal({
   open,
   title,
   titleClassName,
+  brand,
   className,
   ariaLabel,
   onClose,
@@ -97,8 +100,9 @@ export function Modal({
         aria-label={title ? undefined : ariaLabel || "Dialog"}
       >
         <div
-          className={`wwz-modal-header ${title ? "" : "wwz-modal-header--solo"}`}
+          className={`wwz-modal-header ${title || brand ? "" : "wwz-modal-header--solo"}`}
         >
+          {brand}
           {title && (
             <h2
               className={`wwz-modal-title ${titleClassName || ""}`}

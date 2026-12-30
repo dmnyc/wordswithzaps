@@ -49,6 +49,10 @@ html:root[data-theme="stealth"]
     filter: grayscale(1) brightness(0.42);
 }
 
+html:root[data-theme="stealth"] .invite-qr image {
+    filter: grayscale(1);
+}
+
 html:root[data-theme="stealth"] img:is([class*="avatar"], [class*="banner"]) {
     filter: grayscale(0.8) brightness(0.6);
 }

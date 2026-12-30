@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { TbSend } from "react-icons/tb";
+import BrandArt, { useBrandArtSrc } from "./BrandArt";
 import Modal from "./Modal";
 import UserAvatar from "./UserAvatar";
 import { loadListedKeys } from "../hooks/useListedKey";
@@ -37,6 +38,7 @@ export function InviteFriendModal({
 }) {
   const [link, setLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const zTile = useBrandArtSrc("z-tile");
 
   useEffect(() => {
     if (!open) return;
@@ -73,15 +75,34 @@ export function InviteFriendModal({
   };
 
   return (
-    <Modal open={open} title="Invite a friend" onClose={onClose}>
+    <Modal
+      open={open}
+      ariaLabel="Invite a friend"
+      brand={
+        <div className="invite-brand">
+          <BrandArt name="wwz_logo_abbr_horiz" alt="" />
+          Words With Zaps
+        </div>
+      }
+      onClose={onClose}
+    >
       <div className="invite-body">
+        <h2 className="invite-title">Invite a friend</h2>
         <p className="invite-text">
           No Nostr account needed. Your friend opens this link and plays the first word.
         </p>
         {link && (
           <>
             <div className="invite-qr">
-              <QRCodeSVG value={link} size={176} level="M" bgColor="#ffffff" fgColor="#000000" />
+              <QRCodeSVG
+                value={link}
+                size={176}
+                // The tile covers some of the code, so it carries more spare data.
+                level="Q"
+                bgColor="#ffffff"
+                fgColor="#000000"
+                imageSettings={{ src: zTile, height: 36, width: 36, excavate: true }}
+              />
             </div>
             <a className="invite-link" href={link} onClick={(e) => e.preventDefault()}>
               {shortLinkLabel(link, 34)}

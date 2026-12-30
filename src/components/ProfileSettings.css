@@ -81,8 +81,8 @@
 }
 
 .profile-banner-placeholder-icon {
-    font-size: 24px;
-    opacity: 0.5;
+    width: 28px;
+    height: 28px;
 }
 
 .profile-banner-upload-btn {
