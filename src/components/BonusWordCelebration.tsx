@@ -6,6 +6,7 @@ import { presenceClass, usePresence } from "../hooks/usePresence";
 import { CelebrationKicker } from "./CelebrationKicker";
 import { QuietNote } from "./QuietNote";
 import { useStealth } from "../settings/theme";
+import { useSoundOnShow } from "../sounds/useSoundOnShow";
 import "./BonusWordCelebration.css";
 
 interface BonusWordCelebrationProps {
@@ -121,6 +122,9 @@ export function BonusWordCelebration({
     }
     return list;
   }, [open, words]);
+
+  const nostrOnly = entries.length > 0 && entries.every((e) => e.kind === "nostr");
+  useSoundOnShow(open && entries.length > 0 ? (nostrOnly ? "bonusNostr" : "bonusBitcoin") : null);
 
   if (!mounted || entries.length === 0) return null;
 

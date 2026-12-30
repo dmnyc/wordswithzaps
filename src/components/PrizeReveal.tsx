@@ -4,10 +4,12 @@ import { getPrizeLedger, markPrizesSeen, subscribePrizeLedger } from "../prizes/
 import { prizeShortName, type EarnedPrize } from "../utils/prizeCard";
 import PrizeShareModal from "./PrizeShareModal";
 import PrizeTile from "./PrizeTile";
+import { playSound } from "../sounds/player";
 import "./PrizeReveal.css";
 
 /** Tiles shown at once (one row); the rest are counted below them. */
 const MAX_SHOWN = 3;
+const PRIZE_SOUND_MS = 600;
 
 /**
  * Newly earned prize tiles to reveal while `open`. Each is marked seen as
@@ -68,6 +70,13 @@ export function PrizeReveal({
 }) {
   const tiles = useMemo(() => revealTiles(ids), [ids]);
   const [sharing, setSharing] = useState<EarnedPrize[] | null>(null);
+  // After the end screen's own sound, as the tiles pop in.
+  const count = tiles.length;
+  useEffect(() => {
+    if (count === 0) return;
+    const timer = window.setTimeout(() => playSound("prizeTile"), PRIZE_SOUND_MS);
+    return () => window.clearTimeout(timer);
+  }, [count]);
   if (tiles.length === 0) return null;
   const several = tiles.length > 1;
   const visible = tiles.slice(0, MAX_SHOWN);

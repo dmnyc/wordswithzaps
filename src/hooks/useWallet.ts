@@ -20,6 +20,7 @@ import {
   hasSparkMnemonic,
   hasNwcUri,
 } from "../wallet/walletManager";
+import { playSound } from "../sounds/player";
 import {
   disableBitcoinConnect,
   connectBitcoinConnect,
@@ -298,7 +299,9 @@ export function useWallet(): UseWalletReturn {
 
   const handleZapUser = useCallback(
     async (params: ZapParams): Promise<string> => {
-      return walletZapUser(params);
+      const preimage = await walletZapUser(params);
+      playSound("zapSent");
+      return preimage;
     },
     [],
   );
