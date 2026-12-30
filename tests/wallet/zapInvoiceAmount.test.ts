@@ -120,7 +120,7 @@ describe("trying a failed zap again", () => {
     mocks.pay.mockRejectedValueOnce(new Error("Not enough sats"));
     const { toasts, send, settled } = play();
     await send();
-    expect(toasts[0].message).toBe("Zap failed: Not enough sats");
+    expect(toasts[0].message).toBe("Your wallet couldn't pay: Not enough sats");
     serve("22u", true); // A new invoice would be this one.
     toasts[0].again!();
     await settled();
@@ -213,6 +213,6 @@ describe("a zap that isn't the player's fault", () => {
     const err = await zap().catch((e: unknown) => e);
     const toast = vi.fn();
     showZapError(toast, err, () => {}, "Turn sent.");
-    expect(toast.mock.calls[0].slice(0, 2)).toEqual(["Zap failed: Not enough sats", "error"]);
+    expect(toast.mock.calls[0].slice(0, 2)).toEqual(["Your wallet couldn't pay: Not enough sats", "info"]);
   });
 });

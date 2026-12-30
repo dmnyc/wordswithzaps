@@ -991,7 +991,7 @@ function App() {
             onMoveKey={canMoveKey ? handleMoveKey : undefined}
             onBackToLobby={handleBackToLobby}
             onOpenSupportZap={isAnonymous ? undefined : handleOpenCreatorZap}
-            collapsible
+            compact
             walletConnected={walletReady}
             walletBalance={walletState.balance}
             walletUsdbBalance={walletState.usdbBalanceFormatted}
