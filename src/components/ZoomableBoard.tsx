@@ -23,6 +23,8 @@ interface ZoomableBoardProps {
   gameId: string;
   /** The player has tiles on the board that aren't played yet. */
   placing?: boolean;
+  /** Gets the way to zoom back out while zoomed in, and null otherwise. */
+  onZoomed?: (zoomOut: (() => void) | null) => void;
 }
 
 const MIN_SCALE = 1;
@@ -62,7 +64,12 @@ function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
 
-export function ZoomableBoard({ children, gameId, placing = false }: ZoomableBoardProps) {
+export function ZoomableBoard({
+  children,
+  gameId,
+  placing = false,
+  onZoomed,
+}: ZoomableBoardProps) {
   const [isTouchDevice] = useState(
     () =>
       typeof navigator !== "undefined" &&
@@ -171,6 +178,15 @@ export function ZoomableBoard({ children, gameId, placing = false }: ZoomableBoa
     applyTransform();
     setTimeout(() => setAnimating(false), 200);
   }, [applyTransform, commitState]);
+
+  // The zoom-out button lives in the game header: on the board it would cover
+  // a square.
+  const zoomed = scale > 1;
+  useEffect(() => {
+    if (!zoomed || !onZoomed) return;
+    onZoomed(resetZoom);
+    return () => onZoomed(null);
+  }, [zoomed, onZoomed, resetZoom]);
 
   // Zoom in while a dragged tile is held still over the board.
   useEffect(() => {
@@ -517,29 +533,6 @@ export function ZoomableBoard({ children, gameId, placing = false }: ZoomableBoa
             Got it
           </button>
         </div>
-      )}
-      {scale > 1 && (
-        <button
-          className="zoom-reset-btn"
-          onClick={resetZoom}
-          type="button"
-          aria-label="Reset zoom"
-        >
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <circle cx="11" cy="11" r="8" />
-            <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            <line x1="8" y1="11" x2="14" y2="11" />
-          </svg>
-        </button>
       )}
     </div>
   );

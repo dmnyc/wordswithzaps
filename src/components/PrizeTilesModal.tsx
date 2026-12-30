@@ -148,7 +148,7 @@ export function PrizeTilesModal({ open, onClose, ledger: ledgerOverride, oldGame
       </ul>
 
       <p className="prize-tiles-honor">
-        Practice games on Easy count only toward Wordsmith and Get Good.
+        Games against the computer count only toward Get Good.
       </p>
       <p className="prize-tiles-honor">
         Prize tiles are counted on your device from your own games, so this is the honor system.

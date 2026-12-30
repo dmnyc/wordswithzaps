@@ -53,15 +53,11 @@ export function computeProgress(
 ): Record<PrizeFamilyId, FamilyProgress> {
   const games = Object.values(ledger.games);
   const counted = games.filter((g) => countsMoves(g, launchAt));
-  // The skill tiles (words, corners, Zapathons, best move) skip Practice on
-  // Easy, where the computer leaves the board open for them.
-  const totals = counted
-    .filter((g) => !(g.source === "practice" && g.difficulty === "easy"))
-    .map(gameTotals);
-
-  const finished = games.filter((g) => isFinished(g, launchAt));
-  const peopleFinished = finished.filter((g) => g.source === "people");
-  const opponents = new Set(peopleFinished.map((g) => g.opponent).filter(Boolean));
+  // Games against the computer count only toward Get Good.
+  const people = counted.filter((g) => g.source === "people");
+  const totals = people.map(gameTotals);
+  const finished = people.filter((g) => isFinished(g, launchAt));
+  const opponents = new Set(finished.map((g) => g.opponent).filter(Boolean));
 
   const btc = new Set<string>();
   const nostr = new Set<string>();
@@ -86,9 +82,8 @@ export function computeProgress(
       .map((g) => g.difficulty),
   );
 
-  const rackStarWins = counted.filter(
+  const rackStarWins = people.filter(
     (g) =>
-      g.source === "people" &&
       g.finish === "played-out" &&
       g.outcome === "won" &&
       gameTotals(g).passOrSwaps === 0,
@@ -96,7 +91,7 @@ export function computeProgress(
 
   const values: Record<PrizeFamilyId, number> = {
     wordsmith: finished.length,
-    challenger: peopleFinished.length,
+    challenger: finished.length,
     zapathon: totals.reduce((sum, t) => sum + t.sevens, 0),
     "big-if-true": totals.reduce((best, t) => Math.max(best, t.best), 0),
     cornered: totals.reduce((sum, t) => sum + t.corners, 0),
