@@ -24,7 +24,7 @@ describe("prize tile posts", () => {
     const text = prizeShareText({ family: "challenger", level: 2 }, "https://wordswithzaps.top");
     expect(text).toBe(
       "I earned the Challenger Level 2 prize tile in #WordsWithZaps.\n\n" +
-        "Finish 10 games against 3 or more people.\n\nhttps://wordswithzaps.top",
+        "Finish games against 3 different people.\n\nhttps://wordswithzaps.top",
     );
   });
 
