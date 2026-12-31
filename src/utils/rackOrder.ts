@@ -56,6 +56,16 @@ export function emptySlots(rack: string[], lifted: Lifted[]): Set<number> {
   return empty;
 }
 
+/**
+ * Which tile the next square takes: the one to the right of the last tile
+ * placed, or the first one when there's none. `slots` are those of the tiles
+ * still on the rack, left to right.
+ */
+export function nextTileIndex(slots: number[], lastSlot: number | undefined): number {
+  if (lastSlot === undefined) return 0;
+  return Math.max(0, slots.findIndex((slot) => slot > lastSlot));
+}
+
 /** Puts the tiles still on the rack in a new order; those on the board keep their slots. */
 export function rearrange(rack: string[], empty: Set<number>, left: string[]): string[] {
   let next = 0;
