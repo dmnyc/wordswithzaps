@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inShownOrder, rackAfterTurn } from "../../src/utils/rackOrder";
+import { emptySlots, inShownOrder, rackAfterTurn, rearrange } from "../../src/utils/rackOrder";
 
 const t = (s: string) => s.split("");
 
@@ -28,5 +28,24 @@ describe("inShownOrder", () => {
 
   it("counts doubles", () => {
     expect(inShownOrder(t("EAEB"), t("AEXE"))).toEqual(t("EAEX"));
+  });
+});
+
+describe("tiles on the board", () => {
+  it("come back to the slots they left after the rest are shuffled", () => {
+    // B and F are on the board.
+    const empty = emptySlots(t("ABCDEFG"), [{ tile: "F", slot: 5 }, { tile: "B", slot: 1 }]);
+    expect(rearrange(t("ABCDEFG"), empty, t("GEDCA"))).toEqual(t("GBEDCFA"));
+  });
+
+  it("leaves the double that was picked, not the first one", () => {
+    const empty = emptySlots(t("EAEB"), [{ tile: "E", slot: 2 }]);
+    expect([...empty]).toEqual([2]);
+    expect(rearrange(t("EAEB"), empty, t("BAE"))).toEqual(t("BAEE"));
+  });
+
+  it("finds another copy when the rack changed underneath", () => {
+    expect([...emptySlots(t("AEEB"), [{ tile: "E", slot: 0 }, { tile: "E", slot: 1 }])].sort()).toEqual([1, 2]);
+    expect(emptySlots(t("AB"), [{ tile: "Z", slot: 0 }]).size).toBe(0);
   });
 });
