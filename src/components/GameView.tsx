@@ -1,4 +1,4 @@
-import { emptySlots, inShownOrder, rearrange, sameTiles } from "../utils/rackOrder";
+import { emptySlots, inShownOrder, nextTileIndex, rearrange, sameTiles } from "../utils/rackOrder";
 import { useState, useCallback, useMemo, useEffect, useRef, memo, useSyncExternalStore } from "react";
 import { TbBulb } from "react-icons/tb";
 import type { BoardTile, MoveHistory, TilePlacement } from "../types/game";
@@ -1097,7 +1097,11 @@ export function GameView({
   const handlePlaceTile = useCallback(
     (x: number, y: number) => {
       if (!isMyTurn) return;
-      const index = selectedTileIndex ?? (nextCoord === `${x},${y}` ? 0 : null);
+      const index =
+        selectedTileIndex ??
+        (nextCoord === `${x},${y}`
+          ? nextTileIndex(availableSlots, pendingPlacements[pendingPlacements.length - 1]?.slot)
+          : null);
       if (index === null) return;
 
       const letter = availableRack[index];
