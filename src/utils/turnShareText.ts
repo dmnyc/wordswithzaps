@@ -9,6 +9,8 @@ export interface TurnShareSummary {
   word: string;
   points: number;
   isFirstMove: boolean;
+  /** The other player's invite link started the game. */
+  invited?: boolean;
   kind: "move" | "skip";
   skipReason?: "pass" | "swap" | "hint";
   /** All 7 tiles played (Zapathon). */
@@ -56,14 +58,17 @@ export function buildTurnShareText(
   const { before, after } = announceAchievement(summary);
 
   if (summary.isFirstMove) {
-    const target = mention || (opponentLabel ? `@${opponentLabel}` : "you");
+    const target = mention || (opponentLabel ? `@${opponentLabel}` : "");
+    const opening = summary.invited
+      ? `I accepted ${target ? `${target}'s` : "your"} invite to play #WordsWithZaps.`
+      : `I'm challenging ${target || "you"} to play #WordsWithZaps.`;
     const action =
       summary.kind === "skip"
         ? summary.skipReason === "swap"
           ? "I swapped my tiles, you move first!"
           : "I passed, you move first!"
         : `${before}I just played ${word} for ${pointsLabel}${after}.`;
-    return `I'm challenging ${target} to play #WordsWithZaps.\n\n${action}\n\nJoin or start a new game here:\n\n${gameLink}`;
+    return `${opening}\n\n${action}\n\nJoin or start a new game here:\n\n${gameLink}`;
   }
   if (summary.kind === "skip") {
     const turnLine = mention ? `Over to you, ${mention}!` : "Over to you!";
@@ -87,12 +92,13 @@ export function buildTurnZapMessage(summary: TurnShareSummary): string {
   const pointsLabel = `${points} point${points === 1 ? "" : "s"}`;
 
   if (summary.isFirstMove) {
+    const opening = summary.invited
+      ? "Accepted your #WordsWithZaps invite!"
+      : "Challenged you to #WordsWithZaps!";
     if (summary.kind === "skip") {
-      return summary.skipReason === "swap"
-        ? "Challenged you to #WordsWithZaps! Swapped tiles — you move first."
-        : "Challenged you to #WordsWithZaps! Passed — you move first.";
+      return `${opening} ${summary.skipReason === "swap" ? "Swapped tiles" : "Passed"} — you move first.`;
     }
-    return `Challenged you to #WordsWithZaps! Played ${word} for ${pointsLabel}.`;
+    return `${opening} Played ${word} for ${pointsLabel}.`;
   }
   if (summary.kind === "skip") {
     if (summary.skipReason === "hint") return "Asked for a hint in #WordsWithZaps — over to you!";

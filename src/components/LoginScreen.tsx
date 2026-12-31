@@ -2,7 +2,6 @@ import { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import { NDKPrivateKeySigner, type NDKUser } from "@nostr-dev-kit/ndk";
 import { QRCodeSVG } from "qrcode.react";
 import {
-  publishNewAccountProfile,
   publishNip65RelayList,
 } from "../nostr/client";
 import {
@@ -37,6 +36,10 @@ import { setSignInIdle } from "../utils/otherTabs";
 import { detectSignerEnvironment } from "../utils/signerEnvironment";
 import KeyBackup, { useKeyBackup, type BackupKeys } from "./KeyBackup";
 import KeyImport from "./KeyImport";
+import AvatarPicker from "./AvatarPicker";
+import type { Avatar } from "../avatar/avatar";
+import { styleFor } from "../avatar/styles";
+import { publishNewProfile, saveNewProfile } from "../nostr/newProfile";
 import "./LoginScreen.css";
 
 /** "← Back" label used by every step that returns to the previous screen. */
@@ -112,7 +115,6 @@ type LoginView =
   | "nip46-options"
   | "nip46-qr"
   | "nip46-bunker"
-  | "create-intro"
   | "create-keys"
   | "create-profile"
   | "create-relays"
@@ -179,6 +181,8 @@ export function LoginScreen({
     null,
   );
   const [displayName, setDisplayName] = useState("");
+  const [avatar, setAvatar] = useState<Avatar>({ kind: "tile", style: "gold" });
+  const [editingAvatar, setEditingAvatar] = useState(false);
   // How the new key has been saved so far. Confirming that unlocks finishing setup.
   const backup = useKeyBackup(generatedKeys, displayName);
   const resetBackup = backup.reset;
@@ -251,8 +255,15 @@ export function LoginScreen({
   };
 
   const startCreateAccount = useCallback(() => {
-    setView("create-intro");
-  }, []);
+    const keys = generateKeypair();
+    setGeneratedKeys(keys);
+    setAvatar({ kind: "tile", style: styleFor(keys.pubkey) });
+    setSelectedRelays(starterRelaysFor(keys.pubkey));
+    setRelayPublishError(null);
+    setIsPublishingRelays(false);
+    resetBackup();
+    setView("create-profile");
+  }, [generateKeypair, resetBackup]);
 
   const startAnonymous = useCallback(() => {
     setAnonymousName(randomAnonymousName());
@@ -286,16 +297,6 @@ export function LoginScreen({
     },
     [anonymousName, savedAnonymous, connectWithPrivateKey, onConnected],
   );
-
-  const handleCreateAccount = useCallback(() => {
-    const keys = generateKeypair();
-    setGeneratedKeys(keys);
-    setSelectedRelays(starterRelaysFor(keys.pubkey));
-    setRelayPublishError(null);
-    setIsPublishingRelays(false);
-    resetBackup();
-    setView("create-profile");
-  }, [generateKeypair, resetBackup]);
 
   const handleKeySignIn = useCallback(
     async (secretKeyHex: string) => {
@@ -345,20 +346,11 @@ export function LoginScreen({
         },
       );
 
-      const trimmedName = displayName.trim();
-      if (trimmedName) {
-        try {
-          await publishNewAccountProfile(trimmedName, {
-            signer,
-            additionalRelays: selectedRelays,
-          });
-        } catch (profileErr) {
-          console.warn(
-            "[LoginScreen] Failed to publish initial profile metadata:",
-            profileErr,
-          );
-        }
-      }
+      // Whatever doesn't make it is kept and tried again once they're in.
+      await publishNewProfile(generatedKeys.pubkey, {
+        first: { name: displayName.trim(), avatar, relays: selectedRelays },
+        signer,
+      });
 
       await connectWithPrivateKey(generatedKeys.secretKeyHex);
       onConnected(true);
@@ -376,19 +368,21 @@ export function LoginScreen({
     isPublishingRelays,
     selectedRelays,
     displayName,
+    avatar,
     connectWithPrivateKey,
     onConnected,
   ]);
 
   const handleSkipRelayPublish = useCallback(async () => {
     if (!generatedKeys || isPublishingRelays) return;
+    saveNewProfile(generatedKeys.pubkey, { name: displayName.trim(), avatar, relays: selectedRelays });
     try {
       await connectWithPrivateKey(generatedKeys.secretKeyHex);
       onConnected(true);
     } catch {
       // Error handled by hook
     }
-  }, [generatedKeys, isPublishingRelays, connectWithPrivateKey, onConnected]);
+  }, [generatedKeys, isPublishingRelays, displayName, avatar, selectedRelays, connectWithPrivateKey, onConnected]);
 
   const handleBunkerConnect = useCallback(async () => {
     if (!bunkerUri.trim()) return;
@@ -991,93 +985,62 @@ export function LoginScreen({
         )}
 
         {/* Sign in with ncryptsec (recommended) or nsec (discouraged), or create new keys */}
-        {/* Create Account - Step 1: what a key is */}
-        {view === "create-intro" && (
-          <div className="login-expanded">
-            <p className="login-step">Step 1 of 3</p>
-            <div className="login-expanded-header">
-              <span className="login-suboption-icon icon-green">
-                <KeyIcon />
-              </span>
-              <div className="login-option-title">Your key is your account</div>
-            </div>
-            <p className="login-intro-text">
-              Nostr doesn&apos;t use emails or passwords. Your account is a
-              secret key: a long code that only you should have.
-            </p>
-            <ul className="login-intro-list">
-              <li>Anyone who has your key can sign in as you.</li>
-              <li>
-                No one can reset it or send you a new one, not even Words With
-                Zaps.
-              </li>
-              <li>
-                The same key works in other Nostr apps, so your name and
-                friends come with you.
-              </li>
-            </ul>
-            <p className="login-intro-text">
-              Next, you&apos;ll pick a name and save a backup of your key.
-            </p>
-            <div className="login-btn-row">
-              <button className="login-btn-secondary" onClick={resetToMain}>
-                <BackLabel />
-              </button>
-              <button className="login-btn" onClick={handleCreateAccount}>
-                Create my key
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Create Account - Step 2: display name (before the backup, so the
+        {/* Create Account - Step 1: name and picture (before the backup, so the
             backup sheet can show it) */}
         {view === "create-profile" && generatedKeys && (
           <div className="login-expanded">
-            <p className="login-step">Step 2 of 3</p>
+            <p className="login-step">Step 1 of 3</p>
             <div className="login-expanded-header">
               <span className="login-suboption-icon icon-blue">
                 <UserIcon />
               </span>
-              <div className="login-option-title">Choose a display name</div>
+              <div className="login-option-title">Your name and picture</div>
             </div>
-            <p className="login-intro-text">
-              This is what other players see. You can change it later.
-            </p>
-            <input
-              type="text"
-              className="login-input"
-              placeholder="Display name"
-              value={displayName}
-              maxLength={50}
-              onChange={(e) => setDisplayName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && displayName.trim()) setView("create-keys");
-              }}
-              autoFocus
+            {!editingAvatar && (
+              <input
+                type="text"
+                className="login-input login-name-input"
+                placeholder="Your name"
+                aria-label="Your name"
+                value={displayName}
+                maxLength={50}
+                onChange={(e) => setDisplayName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && displayName.trim()) setView("create-keys");
+                }}
+                autoFocus
+              />
+            )}
+            <AvatarPicker
+              name={displayName}
+              value={avatar}
+              onChange={setAvatar}
+              onEditing={setEditingAvatar}
             />
-            <div className="login-btn-row">
-              <button
-                className="login-btn-secondary"
-                onClick={() => setView("create-intro")}
-              >
-                <BackLabel />
-              </button>
-              <button
-                className="login-btn"
-                onClick={() => setView("create-keys")}
-                disabled={!displayName.trim()}
-              >
-                Continue
-              </button>
-            </div>
+            {!editingAvatar && (
+              <div className="login-btn-row">
+                <button
+                  className="login-btn-secondary"
+                  onClick={resetToMain}
+                >
+                  <BackLabel />
+                </button>
+                <button
+                  className="login-btn"
+                  onClick={() => setView("create-keys")}
+                  disabled={!displayName.trim()}
+                >
+                  Continue
+                </button>
+              </div>
+            )}
           </div>
         )}
 
-        {/* Create Account - Step 3: save the key */}
+        {/* Create Account - Step 2: save the key */}
         {view === "create-keys" && generatedKeys && (
           <div className="login-expanded">
-            <p className="login-step">Step 3 of 3</p>
+            <p className="login-step">Step 2 of 3</p>
             <div className="login-expanded-header">
               <span className="login-suboption-icon icon-green">
                 <KeyIcon />
@@ -1085,7 +1048,8 @@ export function LoginScreen({
               <div className="login-option-title">Save your key</div>
             </div>
             <p className="login-intro-text">
-              It&apos;s the only way back into your account.
+              It&apos;s your account: the only way back in, and no one can
+              reset it. Never share it.
             </p>
 
             {relayPublishError && (
@@ -1134,7 +1098,7 @@ export function LoginScreen({
                   ? "Setting up..."
                   : isConnecting
                     ? "Connecting..."
-                    : "Start playing"}
+                    : "Continue"}
               </button>
             </div>
 
@@ -1163,7 +1127,7 @@ export function LoginScreen({
           </div>
         )}
 
-        {/* Create Account - optional relay choice, reached from step 3 */}
+        {/* Create Account - optional relay choice, reached from step 2 */}
         {view === "create-relays" && generatedKeys && (
           <div className="login-expanded">
             <div className="login-expanded-header">

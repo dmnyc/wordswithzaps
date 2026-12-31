@@ -78,6 +78,22 @@ describe("turn post text", () => {
   });
 });
 
+describe("a game started from an invite link", () => {
+  const summary = { word: "KITE", points: 20, isFirstMove: true, invited: true, kind: "move" as const };
+  it("says the invite was accepted, not a challenge", () => {
+    expect(buildTurnShareText(summary, { opponentNpub: NPUB, gameLink: LINK })).toBe(
+      `I accepted nostr:${NPUB}'s invite to play #WordsWithZaps.\n\nI just played KITE for 20 points.\n\nJoin or start a new game here:\n\n${LINK}`,
+    );
+    expect(buildTurnZapMessage(summary)).toBe(
+      "Accepted your #WordsWithZaps invite! Played KITE for 20 points.",
+    );
+  });
+  it("is an ordinary turn after the first", () => {
+    const later = { ...summary, isFirstMove: false };
+    expect(buildTurnShareText(later, { gameLink: LINK })).not.toContain("invite");
+  });
+});
+
 describe("turn zap memo", () => {
   it("builds a concise move memo with word and points", () => {
     expect(
