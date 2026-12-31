@@ -38,7 +38,7 @@ async function findGamePreview(gameId: string): Promise<GamePreview | null> {
   const players = gamePlayers(games);
   const addresses = gameAddresses(games, gameId);
 
-  const notesFilter: Filter = { kinds: [1], "#a": addresses, authors: players, limit: 100 };
+  const notesFilter: Filter = { kinds: [1, 1111], "#a": addresses, authors: players, limit: 100 };
   const [notes, relayLists] = await Promise.all([
     query(PREVIEW_RELAYS, notesFilter),
     query(PREVIEW_METADATA_RELAYS, { kinds: [10002], authors: players }),

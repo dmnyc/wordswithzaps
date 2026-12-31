@@ -192,7 +192,7 @@ export function previewDescription(content: string, max = 200): string {
 export function pickGamePreview(notes: PreviewEvent[], players: string[]): GamePreview | null {
   const allowed = new Set(players.map((p) => p.toLowerCase()));
   const sorted = [...notes]
-    .filter((ev) => ev.kind === 1 && allowed.has(ev.pubkey.toLowerCase()))
+    .filter((ev) => (ev.kind === 1 || ev.kind === 1111) && allowed.has(ev.pubkey.toLowerCase()))
     .sort((a, b) => b.created_at - a.created_at);
   for (const ev of sorted) {
     const image = imageOf(ev);

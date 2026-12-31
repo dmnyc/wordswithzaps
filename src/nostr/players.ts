@@ -11,7 +11,7 @@ import { fetchEvents } from "./client";
 import { fetchProfileContents, slimProfile } from "./followProfiles";
 import type { GameSummary } from "./games";
 import { parseProfile } from "./profiles";
-import { CLIENT_TAG } from "./threadReply";
+import { CLIENT_TAG, THREAD_KINDS } from "./threadReply";
 import { isGameEnded, normalizeTimestampSeconds } from "../utils/userGames";
 
 const STORAGE_KEY = "wwz_recent_players_v1";
@@ -112,7 +112,7 @@ function isAnonymousProfile(content: string): boolean {
 async function fetchRecentPlayers(): Promise<NostrProfile[]> {
   const posts = await fetchEvents(
     {
-      kinds: [1],
+      kinds: THREAD_KINDS,
       "#t": ["wordswithzaps"],
       since: Math.floor(Date.now() / 1000) - RECENT_SECONDS,
       limit: MAX_POSTS,
