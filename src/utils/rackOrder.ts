@@ -35,3 +35,29 @@ export function inShownOrder(shown: string[], rack: string[]): string[] {
   const gone = withoutTiles(shown, rack);
   return [...withoutTiles(shown, gone), ...fresh];
 }
+
+/** A rack tile on the board, not played yet, and the rack slot it left. */
+export interface Lifted {
+  tile: string;
+  slot: number;
+}
+
+/** The slots left empty by tiles on the board. */
+export function emptySlots(rack: string[], lifted: Lifted[]): Set<number> {
+  const empty = new Set<number>();
+  for (const { tile, slot } of lifted) {
+    // The rack can change under a turn in progress; then any copy will do.
+    const at =
+      rack[slot] === tile && !empty.has(slot)
+        ? slot
+        : rack.findIndex((t, i) => t === tile && !empty.has(i));
+    if (at !== -1) empty.add(at);
+  }
+  return empty;
+}
+
+/** Puts the tiles still on the rack in a new order; those on the board keep their slots. */
+export function rearrange(rack: string[], empty: Set<number>, left: string[]): string[] {
+  let next = 0;
+  return rack.map((tile, i) => (empty.has(i) ? tile : left[next++]));
+}

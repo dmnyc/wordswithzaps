@@ -1,4 +1,4 @@
-import { inShownOrder, sameTiles } from "../utils/rackOrder";
+import { emptySlots, inShownOrder, rearrange, sameTiles } from "../utils/rackOrder";
 import { useState, useCallback, useMemo, useEffect, useRef, memo, useSyncExternalStore } from "react";
 import { TbBulb } from "react-icons/tb";
 import type { BoardTile, MoveHistory, TilePlacement } from "../types/game";
@@ -142,6 +142,9 @@ export interface ThreadRequest {
 const textOnlyToast = (snapshotError: string) =>
   `Posted without the image (${snapshotError.replace(/^Upload failed: /, "")})`;
 
+/** A tile on the board that isn't played yet, and the rack slot it left. */
+type PendingPlacement = TilePlacement & { slot: number };
+
 interface GameViewProps {
   gameId: string;
   opponentPubkey: string;
@@ -260,7 +263,7 @@ export function GameView({
     otherPlayer([gameState?.meta.playerOne, gameState?.meta.playerTwo], myPubkey) ||
     openedOpponentPubkey;
 
-  const [pendingPlacements, setPendingPlacements] = useState<TilePlacement[]>(
+  const [pendingPlacements, setPendingPlacements] = useState<PendingPlacement[]>(
     [],
   );
   const [selectedTileIndex, setSelectedTileIndex] = useState<number | null>(
@@ -279,6 +282,7 @@ export function GameView({
   const [pendingBlankPosition, setPendingBlankPosition] = useState<{
     x: number;
     y: number;
+    slot: number;
   } | null>(null);
   const [zapsDisabled, setZapsDisabled] = useState(() =>
     getDisableGameplayZaps(),
@@ -946,16 +950,23 @@ export function GameView({
     }
   }, [isPractice, gameId, opponentPubkey, loadGame]);
 
-  // Available tiles in rack (excluding placed ones)
-  const availableRack = useMemo(() => {
-    const used = pendingPlacements.map((p) => (p.isBlank ? "BLANK" : p.letter));
-    const rack = [...localRack];
-    for (const letter of used) {
-      const idx = rack.indexOf(letter);
-      if (idx !== -1) rack.splice(idx, 1);
-    }
-    return rack;
-  }, [localRack, pendingPlacements]);
+  // Tiles on the board leave their own slot empty, and Clear puts them back in it.
+  const emptyRackSlots = useMemo(
+    () =>
+      emptySlots(
+        localRack,
+        pendingPlacements.map((p) => ({ tile: p.isBlank ? "BLANK" : p.letter, slot: p.slot })),
+      ),
+    [localRack, pendingPlacements],
+  );
+  const availableSlots = useMemo(
+    () => localRack.map((_, i) => i).filter((i) => !emptyRackSlots.has(i)),
+    [localRack, emptyRackSlots],
+  );
+  const availableRack = useMemo(
+    () => availableSlots.map((i) => localRack[i]),
+    [localRack, availableSlots],
+  );
 
   // Coords of the opponent's last-placed tiles (highlight when it's our turn)
   const { computerPlacements } = practiceGame;
@@ -1088,15 +1099,16 @@ export function GameView({
 
       // Handle blank tiles - show letter picker
       if (letter === "BLANK") {
-        setPendingBlankPosition({ x, y });
+        setPendingBlankPosition({ x, y, slot: availableSlots[index] });
         return;
       }
 
-      const placement: TilePlacement = {
+      const placement: PendingPlacement = {
         letter,
         x,
         y,
         isBlank: false,
+        slot: availableSlots[index],
       };
 
       setPendingPlacements((prev) => [...prev, placement]);
@@ -1107,6 +1119,7 @@ export function GameView({
       selectedTileIndex,
       nextCoord,
       availableRack,
+      availableSlots,
       isMyTurn,
       pendingPlacements,
       gameState?.board,
@@ -1117,11 +1130,12 @@ export function GameView({
     (letter: string) => {
       if (!pendingBlankPosition) return;
 
-      const placement: TilePlacement = {
+      const placement: PendingPlacement = {
         letter,
         x: pendingBlankPosition.x,
         y: pendingBlankPosition.y,
         isBlank: true,
+        slot: pendingBlankPosition.slot,
       };
 
       setPendingPlacements((prev) => [...prev, placement]);
@@ -1141,44 +1155,14 @@ export function GameView({
     playSound("tileReturn");
   }, []);
 
-  // Reorder the full localRack to match a reordered availableRack.
-  // The Rack component only sees availableRack (tiles not on the board),
-  // so we map the reorder back into localRack, preserving placed tiles
-  // in their original positions.
+  // The Rack component sees only the tiles that aren't on the board.
   const handleRackReorder = useCallback(
-    (reorderedAvailable: string[]) => {
-      if (keptRackRef.current) keptRackRef.current = reorderedAvailable;
+    (reordered: string[]) => {
+      if (keptRackRef.current) keptRackRef.current = reordered;
       playSound("tileSlide");
-      setLocalRack((prev) => {
-        // Figure out which localRack indices are "used" (on the board)
-        const used = pendingPlacements.map((p) =>
-          p.isBlank ? "BLANK" : p.letter,
-        );
-        const usedRemaining = [...used];
-        const isUsed: boolean[] = prev.map((letter) => {
-          const idx = usedRemaining.indexOf(letter);
-          if (idx !== -1) {
-            usedRemaining.splice(idx, 1);
-            return true;
-          }
-          return false;
-        });
-
-        // Rebuild: walk localRack, keep used tiles in place,
-        // fill available slots with the reordered tiles in order
-        const result: string[] = [];
-        let availIdx = 0;
-        for (let i = 0; i < prev.length; i++) {
-          if (isUsed[i]) {
-            result.push(prev[i]);
-          } else {
-            result.push(reorderedAvailable[availIdx++]);
-          }
-        }
-        return result;
-      });
+      setLocalRack((prev) => rearrange(prev, emptyRackSlots, reordered));
     },
-    [pendingPlacements],
+    [emptyRackSlots],
   );
 
   const handleMoveTile = useCallback(
@@ -1265,7 +1249,10 @@ export function GameView({
     const wasBingo = pendingPlacements.length === 7;
 
     keptRackRef.current = availableRack;
-    const result = await makeMove(pendingPlacements, availableRack);
+    const result = await makeMove(
+      pendingPlacements.map(({ letter, x, y, isBlank }) => ({ letter, x, y, isBlank })),
+      availableRack,
+    );
     if (!result.valid) keptRackRef.current = null;
     if (result.valid) {
       if (openingWord && zapBonus > 0) {
@@ -1775,8 +1762,8 @@ export function GameView({
   const handleShuffle = useCallback(() => {
     setShuffleCount((c) => c + 1);
     playSound("tilesShuffle");
-    setLocalRack((prev) => shuffleArray(prev));
-  }, []);
+    setLocalRack((prev) => rearrange(prev, emptyRackSlots, shuffleArray(availableRack)));
+  }, [emptyRackSlots, availableRack]);
 
 
   const handleExchange = useCallback(() => {
