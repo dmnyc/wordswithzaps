@@ -7,6 +7,8 @@ export interface GameMeta {
   status: GameStatus;
   winner?: string; // hex pubkey of winner
   deletedBy?: string; // hex pubkey of deleter (if deleted)
+  /** Player One started it from Player Two's invite link. */
+  invited?: true;
 }
 
 export interface TurnInfo {

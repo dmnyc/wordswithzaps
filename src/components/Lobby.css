@@ -266,6 +266,29 @@
     background: rgba(255, 204, 0, 0.12);
 }
 
+/* Someone started this game and you haven't opened it yet. */
+.game-card.new-game {
+    background: rgba(255, 204, 0, 0.1);
+    box-shadow:
+        inset 0 0 0 1px rgba(255, 204, 0, 0.6),
+        0 0 14px rgba(255, 204, 0, 0.35);
+    animation: newGameGlow 2s ease-in-out infinite;
+}
+
+@keyframes newGameGlow {
+    50% {
+        box-shadow:
+            inset 0 0 0 1px rgba(255, 204, 0, 0.9),
+            0 0 22px rgba(255, 204, 0, 0.6);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .game-card.new-game {
+        animation: none;
+    }
+}
+
 .opponent-avatar-wrapper {
     position: relative;
     width: 40px;

@@ -101,7 +101,7 @@ function readStored(): Stored | null {
 }
 
 /** Generated "play anonymously" accounts live in one browser and may never be back. */
-function isAnonymousProfile(content: string): boolean {
+export function isAnonymousProfile(content: string): boolean {
   try {
     return JSON.parse(content)?.wwz_anonymous === true;
   } catch {
