@@ -57,7 +57,7 @@ import {
   syncZap,
 } from "../stores/noteActionsStore";
 import { postToAnswer, withoutMuted } from "../utils/threadModeration";
-import { parentOf } from "../nostr/threadReply";
+import { parentOf, rootOf, threadPostKind } from "../nostr/threadReply";
 import type { MediaAttachment } from "../nostr/moveCardPost";
 import { imageAlts, isBlockLink, splitNoteContent, trimAroundBlocks } from "../utils/noteContent";
 import { nostrClientById, noteLinkIn } from "../utils/nostrClients";
@@ -572,7 +572,7 @@ export function GameThreadModal({
         [post.id]: applyOptimisticReaction(prev[post.id], emoji, myPubkey),
       }));
       publishReaction(
-        { id: post.id, pubkey: post.pubkey, relay: post.relay },
+        { id: post.id, pubkey: post.pubkey, relay: post.relay, kind: threadPostKind(post.tags) },
         emoji,
       ).catch((err) => {
         if (prevReaction) recordReaction(myPubkey, post.id, prevReaction);
@@ -617,6 +617,7 @@ export function GameThreadModal({
           pubkey: post.pubkey,
           relay: post.relay,
           rawEvent: post.rawEvent,
+          kind: threadPostKind(post.tags),
         });
         onToast?.("Reposted!", "success");
       } catch (err) {
@@ -642,8 +643,17 @@ export function GameThreadModal({
     composeTarget ?? (newestTarget ? { kind: "reply", post: newestTarget } : null);
   // The players' own chain also keeps the thread's record, so an answer to the
   // opponent's newest post goes that way unless you picked the post yourself.
-  const chained =
-    !composeTarget && (!newestTarget || newestTarget.pubkey === opponentPubkey);
+  // A winner's card posted on its own starts a new conversation: once one of the
+  // players has, what comes next goes under it.
+  const latest = posts.filter((p) => p.pubkey === playerOne || p.pubkey === playerTwo).pop();
+  const threadRoot = gameThread?.rootEventId;
+  const under = latest && threadRoot && rootOf(latest).id !== threadRoot ? latest : null;
+  const answers =
+    composeTarget?.kind === "reply"
+      ? composeTarget.post
+      : newestTarget && (under || newestTarget.pubkey !== opponentPubkey)
+        ? newestTarget
+        : under;
 
   const handlePost = useCallback(
     async (text: string, media: MediaAttachment[]) => {
@@ -667,8 +677,8 @@ export function GameThreadModal({
       let eventId: string | undefined;
       let relays: string[] = [];
       let tags: string[][] = [];
-      if (target && !chained) {
-        const replyTo = target.post;
+      if (answers) {
+        const replyTo = answers;
         // Answer one post: it is the parent, its thread the root.
         const result = await publishThreadReply({
           text,
@@ -712,7 +722,7 @@ export function GameThreadModal({
       }
       return { relays };
     },
-    [composeTarget, target, chained, gameAddress, gameContext, myPubkey, onThreadUpdated, onToast, opponentPubkey],
+    [composeTarget, answers, gameAddress, gameContext, myPubkey, onThreadUpdated, onToast, opponentPubkey],
   );
 
   const clearTarget = () => {

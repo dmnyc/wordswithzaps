@@ -1783,10 +1783,10 @@ export async function signWithTimeout(
   // our lowercase one. Hashtags are lowercase per NIP-24, so on notes we add
   // them ourselves, once each, and tell NDK not to.
   const opts =
-    event.kind === 1
+    event.kind === 1 || event.kind === 1111
       ? { filters: { excludeTypes: ["hashtag" as const] } }
       : undefined;
-  if (event.kind === 1) event.tags = withNoteHashtags(event.tags, event.content);
+  if (opts) event.tags = withNoteHashtags(event.tags, event.content);
   await whileBusy(() =>
     withVisibleTimeout(event.sign(signer, opts), SIGNER_TIMEOUT_MS, SIGNER_SILENT),
   );

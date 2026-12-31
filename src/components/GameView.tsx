@@ -1942,7 +1942,7 @@ export function GameView({
   const handleShareResult = useCallback(async (
     gamestrEventId?: string,
     media?: MediaAttachment | null,
-    target: ResultPostTarget = "thread",
+    target: ResultPostTarget = "new",
     snapshotError?: string,
   ) => {
     if (!sharePreview) return;
