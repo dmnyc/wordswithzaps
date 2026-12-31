@@ -4,11 +4,11 @@
  */
 import { APP_VERSION } from "../version";
 
-const CHECK_EVERY_MS = 30 * 60_000;
+const CHECK_EVERY_MS = 5 * 60_000;
 /** Coming back to the page checks too, but not more often than this. */
-const MIN_GAP_MS = 10 * 60_000;
+const MIN_GAP_MS = 20_000;
 const FETCH_TIMEOUT_MS = 5_000;
-/** After "not now", however many versions come out. */
+/** After "not now", for that version. A newer one is offered right away. */
 const QUIET_MS = 24 * 60 * 60_000;
 /** Away at least this long before the page updates by itself. */
 const AWAY_MS = 60_000;
@@ -35,6 +35,7 @@ export function isNewerVersion(live: string, current: string): boolean {
 let ready: string | null = null;
 let checkedAt = 0;
 let quietUntil = 0;
+let declined: string | null = null;
 /** When the page went out of sight, or 0 while it's on screen. */
 let hiddenAt = 0;
 const listeners = new Set<() => void>();
@@ -53,6 +54,7 @@ export function subscribeUpdate(listener: () => void): () => void {
 }
 
 export function dismissUpdate(): void {
+  declined = ready;
   quietUntil = Date.now() + QUIET_MS;
   setReady(null);
 }
@@ -75,11 +77,11 @@ async function fetchNewer(current: string): Promise<string | null | undefined> {
 
 async function check(current: string): Promise<void> {
   const now = Date.now();
-  if (document.hidden || now < quietUntil || now - checkedAt < MIN_GAP_MS) return;
+  if (document.hidden || now - checkedAt < MIN_GAP_MS) return;
   checkedAt = now;
   const newer = await fetchNewer(current);
-  // Unknown, or dismissed while this was on its way.
-  if (newer === undefined || Date.now() < quietUntil) return;
+  if (newer === undefined) return;
+  if (newer !== null && newer === declined && Date.now() < quietUntil) return;
   setReady(newer);
 }
 
