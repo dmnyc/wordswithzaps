@@ -2775,7 +2775,8 @@ export function GameView({
           onSelectTile={handleSelectTile}
           onReturnTile={handleRemoveTile}
           onReorder={handleRackReorder}
-          disabled={!isMyTurn || gameState.meta.status !== "active"}
+          disabled={gameState.meta.status !== "active"}
+          waiting={!isMyTurn}
           shuffleKey={shuffleCount}
           returnFlight={returnFlight}
           exchangeMode={exchangeMode}

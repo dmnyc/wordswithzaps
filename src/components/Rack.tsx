@@ -26,6 +26,8 @@ interface RackProps {
   onReturnTile?: (x: number, y: number) => void;
   onReorder?: (tiles: string[]) => void;
   disabled?: boolean;
+  /** Their turn: tiles can be put in order, not picked for the board. */
+  waiting?: boolean;
   shuffleKey?: number;
   exchangeMode?: boolean;
   exchangeSelection?: number[];
@@ -129,16 +131,23 @@ function landingOriginFromGhost(
 export function Rack({
   tiles,
   selectedTile,
-  onSelectTile,
+  onSelectTile: selectTile,
   onReturnTile,
   onReorder,
   disabled = false,
+  waiting = false,
   shuffleKey = 0,
   exchangeMode = false,
   exchangeSelection = [],
   onToggleExchangeSelect,
   returnFlight = null,
 }: RackProps) {
+  const onSelectTile = useCallback(
+    (index: number | null) => {
+      if (!waiting || index === null) selectTile(index);
+    },
+    [waiting, selectTile],
+  );
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [settling, setSettling] = useState(false);
