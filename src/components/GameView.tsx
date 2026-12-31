@@ -153,6 +153,8 @@ interface GameViewProps {
   onStartPractice?: (difficulty: PracticeDifficulty) => void;
   /** Start another game with this opponent, or open one they already started. */
   onRematch?: (finishedGameId: string, opponentPubkey: string) => void;
+  /** Something to settle before the share screen opens, or null for nothing. */
+  beforeShare?: () => Promise<void> | null;
   /** Open the thread at this post, e.g. from a notification. */
   threadRequest?: ThreadRequest;
   onOpenPrizeTiles?: () => void;
@@ -197,6 +199,7 @@ export function GameView({
   practiceDifficulty,
   onStartPractice,
   onRematch,
+  beforeShare,
   threadRequest,
   onOpenPrizeTiles,
   onShareGame: _onShareGame,
@@ -385,13 +388,21 @@ export function GameView({
   const gameOverRef = useRef(false);
   gameOverRef.current = !!gameState && gameState.meta.status !== "active";
 
+  const beforeShareRef = useRef(beforeShare);
+  beforeShareRef.current = beforeShare;
+
   /**
    * Open Share & Zap for the move just made, unless it's switched off in the
    * menu or the game is over, which has its own screen.
    */
   const openTurnScreen = useCallback(() => {
-    if (getTurnScreenEnabled() && !gameOverRef.current) setShowZapModal(true);
-    else setPendingMoveSummary(null);
+    const show = () => {
+      if (getTurnScreenEnabled() && !gameOverRef.current) setShowZapModal(true);
+      else setPendingMoveSummary(null);
+    };
+    const first = beforeShareRef.current?.();
+    if (first) void first.then(show);
+    else show();
   }, []);
 
   const schedulePostMoveShare = useCallback((delayMs: number) => {

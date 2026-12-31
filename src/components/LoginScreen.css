@@ -1534,3 +1534,10 @@
     border-radius: 10px;
     background: #fff;
 }
+
+/* The name goes on the tiles below it, so it's shown like one. */
+.login-name-input {
+    font-family: inherit;
+    font-size: 16px;
+    text-align: center;
+}

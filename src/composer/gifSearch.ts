@@ -4,7 +4,10 @@
  */
 import type { LinkedImage } from "./imageLinks";
 
-export type Gif = LinkedImage;
+export type Gif = LinkedImage & {
+  /** A small animated copy, when there is one: enough for a profile picture. */
+  small?: string;
+};
 
 export interface GifPage {
   gifs: Gif[];
@@ -32,7 +35,16 @@ export function gifFromItem(item: unknown): Gif | null {
   const height = Number(it.height);
   if (!mime || !isHttps(it.url) || !preview || !(width > 0) || !(height > 0)) return null;
   const title = typeof it.title === "string" ? it.title.trim() : "";
-  return { url: it.url, preview, width, height, name: title || "GIF", alt: title, mime };
+  return {
+    url: it.url,
+    preview,
+    width,
+    height,
+    name: title || "GIF",
+    alt: title,
+    mime,
+    ...(isHttps(small?.animated) && { small: small.animated }),
+  };
 }
 
 export function parseGifPage(body: unknown): GifPage {

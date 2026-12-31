@@ -107,12 +107,17 @@ import { checkHandleOffer } from "./stores/handleOfferStore";
 import { lazyScreen } from "./components/lazyScreen";
 import { startUpdateChecks } from "./stores/updateStore";
 import { safeToReload } from "./utils/safeToReload";
+import TurnOnZapsModal from "./components/TurnOnZapsModal";
+import { useNewProfile } from "./hooks/useNewProfile";
+import { remindAboutZaps, takeZapReminder } from "./wallet/turnOnZaps";
 import { useFollowPrompt } from "./hooks/useFollowPrompt";
 import { useBusy } from "./hooks/useBusy";
 import { setNewLook } from "./settings/newLook";
 import { listenForSound, playSound } from "./sounds/player";
 import { loadListedKeys, useListedKey, wasListed } from "./hooks/useListedKey";
 import { ANNOUNCER_PUBKEY, EARLY_ACCESS } from "./settings/earlyAccess";
+
+const CAN_MAKE_WALLET = Boolean(import.meta.env.VITE_BREEZ_SPARK_API_KEY);
 
 type Screen = "login" | "lobby" | "game";
 
@@ -153,6 +158,8 @@ function App() {
   const [inviter, setInviter] = useState<Inviter | null>(null);
   const [inviteStartsItself, setInviteStartsItself] = useState(false);
   const [accountMadeHere, setAccountMadeHere] = useState(false);
+  // The last step of signing up, and once more after the first move if skipped.
+  const [zapsAsk, setZapsAsk] = useState<{ signUp: boolean; done?: () => void } | null>(null);
   const [inviteStarting, setInviteStarting] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const inviteBusyRef = useRef(false);
@@ -707,7 +714,10 @@ function App() {
   }, [isConnected, user?.pubkey, hasPrizesAndPractice, keyIsHere, lateSignerAnswers]);
 
   const handleConnected = (newAccount = false) => {
-    if (newAccount) setInviteStartsItself(true);
+    if (newAccount) {
+      setInviteStartsItself(true);
+      if (CAN_MAKE_WALLET) setZapsAsk({ signUp: true });
+    }
     setAccountMadeHere(newAccount);
     setScreen("lobby");
   };
@@ -783,6 +793,22 @@ function App() {
     }
   };
 
+  // Skipped at sign-up: asked once more before their first move is announced.
+  const askAboutZapsOnce = () => {
+    const pubkey = user?.pubkey;
+    if (!pubkey || isAnonymous || !takeZapReminder(pubkey)) return null;
+    if (walletReady || walletState.connected || bitcoinConnectConnected) return null;
+    return new Promise<void>((done) => setZapsAsk({ signUp: false, done }));
+  };
+  // Signed out in the middle of it.
+  useEffect(() => {
+    if (!isConnected) setZapsAsk(null);
+  }, [isConnected]);
+
+  useNewProfile(isConnected && !isAnonymous ? user?.pubkey : undefined, (message) =>
+    showToast(message, "info"),
+  );
+
   const closeNewInvite = () => {
     setInviting(false);
     window.history.replaceState({}, "", addressFor(null, window.location.href));
@@ -834,11 +860,11 @@ function App() {
 
   // Someone who just made an account has already chosen to play.
   useEffect(() => {
-    if (!inviteStartsItself || !inviter || !isConnected || !user?.pubkey) return;
+    if (zapsAsk || !inviteStartsItself || !inviter || !isConnected || !user?.pubkey) return;
     setInviteStartsItself(false);
     void handleAcceptInvite();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inviteStartsItself, inviter, isConnected, user?.pubkey]);
+  }, [zapsAsk, inviteStartsItself, inviter, isConnected, user?.pubkey]);
 
   useEffect(() => {
     if (!inviter || !user?.pubkey || inviter.pubkey !== user.pubkey) return;
@@ -1087,6 +1113,7 @@ function App() {
             }
             onStartPractice={hasPrizesAndPractice ? handleStartPractice : undefined}
             onRematch={handleRematch}
+            beforeShare={gameSession.mode === "practice" ? undefined : askAboutZapsOnce}
             threadRequest={gameSession.threadRequest}
             onOpenPrizeTiles={hasPrizesAndPractice ? handleOpenPrizeTiles : undefined}
             onToast={showToast}
@@ -1205,15 +1232,28 @@ function App() {
         )}
       </Suspense>
 
+      {zapsAsk && isConnected && user && !isAnonymous && screen !== "login" && (
+        <TurnOnZapsModal
+          pubkey={user.pubkey}
+          step={zapsAsk.signUp ? "Step 3 of 3" : undefined}
+          walletChecking={walletChecking}
+          onClose={(address) => {
+            if (!address && zapsAsk.signUp) remindAboutZaps(user.pubkey);
+            setZapsAsk(null);
+            zapsAsk.done?.();
+          }}
+        />
+      )}
+
       {isConnected && user && (
         <InviteFriendModal
-          open={inviting && screen === "lobby"}
+          open={inviting && !zapsAsk && screen === "lobby"}
           pubkey={user.pubkey}
           onClose={closeNewInvite}
         />
       )}
 
-      {inviter && isConnected && user && user.pubkey !== inviter.pubkey && screen !== "login" && (
+      {inviter && !zapsAsk && isConnected && user && user.pubkey !== inviter.pubkey && screen !== "login" && (
         <AcceptInviteModal
           inviter={inviter}
           hasGame={Boolean(inviteGameId)}
