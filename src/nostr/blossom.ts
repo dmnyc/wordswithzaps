@@ -6,7 +6,7 @@
  * address (https://<npub>.blossom.band/<sha256>.<ext>).
  */
 import { whileBusy } from "../utils/busy";
-import { NDKEvent } from "@nostr-dev-kit/ndk";
+import { NDKEvent, type NDKSigner } from "@nostr-dev-kit/ndk";
 import { getNDK } from "./client";
 
 export const DEFAULT_BLOSSOM_SERVER = "https://blossom.band";
@@ -78,15 +78,18 @@ export function asciiJson(value: unknown): string {
   );
 }
 
-async function signAuth(template: ReturnType<typeof blossomUploadAuth>): Promise<string> {
+async function signAuth(
+  template: ReturnType<typeof blossomUploadAuth>,
+  signer?: NDKSigner,
+): Promise<string> {
   const ndk = getNDK();
-  if (!ndk.signer) throw new Error("No signer available");
+  if (!signer && !ndk.signer) throw new Error("No signer available");
   const event = new NDKEvent(ndk);
   event.kind = template.kind;
   event.content = template.content;
   event.created_at = template.created_at;
   event.tags = template.tags;
-  await event.sign();
+  await event.sign(signer);
   return `Nostr ${btoa(asciiJson(event.rawEvent()))}`;
 }
 
@@ -112,6 +115,8 @@ async function uploadToServers(
     signal?: AbortSignal;
     /** How long each server gets, instead of a limit that grows with the file. */
     serverMs?: number;
+    /** Signs instead of whoever is signed in. */
+    signer?: NDKSigner;
   } = {},
 ): Promise<BlobDescriptor> {
   const servers = options.servers?.length ? options.servers : [DEFAULT_BLOSSOM_SERVER];
@@ -119,6 +124,7 @@ async function uploadToServers(
   const sha256 = await sha256Hex(bytes);
   const authorization = await signAuth(
     blossomUploadAuth(sha256, options.description ?? "Upload image"),
+    options.signer,
   );
   const failures: string[] = [];
   for (const server of servers) {

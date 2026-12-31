@@ -12,6 +12,8 @@ export interface GameMeta {
    * starts and kept until it ends; without it they're kind 1 replies.
    */
   comments?: true;
+  /** Player One started it from Player Two's invite link. */
+  invited?: true;
 }
 
 export interface TurnInfo {

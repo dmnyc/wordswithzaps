@@ -677,13 +677,15 @@ export class NostrSync {
   static createGame(
     playerOne: string,
     playerTwo: string,
+    options: { invited?: boolean } = {},
   ): ReturnType<typeof NostrSync.startGame> {
-    return whileBusy(() => NostrSync.startGame(playerOne, playerTwo));
+    return whileBusy(() => NostrSync.startGame(playerOne, playerTwo, options));
   }
 
   private static async startGame(
     playerOne: string,
     playerTwo: string,
+    { invited = false }: { invited?: boolean },
   ): Promise<{
     gameId: string;
     state: GameState;
@@ -702,7 +704,11 @@ export class NostrSync {
     );
     const state: GameState = {
       ...initialState,
-      meta: { ...initialState.meta, ...(newGamesUseComments() && { comments: true }) },
+      meta: {
+        ...initialState.meta,
+        ...(newGamesUseComments() && { comments: true }),
+        ...(invited && { invited: true }),
+      },
       tileBag: remainingBag,
     };
 

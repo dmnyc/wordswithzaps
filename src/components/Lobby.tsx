@@ -60,6 +60,7 @@ import {
   recordUserNudge,
   subscribeToNudgeCooldowns,
 } from "../stores/nudgeCooldownStore";
+import { getOpenedGames, isNewGame, subscribeOpenedGames } from "../stores/openedGamesStore";
 import { useCantGetZapped } from "../hooks/useCantGetZapped";
 import "./Lobby.css";
 import {
@@ -236,6 +237,7 @@ export function Lobby({
 
   const getOpponentPicture = (pubkey: string) => profiles[pubkey]?.picture;
 
+  const openedGames = useSyncExternalStore(subscribeOpenedGames, () => getOpenedGames(user?.pubkey));
   const isMyTurn = (game: GameSummary) => game.activePlayer === user?.pubkey;
 
   // Active games with no move in IDLE_HIDE_DAYS drop out of the main list
@@ -447,7 +449,7 @@ export function Lobby({
     return (
       <div
         key={game.gameId}
-        className={`game-card ${ended && dismissed ? "ended" : ""} ${ended && !dismissed && game.status === "completed" ? "completed" : ""} ${ended && !dismissed && game.status !== "completed" ? "forfeited" : ""} ${myTurn && !ended ? "my-turn" : ""} ${decay && decay.tier !== "fresh" ? `decay-${decay.tier}` : ""} ${abandoningIds.has(game.gameId) ? "abandoning" : ""}`}
+        className={`game-card ${ended && dismissed ? "ended" : ""} ${ended && !dismissed && game.status === "completed" ? "completed" : ""} ${ended && !dismissed && game.status !== "completed" ? "forfeited" : ""} ${myTurn && !ended ? "my-turn" : ""} ${isNewGame(game, user?.pubkey, openedGames) ? "new-game" : ""} ${decay && decay.tier !== "fresh" ? `decay-${decay.tier}` : ""} ${abandoningIds.has(game.gameId) ? "abandoning" : ""}`}
         onClick={() => handleGameClick(game)}
       >
         <div className="opponent-avatar-wrapper">
