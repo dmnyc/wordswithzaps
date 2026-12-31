@@ -855,7 +855,7 @@ export async function renderMoveCard(
     // Falls back to the system font.
   }
   const [logo, player, opponent] = await Promise.all([
-    loadImage("/assets/wwz_logo_abbr_horiz.png"),
+    loadImage("/assets/wwz_logo_abbr_horiz_gold.png"),
     options.avatars ? loadAvatar(d.playerPicture) : null,
     options.avatars ? loadAvatar(d.opponentPicture) : null,
   ]);
@@ -1305,7 +1305,7 @@ export function resultCardAlt(d: ResultCardData): string {
 async function renderCard(
   draw: (ctx: CanvasRenderingContext2D, img: CardImages) => void,
   pics: [string?, string?],
-  logoSrc = "/assets/wwz_logo_abbr_horiz.png",
+  logoSrc = "/assets/wwz_logo_abbr_horiz_gold.png",
   bgSrc?: string,
 ) {
   try {
@@ -1335,9 +1335,9 @@ export const renderChallengeCard = (d: ChallengeCardData, finish: BonusFinish = 
   renderCard(
     (ctx, img) => drawChallengeCard(ctx, d, img, finish),
     [d.challenger.picture, d.opponent.picture],
-    // 2× PNG of wwz_logo_full_horiz.svg (the SVG embeds images, which can
+    // 2× PNG of wwz_logo_full_horiz_gold.svg (the SVG embeds images, which can
     // block canvas export in Safari).
-    "/assets/wwz_logo_full_horiz.png",
+    "/assets/wwz_logo_full_horiz_gold.png",
     // The body background (black_tile_bg.svg), pre-drawn at card size.
     "/assets/card_tile_bg.png",
   );

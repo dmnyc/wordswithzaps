@@ -59,7 +59,7 @@ function CardB({ family, level, player }: { family: PrizeFamilyId; level: number
       </div>
       <div style={{ position: "absolute", left: 655, right: 50, top: 52 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 16, height: 40 }}>
-          <img src="/assets/wwz_logo_abbr_horiz.png" alt="" style={{ height: 40 }} />
+          <img src="/assets/wwz_logo_abbr_horiz_gold.png" alt="" style={{ height: 40 }} />
           <span style={{ color: "#f5f5f5", font: `700 26px ${FONT}` }}>Words With Zaps</span>
         </div>
         <div style={{ marginTop: 52, color: "#8a8a8a", font: `600 18px ${FONT}`, letterSpacing: 0.5 }}>
