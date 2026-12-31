@@ -1,0 +1,167 @@
+.wallet-lockup {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 12px;
+}
+
+.wallet-lockup-icon {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: rgba(255, 149, 0, 0.2);
+    color: #ff9500;
+}
+
+.wallet-lockup-icon svg {
+    width: 20px;
+    height: 20px;
+}
+
+/* Sidecar and Coaster bring their own square. */
+.wallet-lockup-icon:has(img) {
+    border-radius: 8px;
+    background: none;
+}
+
+.wallet-lockup-icon img {
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+}
+
+.wallet-lockup-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+}
+
+.wallet-lockup-text button {
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.wallet-lockup-text .wallet-lockup-name {
+    position: relative;
+    display: flex;
+    gap: 5px;
+    max-width: 100%;
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.35;
+    white-space: nowrap;
+}
+
+/* The icon opens the same thing as the name beside it. */
+button.wallet-lockup-name::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: -46px;
+    width: 46px;
+    height: 38px;
+}
+
+.wallet-lockup-type {
+    flex-shrink: 0;
+}
+
+.wallet-lockup-detail {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #a8a8a8;
+    font-weight: 500;
+}
+
+button.wallet-lockup-name:hover,
+button.wallet-lockup-name:hover .wallet-lockup-detail {
+    color: #ffcc00;
+}
+
+.wallet-lockup-text .wallet-lockup-address,
+.wallet-lockup-fallback {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    color: #a8a8a8;
+    font-size: 13px;
+    line-height: 1.35;
+    white-space: nowrap;
+}
+
+.wallet-lockup-address span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.wallet-lockup-address svg {
+    flex-shrink: 0;
+    width: 14px;
+    height: 14px;
+}
+
+.wallet-lockup-text .wallet-lockup-address:hover {
+    color: #fff;
+}
+
+.wallet-lockup-text .wallet-lockup-address.copied {
+    color: #68d391;
+}
+
+/* Scrolled down the activity: one line, so the list keeps its room. */
+.wallet-balance-frame.compact .wallet-lockup {
+    gap: 7px;
+    margin-top: 4px;
+}
+
+.wallet-balance-frame.compact .wallet-lockup-icon {
+    width: 20px;
+    height: 20px;
+}
+
+.wallet-balance-frame.compact .wallet-lockup-icon svg {
+    width: 12px;
+    height: 12px;
+}
+
+.wallet-balance-frame.compact .wallet-lockup-text {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.wallet-balance-frame.compact .wallet-lockup-name {
+    flex-shrink: 0;
+    font-size: 13px;
+}
+
+.wallet-balance-frame.compact .wallet-lockup-name::before {
+    left: -27px;
+    width: 27px;
+    height: 20px;
+}
+
+.wallet-balance-frame.compact .wallet-lockup-detail {
+    display: none;
+}
+
+.wallet-balance-frame.compact .wallet-lockup-address {
+    min-width: 0;
+    font-size: 12px;
+}

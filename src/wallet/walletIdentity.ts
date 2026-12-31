@@ -24,6 +24,8 @@ export interface WalletIdentityOptions {
   sparkLightningAddress?: string | null;
   nwcLightningAddress?: string | null;
   bitcoinConnectLightningAddress?: string | null;
+  /** What the wallet behind Bitcoin Connect calls itself. */
+  bitcoinConnectAlias?: string | null;
 }
 
 function extractRelayHost(relay?: string): string | null {
@@ -110,6 +112,7 @@ export function getActiveWalletIdentity(
   if (!activeWallet && options.isBitcoinConnect) {
     const lightningAddress =
       options.bitcoinConnectLightningAddress?.trim() || null;
+    const alias = options.bitcoinConnectAlias?.trim() || null;
     return {
       typeLabel: "Bitcoin Connect",
       title: "Bitcoin Connect",
@@ -117,7 +120,7 @@ export function getActiveWalletIdentity(
       lightningAddress,
       subtitle: lightningAddress ?? "External wallet",
       chipPrimary: "Bitcoin Connect",
-      chipDetail: null,
+      chipDetail: alias && alias !== lightningAddress ? alias : null,
       fullLabel: lightningAddress
         ? `Bitcoin Connect · ${lightningAddress}`
         : "Bitcoin Connect",

@@ -77,6 +77,7 @@ export interface UseWalletReturn {
     receive: boolean;
   };
   bitcoinConnectLightningAddress: string | null;
+  bitcoinConnectAlias: string | null;
   connectBitcoinConnect: () => Promise<void>;
   disconnectBitcoinConnect: () => Promise<void>;
 
@@ -361,6 +362,7 @@ export function useWallet(): UseWalletReturn {
       receive: false,
     },
     bitcoinConnectLightningAddress: bcState.lightningAddress ?? null,
+    bitcoinConnectAlias: bcState.walletInfo?.alias ?? null,
     connectBitcoinConnect: handleConnectBitcoinConnect,
     disconnectBitcoinConnect: handleDisconnectBitcoinConnect,
 

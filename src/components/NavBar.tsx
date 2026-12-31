@@ -24,6 +24,7 @@ import { PrizeTileOutlineIcon } from "./icons/PrizeTileIcons";
 import NotificationBell from "./NotificationBell";
 import { NOSTR_CLIENTS } from "../utils/nostrClients";
 import UserAvatar from "./UserAvatar";
+import { useFiat } from "../wallet/exchangeRates";
 import {
   TbAccessPoint,
   TbArrowLeft,
@@ -252,6 +253,7 @@ export function NavBar({
   const showUsdbPrimary = Boolean(
     walletType === "spark" && walletStableBalanceActive && walletUsdbBalance,
   );
+  const fiatBalance = useFiat(hideBalance || showUsdbPrimary ? null : walletBalance, true);
   const balanceText = showUsdbPrimary
     ? `$${walletUsdbBalance}`
     : balanceKnown
@@ -302,7 +304,9 @@ export function NavBar({
                 <span
                   className={`wallet-balance-text${showUsdbPrimary ? " usdb" : ""}${balanceText === SET_UP ? " set-up" : ""}`}
                 >
-                  {!showUsdbPrimary && balanceKnown ? (
+                  {fiatBalance ? (
+                    fiatBalance
+                  ) : !showUsdbPrimary && balanceKnown ? (
                     <PopNumber value={walletBalance} />
                   ) : (
                     balanceText
