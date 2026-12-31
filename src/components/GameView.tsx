@@ -1,3 +1,4 @@
+import { nudgesWithoutWaiting } from "../settings/previewRules";
 import { emptySlots, inShownOrder, rearrange, sameTiles } from "../utils/rackOrder";
 import { useState, useCallback, useMemo, useEffect, useRef, memo, useSyncExternalStore } from "react";
 import { TbBulb } from "react-icons/tb";
@@ -484,7 +485,9 @@ export function GameView({
   }, [isPractice, gameState, isMyTurn, lastMoveUpdatedAt]);
 
   const canNudgeOpponent = Boolean(
-    !isPractice && opponentDecay && opponentDecay.tier !== "fresh",
+    !isPractice &&
+      opponentDecay &&
+      (opponentDecay.tier !== "fresh" || nudgesWithoutWaiting()),
   );
 
   const nudgeCooldowns = useSyncExternalStore(
@@ -539,8 +542,16 @@ export function GameView({
       gameId,
       playerOne,
       playerTwo: gameState?.meta.playerTwo || opponentPubkey || undefined,
+      comments: gameState?.meta.comments,
     };
-  }, [isPractice, gameId, gameState?.meta.playerOne, gameState?.meta.playerTwo, opponentPubkey]);
+  }, [
+    isPractice,
+    gameId,
+    gameState?.meta.playerOne,
+    gameState?.meta.playerTwo,
+    gameState?.meta.comments,
+    opponentPubkey,
+  ]);
 
   const currentGameScore = useMemo<GameScorePreview | null>(() => {
     if (!gameState || !myPubkey) return null;
@@ -2173,6 +2184,7 @@ export function GameView({
             replyTo: options.replyTo,
             gameContext: gameThreadContext,
             gameThread,
+            nudge: true,
           })
             .then((result) => {
               anySucceeded = true;

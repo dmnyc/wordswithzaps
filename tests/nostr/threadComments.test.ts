@@ -25,7 +25,7 @@ vi.mock("../../src/nostr/client", () => ({
         (!filter.ids || filter.ids.includes(e.id as string)) &&
         (!filter.kinds || filter.kinds.includes(e.kind as number)) &&
         (!filter.authors || filter.authors.includes(e.pubkey as string)) &&
-        ["#a", "#e", "#E"].every(
+        ["#a", "#e", "#E", "#q"].every(
           (k) => !filter[k] || tags.some((t) => t[0] === k[1] && filter[k]!.includes(t[1])),
         )
       );
@@ -188,7 +188,9 @@ describe("answering a comment", () => {
     ]);
     expect(sent.tags).toContainEqual(["p", STRANGER]);
     expect(sent.tags).toContainEqual(["p", P2]);
+    // An `a` on a comment would be what it answers, so the game goes in `q`.
     expect(sent.tags.some((t) => t[0] === "a")).toBe(false);
+    expect(sent.tags).toContainEqual(["q", GAME]);
     // The next turn still answers the last move.
     expect(getCachedGameThread("g1")).toMatchObject({ lastEventId: MOVE, postCount: 3 });
   });
@@ -292,5 +294,132 @@ describe("posting when the thread couldn't be looked up", () => {
     await sending;
     expect(h.published[0].tags.some((t) => t[0] === "e")).toBe(false);
     stop();
+  });
+});
+
+describe("a game whose moves are comments", () => {
+  const game = { ...context, comments: true };
+  const eTags = (tags: string[][]) =>
+    tags.filter((t) => /^[eEkK]$/.test(t[0])).map((t) => [t[0], t[1], ...(t[3] ? [t[3]] : [])]);
+  /** Publish as one player, and let the relays have it. */
+  const send = async (
+    as: string,
+    text: string,
+    extra: Partial<Parameters<typeof publishShareMessage>[0]> = {},
+  ) => {
+    h.user = as;
+    clearGameThreadCache();
+    await publishShareMessage({
+      text,
+      shareMode: "public-thread",
+      recipientPubkey: as === P1 ? P2 : P1,
+      gameContext: game,
+      ...extra,
+    });
+    const sent = h.published[h.published.length - 1] as unknown as Record<string, unknown> & {
+      id: string;
+      kind: number;
+      tags: string[][];
+    };
+    h.events.push(sent);
+    return sent;
+  };
+
+  it("starts with a kind 1, chains comments, and keeps nudges out of the chain", async () => {
+    const first = await send(P1, "I challenge you");
+    expect(first.kind).toBe(1);
+    expect(first.tags).toContainEqual(["a", GAME]);
+
+    const move2 = await send(P2, "Move 2");
+    expect(move2.kind).toBe(1111);
+    expect(eTags(move2.tags)).toEqual([
+      ["E", first.id, P1],
+      ["K", "1"],
+      ["e", first.id, P1],
+      ["k", "1"],
+    ]);
+
+    const move3 = await send(P1, "Move 3");
+    expect(eTags(move3.tags)).toEqual([
+      ["E", first.id, P1],
+      ["K", "1"],
+      ["e", move2.id, P2],
+      ["k", "1111"],
+    ]);
+
+    const nudge = await send(P1, "Your turn!", { nudge: true });
+    expect(nudge.kind).toBe(1);
+    expect(eTags(nudge.tags)).toEqual([["e", first.id, "root"]]);
+    expect(nudge.tags).toContainEqual(["p", P2]);
+
+    const second = await send(P1, "Still your turn!", { nudge: true });
+    expect(eTags(second.tags)).toEqual([["e", first.id, "root"]]);
+
+    const move4 = await send(P2, "Move 4");
+    expect(eTags(move4.tags)[2]).toEqual(["e", move3.id, P1]);
+
+    const { posts, thread } = await fetchGameThreadPosts(game, null);
+    expect(posts).toHaveLength(6);
+    expect(thread).toMatchObject({ rootEventId: first.id, lastComment: { eventId: move4.id } });
+    expect((await send(P1, "I won")).kind).toBe(1111);
+    expect((await send(P1, "I won", { shareMode: "public" })).kind).toBe(1);
+  });
+
+  it("answers a comment that arrived after the thread was last read", async () => {
+    const first = await send(P1, "I challenge you");
+    const seen = await fetchGameThread(game);
+    const move2 = await send(P2, "Move 2");
+    const move3 = await send(P1, "Move 3", { gameThread: seen });
+    expect(eTags(move3.tags)[0][1]).toBe(first.id);
+    expect(eTags(move3.tags)[2][1]).toBe(move2.id);
+  });
+
+  it("carries on when only a move can be found, and from the latest that can", async () => {
+    const first = await send(P1, "I challenge you");
+    const move2 = await send(P2, "Move 2");
+    await send(P1, "Move 3");
+    h.events = [move2 as (typeof h.events)[number]];
+    const move4 = await send(P2, "Move 4");
+    expect(eTags(move4.tags)).toEqual([
+      ["E", first.id, P1],
+      ["K", "1"],
+      ["e", move2.id, P2],
+      ["k", "1111"],
+    ]);
+  });
+
+  it("answers a nudge with a kind 1, and the first post with a comment", async () => {
+    const first = await send(P1, "I challenge you");
+    const nudge = await send(P1, "Your turn!", { nudge: true });
+    const answer = async (parent: { id: string; tags: string[][] }) => {
+      h.user = P2;
+      await publishThreadReply({
+        text: "Hi",
+        parent: { id: parent.id, pubkey: P1, tags: parent.tags },
+        gameId: "g1",
+        gameAddress: GAME,
+        comments: true,
+      });
+      return h.published[h.published.length - 1];
+    };
+    const toNudge = await answer(nudge);
+    expect(toNudge.kind).toBe(1);
+    expect(eTags(toNudge.tags)).toEqual([
+      ["e", first.id, "root"],
+      ["e", nudge.id, "reply"],
+    ]);
+    const toFirst = await answer(first);
+    expect(toFirst.kind).toBe(1111);
+    expect(getCachedGameThread("g1")?.lastComment?.author).toBe(P2);
+  });
+
+  it("names the game for the bell without a lookup", async () => {
+    await send(P1, "I challenge you");
+    const move2 = await send(P2, "Move 2");
+    expect(classifyGameThreadPost(replyTagsOf(move2.tags), move2.id, P2)).toMatchObject({
+      isGamePost: true,
+      gameId: "g1",
+      gameAddress: GAME,
+    });
   });
 });

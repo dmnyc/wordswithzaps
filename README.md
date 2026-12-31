@@ -88,6 +88,10 @@ npm run test:run   # run the tests once (npm test watches)
 npm run lint
 ```
 
+### Previews
+
+Vercel previews use the real relays, so anything posted from one is public. They differ from the live site in two ways, both set in `src/settings/previewRules.ts`: new games post their moves as comments (see [Game threads](#game-threads)), and nudges have no waiting time.
+
 ### Dev playgrounds
 
 The dev server has pages that render real components with fake data. They're left out of production builds. Vercel previews include `/?demo=motion` and the animation buttons in the dev tools.
@@ -155,7 +159,7 @@ Kind 1 replies also show in many apps' feeds, and a long game makes a lot of the
 
 **Now:** the app reads both kinds everywhere: threads, notifications, and link previews. Moves are still kind 1 replies. If you answer a comment, your reply is a comment too, because a kind 1 post can't answer one.
 
-**Next, for new games only:**
+**Next, for new games only.** Vercel previews already work this way, so it can be tried with test accounts. The live site switches after that.
 
 | Post | Kind | Answers |
 |------|------|---------|
@@ -166,10 +170,12 @@ Kind 1 replies also show in many apps' feeds, and a long game makes a lot of the
 | Winner's card, on its own (default) | 1 | – |
 | Winner's card, in the thread | 1111 | The last move |
 
-- **A game keeps the rule it started with.** New games will carry a marker. Games without it stay on kind 1 until they end.
+- **A game keeps the rule it started with.** New games carry a marker (`meta.comments` in the game state). Games without it stay on kind 1 until they end.
 - **Moves skip nudges.** A nudge is a kind 1 reply, so it alerts people in every app, but no move ever answers one.
 - **Missing posts:** a comment names both the thread and the post it answers, so any move that loads is enough to continue the thread. If the last one can't be found, the next move answers the latest one that can.
 - **No thread found:** if enough relays answer and none has a thread, the next post starts one. If too few answer to be sure, the app asks whether to try again or post as new.
+
+A comment names its game in a `q` tag. Its `a` tag would mean the post it answers.
 
 In the app, a thread is always listed by time, whatever kinds its posts are.
 

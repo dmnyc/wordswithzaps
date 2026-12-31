@@ -7,6 +7,11 @@ export interface GameMeta {
   status: GameStatus;
   winner?: string; // hex pubkey of winner
   deletedBy?: string; // hex pubkey of deleter (if deleted)
+  /**
+   * The game's moves are posted as comments (kind 1111). Set when the game
+   * starts and kept until it ends; without it they're kind 1 replies.
+   */
+  comments?: true;
 }
 
 export interface TurnInfo {

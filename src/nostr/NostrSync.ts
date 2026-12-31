@@ -1,3 +1,4 @@
+import { newGamesUseComments } from "../settings/previewRules";
 import { whileBusy } from "../utils/busy";
 import { NDKEvent, NDKFilter } from "@nostr-dev-kit/ndk";
 import { SignerReadError } from "./signerCheck";
@@ -699,7 +700,11 @@ export class NostrSync {
     const [playerOneRack, remainingBag] = GameEngine.drawInitialRack(
       initialState.tileBag,
     );
-    const state: GameState = { ...initialState, tileBag: remainingBag };
+    const state: GameState = {
+      ...initialState,
+      meta: { ...initialState.meta, ...(newGamesUseComments() && { comments: true }) },
+      tileBag: remainingBag,
+    };
 
     const sync = new NostrSync(state.meta.gameId, playerTwo);
     await sync.savePlayerRack({ rack: playerOneRack, movedAt: 0 });

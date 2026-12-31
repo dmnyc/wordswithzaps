@@ -1,3 +1,4 @@
+import { nudgesWithoutWaiting } from "../settings/previewRules";
 import { useState, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useUserGames } from "../hooks/useUserGames";
 import { getCurrentUser } from "../nostr/client";
@@ -497,7 +498,7 @@ export function Lobby({
           </div>
         </div>
 
-        {!ended && decay && decay.tier !== "fresh" && (() => {
+        {!ended && decay && (decay.tier !== "fresh" || nudgesWithoutWaiting()) && (() => {
           const nudgeCooldownMs = getNudgeCooldownRemainingMs(
             user?.pubkey,
             opponentPubkey,
@@ -572,6 +573,7 @@ export function Lobby({
       gameId: game.gameId,
       playerOne,
       playerTwo,
+      comments: game.comments,
     };
   }, [nudgeTarget]);
 
@@ -689,6 +691,7 @@ export function Lobby({
             replyTo: options.replyTo,
             gameContext: nudgeGameContext,
             gameThread: nudgeGameThread,
+            nudge: true,
           })
             .then((result) => {
               anySucceeded = true;

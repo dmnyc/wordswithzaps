@@ -181,11 +181,15 @@ export function parentOf(tags: string[][]): { id: string; pubkey?: string } | nu
   };
 }
 
-/** The game this event's thread is about, from its `a` tag, if any. */
+/**
+ * The game this event's thread is about, from its `a` tag, if any. A comment
+ * names it in a `q` tag, since its `a` would be the post it answers.
+ */
 export function gameAddressOf(tags: string[][]): string | undefined {
   const prefix = `${GAME_KIND}:`;
+  const name = isComment(tags) ? "q" : "a";
   const a = tags.find(
-    (t) => t[0] === "a" && t[1]?.startsWith(prefix) && t[1].includes(`:${GAME_D_TAG_PREFIX}`),
+    (t) => t[0] === name && t[1]?.startsWith(prefix) && t[1].includes(`:${GAME_D_TAG_PREFIX}`),
   );
   return a?.[1];
 }
@@ -200,8 +204,9 @@ export function gameIdFromAddress(address: string | undefined): string | undefin
 
 /**
  * Tags for a reply to `parent`, in the thread it belongs to: a kind 1 reply, or
- * a comment when `parent` is one (see `threadPostKind`). A comment has no `a`
- * tag for the game, since there it would name the post being answered.
+ * a comment when `parent` is one. In a game that uses comments, answering a
+ * post that starts a thread is a comment too; answering a kind 1 reply, such as
+ * a nudge, stays kind 1.
  * `relayHintFor` gives an author's write relay; `fallbackHint` is the
  * thread's relay, for when nothing better is known.
  */
@@ -210,6 +215,8 @@ export function buildThreadReplyTags(options: {
   selfPubkey?: string;
   text?: string;
   gameAddress?: string;
+  /** The game posts its moves as comments. */
+  comments?: boolean;
   relayHintFor?: (pubkey: string) => string | undefined;
   fallbackHint?: string;
 }): string[][] {
@@ -229,8 +236,12 @@ export function buildThreadReplyTags(options: {
   const rootHint = parentIsRoot
     ? parentHint
     : firstHint(root.relay, writeRelay(rootAuthor), fallbackHint);
-  const comment = isComment(parent.tags);
-  if (comment) {
+  const comment = isComment(parent.tags) || Boolean(options.comments && !parentOf(parent.tags));
+  if (comment && !isComment(parent.tags)) {
+    // The first comment on a post: it's the root and the one answered.
+    tags.push(["E", root.id, rootHint, parentAuthor], ["K", String(NOTE_KIND)], ["P", parentAuthor]);
+    tags.push(["e", root.id, parentHint, parentAuthor], ["k", String(NOTE_KIND)]);
+  } else if (comment) {
     // The root is whatever the parent says it is, address and kind included.
     for (const t of parent.tags) {
       if (t[0] === "E") {
@@ -253,7 +264,7 @@ export function buildThreadReplyTags(options: {
   }
 
   const gameAddress = options.gameAddress ?? gameAddressOf(parent.tags);
-  if (gameAddress && !comment) tags.push(["a", gameAddress]);
+  if (gameAddress) tags.push([comment ? "q" : "a", gameAddress]);
 
   // Everyone in the conversation, the parent's author first; never ourselves.
   const seen = new Set<string>(self ? [self] : []);

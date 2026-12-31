@@ -281,6 +281,7 @@ export default function NotificationPanel({
       },
       gameId: n.gameId,
       gameAddress: n.gameAddress,
+      comments: n.gameId ? gamesById.get(n.gameId)?.comments : undefined,
     }).then(({ relays }) => ({ relays }));
 
   // Links in likely spam stay plain text and its media never loads: bait is
