@@ -16,6 +16,9 @@
  * - Everyone already in the conversation, and everyone @mentioned in the
  *   text, is p-tagged so they are notified, deduped, and never the replier
  *   themselves.
+ * - A post in a thread is a kind 1 reply (NIP-10) or a kind 1111 comment
+ *   (NIP-22), told apart by their tags. A comment can only be answered with a
+ *   comment, so the parent decides which kind a reply is.
  * - Each hashtag is a lowercase `t` tag (NIP-24), once, and not a `#` inside a
  *   link or before a bare number.
  */
@@ -48,6 +51,32 @@ function isPubkey(pk: unknown): pk is string {
   return typeof pk === "string" && HEX_64_RE.test(pk);
 }
 
+export const NOTE_KIND = 1;
+export const COMMENT_KIND = 1111;
+/** Every kind a post in a game's thread can be. */
+export const THREAD_KINDS = [NOTE_KIND, COMMENT_KIND];
+
+/**
+ * Is this a NIP-22 comment? A comment must name its root (`E`, `A` or `I`) and
+ * the root's kind (`K`), in uppercase tags that a kind 1 post doesn't have.
+ */
+export function isComment(tags: string[][]): boolean {
+  return (
+    tags.some((t) => t[0] === "K" && t[1]) &&
+    tags.some((t) => (t[0] === "E" || t[0] === "A" || t[0] === "I") && t[1])
+  );
+}
+
+/** The kind of a post in a thread, from its tags. */
+export function threadPostKind(tags: string[][]): number {
+  return isComment(tags) ? COMMENT_KIND : NOTE_KIND;
+}
+
+/** A kind 1 post, or a comment that says what it belongs to. */
+export function isThreadPost(ev: { kind?: number; tags: string[][] }): boolean {
+  return ev.kind === NOTE_KIND || (ev.kind === COMMENT_KIND && isComment(ev.tags));
+}
+
 /** An event being answered: enough to tag it and find its thread. */
 export interface ThreadEventRef {
   id: string;
@@ -74,12 +103,43 @@ export function hashtagTags(text: string): string[][] {
   return out;
 }
 
-/** The thread root an event belongs to, from its NIP-10 tags. */
+/**
+ * The thread root an event names, or undefined when it names none: the marked
+ * `root` of a kind 1 reply, or the uppercase `E` of a comment, whose author
+ * sits one place earlier.
+ */
+export function namedRoot(
+  tags: string[][],
+): { id: string; relay: string; pubkey?: string } | undefined {
+  const comment = isComment(tags);
+  const root = comment
+    ? tags.find((t) => t[0] === "E" && HEX_64_RE.test(t[1] || ""))
+    : tags.find((t) => t[0] === "e" && t[3] === "root" && t[1]);
+  if (!root) return undefined;
+  const pubkey = comment ? (root[3] ?? tags.find((t) => t[0] === "P")?.[1]) : root[4];
+  return {
+    id: root[1],
+    relay: root[2] || "",
+    pubkey: isPubkey(pubkey) ? pubkey.toLowerCase() : undefined,
+  };
+}
+
+/** The thread root an event belongs to, from its NIP-10 or NIP-22 tags. */
 export function rootOf(ev: ThreadEventRef): {
   id: string;
   relay: string;
   pubkey?: string;
 } {
+  if (isComment(ev.tags)) {
+    const root = namedRoot(ev.tags);
+    // A comment on something that isn't an event has no root post to name.
+    if (!root) return { id: ev.id, relay: isRelayHint(ev.relay) ? ev.relay : "", pubkey: ev.pubkey };
+    return {
+      id: root.id.toLowerCase(),
+      relay: isRelayHint(root.relay) ? root.relay : "",
+      pubkey: root.pubkey,
+    };
+  }
   const eTags = ev.tags.filter((t) => t[0] === "e" && HEX_64_RE.test(t[1] || ""));
   const marked = eTags.find((t) => t[3] === "root");
   // Deprecated positional form: the first e tag is the root.
@@ -96,10 +156,20 @@ export function rootOf(ev: ThreadEventRef): {
 
 /**
  * The post an event answers, from its NIP-10 tags: the marked reply, else the
- * marked root, else (the older style, without markers) the last `e` tag.
+ * marked root, else (the older style, without markers) the last `e` tag. A
+ * comment's lowercase `e` is the post it answers.
  */
 export function parentOf(tags: string[][]): { id: string; pubkey?: string } | null {
   const eTags = tags.filter((t) => t[0] === "e" && HEX_64_RE.test(t[1] || ""));
+  if (isComment(tags)) {
+    const answered = eTags[0];
+    if (!answered) return null;
+    const pubkey = answered[3] || tags.find((t) => t[0] === "p")?.[1];
+    return {
+      id: answered[1].toLowerCase(),
+      pubkey: isPubkey(pubkey) ? pubkey.toLowerCase() : undefined,
+    };
+  }
   const parent =
     eTags.find((t) => t[3] === "reply") ??
     eTags.find((t) => t[3] === "root") ??
@@ -129,7 +199,9 @@ export function gameIdFromAddress(address: string | undefined): string | undefin
 }
 
 /**
- * Tags for a kind 1 reply to `parent`, in the thread it belongs to.
+ * Tags for a reply to `parent`, in the thread it belongs to: a kind 1 reply, or
+ * a comment when `parent` is one (see `threadPostKind`). A comment has no `a`
+ * tag for the game, since there it would name the post being answered.
  * `relayHintFor` gives an author's write relay; `fallbackHint` is the
  * thread's relay, for when nothing better is known.
  */
@@ -157,15 +229,31 @@ export function buildThreadReplyTags(options: {
   const rootHint = parentIsRoot
     ? parentHint
     : firstHint(root.relay, writeRelay(rootAuthor), fallbackHint);
-  const rootTag = ["e", root.id, rootHint, "root"];
-  if (rootAuthor) rootTag.push(rootAuthor);
-  tags.push(rootTag);
-  if (!parentIsRoot) {
-    tags.push(["e", parent.id.toLowerCase(), parentHint, "reply", parentAuthor]);
+  const comment = isComment(parent.tags);
+  if (comment) {
+    // The root is whatever the parent says it is, address and kind included.
+    for (const t of parent.tags) {
+      if (t[0] === "E") {
+        tags.push(["E", root.id, rootHint, ...(rootAuthor ? [rootAuthor] : [])]);
+      } else if (t[0] === "A") {
+        tags.push(["A", t[1], firstHint(t[2])]);
+      } else if (t[0] === "I" || t[0] === "K" || t[0] === "P") {
+        tags.push(t.slice(0, 2));
+      }
+    }
+    tags.push(["e", parent.id.toLowerCase(), parentHint, parentAuthor]);
+    tags.push(["k", String(COMMENT_KIND)]);
+  } else {
+    const rootTag = ["e", root.id, rootHint, "root"];
+    if (rootAuthor) rootTag.push(rootAuthor);
+    tags.push(rootTag);
+    if (!parentIsRoot) {
+      tags.push(["e", parent.id.toLowerCase(), parentHint, "reply", parentAuthor]);
+    }
   }
 
   const gameAddress = options.gameAddress ?? gameAddressOf(parent.tags);
-  if (gameAddress) tags.push(["a", gameAddress]);
+  if (gameAddress && !comment) tags.push(["a", gameAddress]);
 
   // Everyone in the conversation, the parent's author first; never ourselves.
   const seen = new Set<string>(self ? [self] : []);

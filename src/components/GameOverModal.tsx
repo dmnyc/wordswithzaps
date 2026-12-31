@@ -79,8 +79,8 @@ const PRESET_AMOUNTS = [50, 100, 500, 1000];
 export type ResultPostTarget = "thread" | "new";
 
 const POST_TARGETS: { id: ResultPostTarget; label: string }[] = [
-  { id: "thread", label: "Game thread" },
   { id: "new", label: "New post" },
+  { id: "thread", label: "Game thread" },
 ];
 
 /** Zaps the two players sent each other during the game. */
@@ -215,7 +215,7 @@ export function GameOverModal({
     () => canShare && getShareWith(myPubkey, opponentPubkey),
   );
   const [includeImage, setIncludeImage] = useState(true);
-  const [postTarget, setPostTarget] = useState<ResultPostTarget>("thread");
+  const [postTarget, setPostTarget] = useState<ResultPostTarget>("new");
 
   useEffect(() => {
     if (!open) return;
@@ -229,7 +229,7 @@ export function GameOverModal({
     setIsSending(false);
     setWillShare(canShare && getShareWith(myPubkey, opponentPubkey));
     setIncludeImage(true);
-    setPostTarget("thread");
+    setPostTarget("new");
   }, [open, canShare, myPubkey, opponentPubkey]);
 
   const customAmountValue = useMemo(() => {

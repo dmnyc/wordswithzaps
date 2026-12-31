@@ -9,8 +9,8 @@ Words With Zaps has no game server and no accounts. Games live on Nostr relays a
 ## How to play
 
 1. Sign in with a Nostr signer, or tap **Create an account** if you're new to Nostr.
-2. Start a new game: pick a suggested opponent, search by name or npub, or play the computer.
-3. Take turns placing tiles. Tap a tile and then a square, or drag it there. After two tiles, tap the outlined square to add the next tile from the left of your rack.
+2. Start a new game: pick a suggested opponent, search by name or npub, invite a friend with a link or QR code, or play the computer.
+3. Take turns placing tiles. Tap a tile and then a square, or drag it there. After two tiles, tap the outlined square to add the next tile from the left of your rack. You can arrange your rack while you wait for your turn.
 4. After each move you can zap your opponent, post to the game's public thread, or both.
 
 Each game is checked on your device and published to relays, and both players stay in sync from there.
@@ -35,7 +35,9 @@ The full rules are in the app: tap the rules button next to the score during a g
 - **Prize tiles:** earn collectible tiles for wins, big words, bonus words, and more. Many have levels, and games you've already played count. You can post a new one to Nostr.
 - **Sounds:** generated sound effects for tiles, turns, zaps, and wins. Turn them off in the menu.
 - **Suggested opponents:** the lobby suggests people you've played and others who play.
-- **Game threads:** each game can have a public thread on Nostr. Moves are shared as replies with a snapshot of the board, and the players' zaps show between the posts. You can reply, react, repost, quote, and zap without leaving the game. Replies can carry up to four images with alt text; location data is removed, and nothing uploads until you post.
+- **Game threads:** each game can have a public thread on Nostr. Moves are shared as replies with a snapshot of the board, and the players' zaps show between the posts. You can reply, react, repost, quote, and zap without leaving the game. Replies can carry up to four images with alt text; location data is removed, and nothing uploads until you post. When a game ends, the winner's card goes out as a post of its own, or in the thread if you prefer.
+- **Drafts:** a reply you haven't sent is saved on your device, pictures included.
+- **Invites:** share a personal link or QR code to play a friend, even one who isn't on Nostr yet. Get yours at [wordswithzaps.top/with](https://wordswithzaps.top/with).
 - **Notifications:** zaps and thread replies from all your games, with quick replies, reactions, and zaps.
 - **Spam and mutes:** likely spam from strangers is collapsed with its links turned off, in game threads and notifications. It's checked on your device. Your Nostr mute list applies in both places.
 - **Lobby:** see your active and finished games. Games idle for weeks fade, and after 14 days you can declare a game abandoned.
@@ -74,7 +76,9 @@ A wallet is optional. You need one to send zaps.
 - **NWC wallet:** connect any Nostr Wallet Connect (NIP-47) wallet with a connection string. The connection string can be backed up to Nostr the same way. New to Lightning? There's a quick start with [Rizful](https://rizful.com), a hosted wallet.
 - **Bitcoin Connect:** connect an external wallet through [Bitcoin Connect](https://bitcoin-connect.com).
 
-You can keep one Spark wallet and one NWC wallet and switch between them in Wallet Settings. When you switch, the app offers to update the Lightning address on your profile.
+You can keep one Spark wallet and one NWC wallet and switch between them in Wallet Settings. When you switch, the app offers to update the Lightning address on your profile. Other players can only zap you once an address is on your profile, so the app reminds you until it is.
+
+The balance shows in sats, or in US dollars, euros, pounds, yen, yuan, Swiss francs, Brazilian reais, or Canadian or Australian dollars. Rates come from [yadio.io](https://yadio.io), or Coinbase if that doesn't answer, and are only requested once you pick a currency. Zaps and payments are always in sats.
 
 ## Development
 
@@ -135,11 +139,12 @@ Built with React 18, TypeScript, Vite, [NDK](https://github.com/nostr-dev-kit/nd
 | Kind | NIP | Used for |
 |------|-----|----------|
 | 0 | NIP-01 | Profiles |
-| 1 | NIP-01, NIP-10 | Game threads and move shares |
+| 1 | NIP-01, NIP-10 | Challenges, moves, nudges, and winner's cards |
 | 3 | NIP-02 | Follow list |
 | 5 | NIP-09 | Deleting games and backups |
-| 6 | NIP-18 | Reposts |
+| 6, 16 | NIP-18 | Reposts of posts and of comments |
 | 7 | NIP-25 | Reactions |
+| 1111 | NIP-22 | Comments in game threads (see [Game threads](#game-threads)) |
 | 9734 / 9735 | NIP-57 | Zap requests and receipts |
 | 10000 | NIP-51 | Mute list |
 | 10002 | NIP-65 | Relay lists |
@@ -150,6 +155,32 @@ Built with React 18, TypeScript, Vite, [NDK](https://github.com/nostr-dev-kit/nd
 | 30762 | Gamestr | Leaderboard scores |
 
 Game state uses NIP-44 encryption, so your signer needs to support NIP-44.
+
+### Game threads
+
+A game's thread starts with its first public post, usually the challenge. That's always a kind 1 post, so it shows in people's feeds and names the game in an `a` tag.
+
+Kind 1 replies also show in many apps' feeds, and a long game makes a lot of them. NIP-22 comments (kind 1111) stay with the post they're about, so threads are moving to those in two steps.
+
+**Now:** the app reads both kinds everywhere: threads, notifications, and link previews. Moves are still kind 1 replies. If you answer a comment, your reply is a comment too, because a kind 1 post can't answer one.
+
+**Next, for new games only:**
+
+| Post | Kind | Answers |
+|------|------|---------|
+| Challenge, or whatever is posted first | 1 | – |
+| Moves and chat | 1111 | The latest comment, the one you reply to, or the challenge |
+| Nudge | 1 | The challenge |
+| Reply to a nudge | 1 | The nudge |
+| Winner's card, on its own (default) | 1 | – |
+| Winner's card, in the thread | 1111 | The last move |
+
+- **A game keeps the rule it started with.** New games will carry a marker. Games without it stay on kind 1 until they end.
+- **Moves skip nudges.** A nudge is a kind 1 reply, so it alerts people in every app, but no move ever answers one.
+- **Missing posts:** a comment names both the thread and the post it answers, so any move that loads is enough to continue the thread. If the last one can't be found, the next move answers the latest one that can.
+- **No thread found:** if enough relays answer and none has a thread, the next post starts one. If too few answer to be sure, the app asks whether to try again or post as new.
+
+In the app, a thread is always listed by time, whatever kinds its posts are.
 
 ### Relays
 

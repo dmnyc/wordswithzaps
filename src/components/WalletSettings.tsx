@@ -83,9 +83,7 @@ import {
   TbArrowLeft,
   TbArrowUpRight,
   TbBoltFilled,
-  TbCheck,
   TbChevronDown,
-  TbCopy,
   TbEye,
   TbEyeOff,
   TbRefresh,
@@ -103,7 +101,10 @@ import {
 import SparkImport from "./SparkImport";
 import RizfulSetup from "./RizfulSetup";
 import ZapAddressSetup from "./ZapAddressSetup";
+import WalletLockup from "./WalletLockup";
+import WalletAmount, { CurrencyPicker } from "./WalletAmount";
 import { useCantGetZapped } from "../hooks/useCantGetZapped";
+import { useZapAddress } from "../hooks/useZapAddress";
 import BreakableAddress from "./BreakableAddress";
 import { readPhrase } from "../wallet/spark/phrase";
 import { readExtensionBalance } from "../wallet/extensionWallet";
@@ -120,20 +121,9 @@ const readSparkHistoryVersion = () => getSparkState().historyVersion;
 /** The extension's own logo, or a bolt when it can't be shown. */
 function ExtensionLogo({ name }: { name: string }) {
   const [missing, setMissing] = useState(false);
-  if (missing) {
-    return (
-      <div className="wallet-extension-logo bolt">
-        <TbBoltFilled aria-hidden="true" />
-      </div>
-    );
-  }
+  if (missing) return <TbBoltFilled aria-hidden="true" />;
   return (
-    <img
-      src={`/assets/${name.toLowerCase()}.svg`}
-      alt=""
-      className="wallet-extension-logo"
-      onError={() => setMissing(true)}
-    />
+    <img src={`/assets/${name.toLowerCase()}.svg`} alt="" onError={() => setMissing(true)} />
   );
 }
 
@@ -1115,6 +1105,7 @@ export function WalletSettings({ onClose, onToast, startAtAddress = false }: Wal
     bitcoinConnectConnected,
     bitcoinConnectCapabilities,
     bitcoinConnectLightningAddress,
+    bitcoinConnectAlias,
     connectBitcoinConnect,
     disconnectBitcoinConnect,
     disconnect,
@@ -1303,6 +1294,8 @@ export function WalletSettings({ onClose, onToast, startAtAddress = false }: Wal
   );
 
   const extensionName = state.extensionName;
+  // Sidecar and Coaster don't say where they get paid; the profile does.
+  const ownZapAddress = useZapAddress(Boolean(extensionName));
   const isBCActive = !activeWallet && bitcoinConnectConnected;
   const isNwcActive = activeWallet?.kind === WalletKind.NWC;
   const isSparkActive = activeWallet?.kind === WalletKind.SPARK;
@@ -2523,6 +2516,7 @@ export function WalletSettings({ onClose, onToast, startAtAddress = false }: Wal
     sparkLightningAddress: sparkLnAddress,
     nwcLightningAddress,
     bitcoinConnectLightningAddress,
+    bitcoinConnectAlias,
   });
   const subviewBackLabel =
     view === "lightning-address" || (view === "backup" && hasConnectedWallet)
@@ -2602,38 +2596,25 @@ export function WalletSettings({ onClose, onToast, startAtAddress = false }: Wal
           >
             <div className="wallet-frame-top">
               <div className="wallet-hero-balance">
-                {hideBalance ? (
+                {!(isSparkActive && state.stableBalanceActive) ? (
+                  <WalletAmount
+                    sats={balanceKnown ? (state.balance ?? 0) : undefined}
+                    hidden={hideBalance}
+                  />
+                ) : hideBalance ? (
                   <div className="wallet-hero-primary">
                     <span className="wallet-hero-amount masked">
                       &bull;&bull;&bull;&bull;
                     </span>
-                    <span className="wallet-hero-unit">
-                      {isSparkActive && state.stableBalanceActive
-                        ? "USDB"
-                        : "sats"}
-                    </span>
+                    <span className="wallet-hero-unit">USDB</span>
                   </div>
-                ) : isSparkActive && state.stableBalanceActive ? (
+                ) : (
                   <div className="wallet-hero-primary">
                     <span className="wallet-hero-amount usdb">
                       ${state.usdbBalanceFormatted ?? "0.00"}
                     </span>
                     <span className="wallet-hero-unit usdb">USDB</span>
                     <span className="usdb-auto-badge">Auto</span>
-                  </div>
-                ) : (
-                  <div className="wallet-hero-primary">
-                    <img
-                      src="/assets/bolt-yellow.svg"
-                      alt=""
-                      className="wallet-hero-bolt"
-                    />
-                    <span className="wallet-hero-amount">
-                      {balanceKnown
-                        ? (state.balance ?? 0).toLocaleString()
-                        : "..."}
-                    </span>
-                    <span className="wallet-hero-unit">sats</span>
                   </div>
                 )}
 
@@ -2662,119 +2643,81 @@ export function WalletSettings({ onClose, onToast, startAtAddress = false }: Wal
                   )}
               </div>
 
-              <div className="wallet-frame-actions">
-                <button
-                  type="button"
-                  className="wallet-icon-btn"
-                  onClick={() => setBalanceHidden(!hideBalance)}
-                  aria-label={hideBalance ? "Show balance" : "Hide balance"}
-                  title={hideBalance ? "Show balance" : "Hide balance"}
-                >
-                  {hideBalance ? <TbEyeOff /> : <TbEye />}
-                </button>
-                <button
-                  type="button"
-                  className={`wallet-icon-btn${refreshingWallet || loadingTransactions ? " is-spinning" : ""}`}
-                  onClick={handleRefreshAll}
-                  disabled={refreshingWallet}
-                  aria-label="Refresh balance and activity"
-                  title="Refresh balance and activity"
-                >
-                  <TbRefresh />
-                </button>
-                <button
-                  type="button"
-                  className={`wallet-icon-btn${isSettingsGroup ? " active" : ""}${settingsNeedsAttention ? " has-attention" : ""}`}
-                  onClick={() => {
-                    setError(null);
-                    setBackupStatus(null);
-                    setView(isSettingsGroup ? "main" : "settings");
-                  }}
-                  aria-label={
-                    isSettingsGroup ? "Back to Activity" : "Wallet settings"
-                  }
-                  title={
-                    isSettingsGroup ? "Back to Activity" : "Wallet settings"
-                  }
-                >
-                  <TbSettings />
-                </button>
-                <button
-                  type="button"
-                  className="wallet-icon-btn"
-                  onClick={onClose}
-                  aria-label="Close wallet"
-                  title="Close"
-                >
-                  <TbX />
-                </button>
+              <div className="wallet-frame-side">
+                <div className="wallet-frame-actions">
+                  <button
+                    type="button"
+                    className="wallet-icon-btn"
+                    onClick={() => setBalanceHidden(!hideBalance)}
+                    aria-label={hideBalance ? "Show balance" : "Hide balance"}
+                    title={hideBalance ? "Show balance" : "Hide balance"}
+                  >
+                    {hideBalance ? <TbEyeOff /> : <TbEye />}
+                  </button>
+                  <button
+                    type="button"
+                    className={`wallet-icon-btn${refreshingWallet || loadingTransactions ? " is-spinning" : ""}`}
+                    onClick={handleRefreshAll}
+                    disabled={refreshingWallet}
+                    aria-label="Refresh balance and activity"
+                    title="Refresh balance and activity"
+                  >
+                    <TbRefresh />
+                  </button>
+                  <button
+                    type="button"
+                    className={`wallet-icon-btn${isSettingsGroup ? " active" : ""}${settingsNeedsAttention ? " has-attention" : ""}`}
+                    onClick={() => {
+                      setError(null);
+                      setBackupStatus(null);
+                      setView(isSettingsGroup ? "main" : "settings");
+                    }}
+                    aria-label={
+                      isSettingsGroup ? "Back to Activity" : "Wallet settings"
+                    }
+                    title={
+                      isSettingsGroup ? "Back to Activity" : "Wallet settings"
+                    }
+                  >
+                    <TbSettings />
+                  </button>
+                  <button
+                    type="button"
+                    className="wallet-icon-btn"
+                    onClick={onClose}
+                    aria-label="Close wallet"
+                    title="Close"
+                  >
+                    <TbX />
+                  </button>
+                </div>
+                {!(isSparkActive && state.stableBalanceActive) && <CurrencyPicker />}
               </div>
             </div>
 
-            <div className="wallet-provider-bar">
-              <button
-                type="button"
-                className={`wallet-provider-chip${isSettingsGroup ? " active" : ""}`}
-                onClick={() => {
-                  setError(null);
-                  setBackupStatus(null);
-                  setView(isSettingsGroup ? "main" : "settings");
-                }}
-                title={`${activeIdentity.fullLabel} — ${isSettingsGroup ? "Back to Activity" : "Wallet settings"}`}
-              >
-                <span
-                  className={`wallet-provider-icon ${
-                    isBCActive
-                      ? "bitcoin-connect"
-                      : isNwcActive
-                        ? "nwc"
-                        : "spark"
-                  }`}
-                >
-                  {isBCActive ? (
-                    <BitcoinConnectLogo />
-                  ) : isNwcActive ? (
-                    <NwcLogo />
-                  ) : (
-                    <SparkLogo />
-                  )}
-                </span>
-                <span className="wallet-provider-type">
-                  {activeIdentity.chipPrimary}
-                </span>
-                {activeIdentity.chipDetail && (
-                  <>
-                    <span className="wallet-provider-sep" aria-hidden="true">
-                      &middot;
-                    </span>
-                    <span className="wallet-provider-detail">
-                      {activeIdentity.chipDetail}
-                    </span>
-                  </>
-                )}
-              </button>
-
-              {activeIdentity.lightningAddress && (
-                <button
-                  type="button"
-                  className={`wallet-address-copy-btn${headerAddressCopied ? " copied" : ""}`}
-                  onClick={() =>
-                    void handleCopyHeaderAddress(
-                      activeIdentity.lightningAddress!,
-                    )
-                  }
-                  title={`Copy ${activeIdentity.lightningAddress}`}
-                  aria-label={`Copy lightning address ${activeIdentity.lightningAddress}`}
-                >
-                  <span className="wallet-address-text">
-                    {activeIdentity.lightningAddress}
-                  </span>
-                  <span className="wallet-address-copy-icon" aria-hidden="true">
-                    {headerAddressCopied ? <TbCheck /> : <TbCopy />}
-                  </span>
-                </button>
-              )}
-            </div>
+            <WalletLockup
+              icon={
+                isBCActive ? (
+                  <BitcoinConnectLogo />
+                ) : isNwcActive ? (
+                  <NwcLogo />
+                ) : (
+                  <SparkLogo />
+                )
+              }
+              name={activeIdentity.chipPrimary}
+              detail={activeIdentity.chipDetail}
+              address={activeIdentity.lightningAddress}
+              fallback={activeIdentity.subtitle}
+              copied={headerAddressCopied}
+              onCopy={(address) => void handleCopyHeaderAddress(address)}
+              onOpen={() => {
+                setError(null);
+                setBackupStatus(null);
+                setView(isSettingsGroup ? "main" : "settings");
+              }}
+              openTitle={isSettingsGroup ? "Back to Activity" : "Wallet settings"}
+            />
 
             {(canReceive || canSend) &&
               (view === "main" || view === "receive" || view === "send") && (
@@ -2816,62 +2759,56 @@ export function WalletSettings({ onClose, onToast, startAtAddress = false }: Wal
           <div className="wallet-balance-frame">
             <div className="wallet-frame-top">
               <div className="wallet-hero-balance">
-                <div className="wallet-hero-primary">
-                  {!extensionBalanceMasked && (
-                    <img src="/assets/bolt-yellow.svg" alt="" className="wallet-hero-bolt" />
-                  )}
-                  <span className={`wallet-hero-amount${extensionBalanceMasked ? " masked" : ""}`}>
-                    {extensionBalanceMasked
-                      ? "\u2022\u2022\u2022\u2022"
-                      : (state.balance ?? 0).toLocaleString()}
-                  </span>
-                  <span className="wallet-hero-unit">sats</span>
-                </div>
+                <WalletAmount sats={state.balance} hidden={extensionBalanceMasked} />
               </div>
-              <div className="wallet-frame-actions">
-                <button
-                  type="button"
-                  className="wallet-icon-btn"
-                  onClick={() => {
-                    setBalanceHidden(!extensionBalanceMasked);
-                    // Not shared yet: the extension asks.
-                    if (state.balance === undefined) void readExtensionBalance("player");
-                  }}
-                  aria-label={extensionBalanceMasked ? "Show balance" : "Hide balance"}
-                  title={extensionBalanceMasked ? "Show balance" : "Hide balance"}
-                >
-                  {extensionBalanceMasked ? <TbEyeOff /> : <TbEye />}
-                </button>
-                {state.balance !== undefined && (
+              <div className="wallet-frame-side">
+                <div className="wallet-frame-actions">
                   <button
                     type="button"
-                    className={`wallet-icon-btn${refreshingWallet ? " is-spinning" : ""}`}
-                    onClick={handleRefreshAll}
-                    disabled={refreshingWallet}
-                    aria-label="Refresh balance"
-                    title="Refresh balance"
+                    className="wallet-icon-btn"
+                    onClick={() => {
+                      setBalanceHidden(!extensionBalanceMasked);
+                      // Not shared yet: the extension asks.
+                      if (state.balance === undefined) void readExtensionBalance("player");
+                    }}
+                    aria-label={extensionBalanceMasked ? "Show balance" : "Hide balance"}
+                    title={extensionBalanceMasked ? "Show balance" : "Hide balance"}
                   >
-                    <TbRefresh />
+                    {extensionBalanceMasked ? <TbEyeOff /> : <TbEye />}
                   </button>
-                )}
-                <button
-                  type="button"
-                  className="wallet-icon-btn"
-                  onClick={onClose}
-                  aria-label="Close wallet"
-                  title="Close"
-                >
-                  <TbX />
-                </button>
+                  {state.balance !== undefined && (
+                    <button
+                      type="button"
+                      className={`wallet-icon-btn${refreshingWallet ? " is-spinning" : ""}`}
+                      onClick={handleRefreshAll}
+                      disabled={refreshingWallet}
+                      aria-label="Refresh balance"
+                      title="Refresh balance"
+                    >
+                      <TbRefresh />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="wallet-icon-btn"
+                    onClick={onClose}
+                    aria-label="Close wallet"
+                    title="Close"
+                  >
+                    <TbX />
+                  </button>
+                </div>
+                <CurrencyPicker />
               </div>
             </div>
-            <div className="wallet-extension-bar">
-              <ExtensionLogo key={extensionName} name={extensionName} />
-              <div>
-                <span className="wallet-extension-name">{extensionName}</span>
-                <span className="wallet-extension-how">Auto-connected via WebLN</span>
-              </div>
-            </div>
+            <WalletLockup
+              icon={<ExtensionLogo key={extensionName} name={extensionName} />}
+              name={extensionName}
+              address={ownZapAddress}
+              fallback="Auto-connected via WebLN"
+              copied={headerAddressCopied}
+              onCopy={(address) => void handleCopyHeaderAddress(address)}
+            />
           </div>
         )}
 
@@ -2884,7 +2821,16 @@ export function WalletSettings({ onClose, onToast, startAtAddress = false }: Wal
           }
           onScroll={
             showPinnedBalanceFrame
-              ? (e) => setIsHistoryScrolled(e.currentTarget.scrollTop > 20)
+              ? (e) => {
+                  const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
+                  // Shrinking the header gives the list its room, so a list
+                  // that barely scrolls would fit, spring back and flicker.
+                  setIsHistoryScrolled((shrunk) =>
+                    shrunk
+                      ? scrollTop > 4
+                      : scrollTop > 20 && scrollHeight - clientHeight > 140,
+                  );
+                }
               : undefined
           }
         >

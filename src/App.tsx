@@ -29,6 +29,7 @@ import AboutModal, { type AboutTab } from "./components/AboutModal";
 import PrizeTilesModal from "./components/PrizeTilesModal";
 import GameRulesModal from "./components/GameRulesModal";
 import RelayListModal from "./components/RelayListModal";
+import ThreadQuestionModal from "./components/ThreadQuestionModal";
 import ZapAnimation from "./components/ZapAnimation";
 import { sendPayment } from "./wallet/walletManager";
 import { rebroadcastGame } from "./nostr/games";
@@ -1109,6 +1110,8 @@ function App() {
           closing={toastPresence.state === "closing"}
         />
       )}
+
+      <ThreadQuestionModal />
 
       <Suspense fallback={null}>
         {showWalletSettings && (

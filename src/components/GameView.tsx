@@ -1942,7 +1942,7 @@ export function GameView({
   const handleShareResult = useCallback(async (
     gamestrEventId?: string,
     media?: MediaAttachment | null,
-    target: ResultPostTarget = "thread",
+    target: ResultPostTarget = "new",
     snapshotError?: string,
   ) => {
     if (!sharePreview) return;
@@ -2775,7 +2775,8 @@ export function GameView({
           onSelectTile={handleSelectTile}
           onReturnTile={handleRemoveTile}
           onReorder={handleRackReorder}
-          disabled={!isMyTurn || gameState.meta.status !== "active"}
+          disabled={gameState.meta.status !== "active"}
+          waiting={!isMyTurn}
           shuffleKey={shuffleCount}
           returnFlight={returnFlight}
           exchangeMode={exchangeMode}

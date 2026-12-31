@@ -3,6 +3,7 @@ import { useNotifications } from "../hooks/useNotifications";
 import { fetchProfile } from "../nostr/profiles";
 import { getCurrentUser } from "../nostr/client";
 import { publishThreadReply } from "../nostr/share";
+import { threadPostKind } from "../nostr/threadReply";
 import type { MediaAttachment } from "../nostr/moveCardPost";
 import type { NostrProfile } from "../types/nostr";
 import type { OpenGameHandler, OpenGameOptions } from "../types/game";
@@ -152,7 +153,10 @@ export default function NotificationPanel({
     const eventId = n.eventId;
     recordReaction(myPubkey, eventId, emoji);
     setOpenAction(null);
-    publishReaction({ id: eventId, pubkey: n.fromPubkey, relay: n.relay }, emoji).catch((err) => {
+    publishReaction(
+      { id: eventId, pubkey: n.fromPubkey, relay: n.relay, kind: threadPostKind(n.tags ?? []) },
+      emoji,
+    ).catch((err) => {
       forgetReaction(myPubkey, eventId);
       setActionError({ id: n.id, text: err instanceof Error ? err.message : "Reaction failed" });
     });
