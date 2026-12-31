@@ -134,4 +134,16 @@ describe("walletIdentity", () => {
     expect(withoutAddr.lightningAddress).toBeNull();
     expect(withoutAddr.subtitle).toBe("External wallet");
   });
+
+  it("names the wallet behind Bitcoin Connect, unless that's just its address", () => {
+    const named = (alias: string) =>
+      getActiveWalletIdentity(null, {
+        isBitcoinConnect: true,
+        bitcoinConnectAlias: alias,
+        bitcoinConnectLightningAddress: "alice@getalby.com",
+      }).chipDetail;
+    expect(named(" Alby Hub ")).toBe("Alby Hub");
+    expect(named("alice@getalby.com")).toBeNull();
+    expect(named("")).toBeNull();
+  });
 });
