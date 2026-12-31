@@ -1,0 +1,13 @@
+.zaps-on-bolt {
+    width: 56px;
+    height: 56px;
+    margin: 4px 0 10px;
+}
+
+.zaps-on-address {
+    max-width: 100%;
+    margin: 0 0 20px;
+    color: #ffcc00;
+    font-size: 16px;
+    font-weight: 600;
+}

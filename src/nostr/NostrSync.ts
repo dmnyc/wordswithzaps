@@ -676,13 +676,15 @@ export class NostrSync {
   static createGame(
     playerOne: string,
     playerTwo: string,
+    options: { invited?: boolean } = {},
   ): ReturnType<typeof NostrSync.startGame> {
-    return whileBusy(() => NostrSync.startGame(playerOne, playerTwo));
+    return whileBusy(() => NostrSync.startGame(playerOne, playerTwo, options));
   }
 
   private static async startGame(
     playerOne: string,
     playerTwo: string,
+    { invited = false }: { invited?: boolean },
   ): Promise<{
     gameId: string;
     state: GameState;
@@ -699,7 +701,11 @@ export class NostrSync {
     const [playerOneRack, remainingBag] = GameEngine.drawInitialRack(
       initialState.tileBag,
     );
-    const state: GameState = { ...initialState, tileBag: remainingBag };
+    const state: GameState = {
+      ...initialState,
+      meta: { ...initialState.meta, ...(invited && { invited: true }) },
+      tileBag: remainingBag,
+    };
 
     const sync = new NostrSync(state.meta.gameId, playerTwo);
     await sync.savePlayerRack({ rack: playerOneRack, movedAt: 0 });

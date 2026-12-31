@@ -9,6 +9,10 @@ import { ZTileLoader } from "./ZTileLoader";
 import ProfileRecovery from "./ProfileRecovery";
 import { TbPhoto } from "react-icons/tb";
 import UserAvatar from "./UserAvatar";
+import AvatarPicker from "./AvatarPicker";
+import { Modal } from "./Modal";
+import { publishAvatar, type Avatar } from "../avatar/avatar";
+import { styleFor } from "../avatar/styles";
 import "./ProfileSettings.css";
 import Shimmer from "./motion/Shimmer";
 
@@ -61,7 +65,9 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
   const [uploadingPicture, setUploadingPicture] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
 
-  const pictureInputRef = useRef<HTMLInputElement>(null);
+  // The picture picker, while it's open.
+  const [picking, setPicking] = useState<Avatar | null>(null);
+  const [editingPhoto, setEditingPhoto] = useState(false);
   const bannerInputRef = useRef<HTMLInputElement>(null);
 
   const user = getCurrentUser();
@@ -127,13 +133,14 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
     [],
   );
 
-  const handlePictureUpload = useCallback(async (file: File) => {
+  const handlePictureUpload = useCallback(async (picked: Avatar, name: string) => {
     setUploadingPicture(true);
     setError(null);
 
     try {
-      const url = await uploadImage(file, "avatar");
+      const url = await publishAvatar(picked, name);
       setFormState((prev) => ({ ...prev, picture: url }));
+      setPicking(null);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Upload failed";
       setError(`Picture upload failed: ${message}`);
@@ -157,22 +164,16 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
     }
   }, []);
 
-  const handleFileChange = useCallback(
-    (type: "picture" | "banner") =>
-      (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
+  const handleBannerChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      handleBannerUpload(file);
 
-        if (type === "picture") {
-          handlePictureUpload(file);
-        } else {
-          handleBannerUpload(file);
-        }
-
-        // Reset input so same file can be selected again
-        e.target.value = "";
-      },
-    [handlePictureUpload, handleBannerUpload],
+      // Reset input so same file can be selected again
+      e.target.value = "";
+    },
+    [handleBannerUpload],
   );
 
   const handleSave = useCallback(async () => {
@@ -214,6 +215,15 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
 
   const displayNameForPreview =
     formState.displayName || formState.name || "You";
+
+  const openPicker = () => {
+    setError(null);
+    setPicking(
+      formState.picture
+        ? { kind: "gif", url: formState.picture }
+        : { kind: "tile", style: styleFor(user?.pubkey ?? "") },
+    );
+  };
 
   const recovery = user?.pubkey && (
     <details className="profile-drawer">
@@ -307,9 +317,10 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
                 />
                 <button
                   className="profile-avatar-upload-btn"
-                  onClick={() => pictureInputRef.current?.click()}
+                  onClick={openPicker}
                   disabled={uploadingPicture}
-                  title="Upload picture"
+                  title="Change picture"
+                  aria-label="Change picture"
                 >
                   {uploadingPicture ? (
                     <ZTileLoader size="xs" />
@@ -351,20 +362,13 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
               </div>
             )}
 
-            {/* Hidden file inputs */}
-            <input
-              ref={pictureInputRef}
-              type="file"
-              accept="image/*"
-              className="profile-file-input"
-              onChange={handleFileChange("picture")}
-            />
+            {/* Hidden file input */}
             <input
               ref={bannerInputRef}
               type="file"
               accept="image/*"
               className="profile-file-input"
-              onChange={handleFileChange("banner")}
+              onChange={handleBannerChange}
             />
 
             {/* Form */}
@@ -480,10 +484,10 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
                       />
                       <button
                         className="profile-upload-btn"
-                        onClick={() => pictureInputRef.current?.click()}
+                        onClick={openPicker}
                         disabled={uploadingPicture}
                       >
-                        {uploadingPicture ? <ZTileLoader size="xs" /> : "Upload"}
+                        {uploadingPicture ? <ZTileLoader size="xs" /> : "Choose"}
                       </button>
                     </div>
                   </div>
@@ -543,6 +547,34 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
           </>
         )}
       </div>
+      {picking && (
+        <Modal
+          open
+          title="Your picture"
+          className="profile-picture-modal"
+          onClose={() => {
+            if (!uploadingPicture) setPicking(null);
+          }}
+        >
+          <AvatarPicker
+            name={displayNameForPreview}
+            value={picking}
+            onChange={setPicking}
+            onEditing={setEditingPhoto}
+          />
+          {error && !editingPhoto && <p className="avatar-error">{error}</p>}
+          {!editingPhoto && (
+            <button
+              type="button"
+              className="create-btn"
+              onClick={() => void handlePictureUpload(picking, displayNameForPreview)}
+              disabled={uploadingPicture}
+            >
+              {uploadingPicture ? "Uploading…" : "Use this picture"}
+            </button>
+          )}
+        </Modal>
+      )}
     </div>
   );
 }
