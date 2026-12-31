@@ -7,6 +7,7 @@ import { getCurrentUser, getNDK, SIGNER_TIMEOUT_MS } from "../client";
 import { serialized } from "../listEdits";
 import { SIGNER_SILENT } from "../remoteSigner";
 import { cacheProfile, parseProfile } from "../profiles";
+import { noteZapAddress } from "../../stores/zapAddressStore";
 import {
   fetchLazarusVersionsFrom,
   getLazarusScanPlan,
@@ -215,7 +216,10 @@ export function restoreVersion(
       applyFollowList(pubkey, signed.tags, signed.created_at);
     } else {
       const profile = parseProfile(pubkey, signed.content);
-      if (profile) cacheProfile(profile);
+      if (profile) {
+        cacheProfile(profile);
+        noteZapAddress(profile.pubkey, profile.lud16);
+      }
     }
     // Added here instead of scanning again: a relay can take a moment to serve
     // what it just accepted, and would still show the replaced version.

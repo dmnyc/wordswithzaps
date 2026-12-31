@@ -238,9 +238,19 @@ export function PlayerProfileModal({
           <p className="player-profile-about">{profile.about}</p>
         )}
 
-        {/* Meta row: website + lightning address */}
+        {/* Meta row: Lightning address first, then website */}
         {(websiteDisplay || profile?.lud16) && (
           <div className="player-profile-meta">
+            {profile?.lud16 && (
+              <div className="player-profile-meta-item">
+                <img
+                  src="/assets/bolt-yellow.svg"
+                  alt=""
+                  className="player-profile-meta-icon bolt"
+                />
+                <span className="player-profile-lud16">{profile.lud16}</span>
+              </div>
+            )}
             {websiteDisplay && (
               <a
                 href={websiteDisplay.href}
@@ -263,16 +273,6 @@ export function PlayerProfileModal({
                 </svg>
                 {websiteDisplay.label}
               </a>
-            )}
-            {profile?.lud16 && (
-              <div className="player-profile-meta-item">
-                <img
-                  src="/assets/bolt-yellow.svg"
-                  alt=""
-                  className="player-profile-meta-icon bolt"
-                />
-                <span className="player-profile-lud16">{profile.lud16}</span>
-              </div>
             )}
           </div>
         )}
