@@ -5,7 +5,8 @@
  *
  * On a phone (or with touch emulation in devtools), drag rack tiles onto the
  * board, move pending tiles around, drop them back on the rack, and reorder
- * the rack. Mouse drag-and-drop works the same as in a game.
+ * the rack. Mouse drag-and-drop works the same as in a game. Add &waiting=1 for
+ * the opponent's turn, when only the rack can be reordered.
  */
 import { useCallback, useMemo, useState } from "react";
 import Board from "../components/Board";
@@ -38,6 +39,8 @@ const BONUS = new Map<string, BonusRun>([
   ...["7,7", "7,8", "7,9", "7,10", "7,11"].map((c) => [c, RELAY] as const),
   ...["9,7", "9,8", "9,9", "9,10"].map((c) => [c, SATS] as const),
 ]);
+
+const WAITING = new URLSearchParams(window.location.search).has("waiting");
 
 export default function DragDemo() {
   const [rack, setRack] = useState(START_RACK);
@@ -114,6 +117,7 @@ export default function DragDemo() {
     <div style={{ padding: 8, maxWidth: 600, margin: "0 auto" }}>
       <ZoomableBoard gameId="drag-demo" placing={pending.length > 0}>
         <Board
+            disabled={WAITING}
           board={BOARD}
           bonusWordCoords={BONUS}
           pendingPlacements={pending}
@@ -125,6 +129,7 @@ export default function DragDemo() {
         />
       </ZoomableBoard>
       <Rack
+          waiting={WAITING}
         tiles={available}
         selectedTile={selected}
         onSelectTile={setSelected}
