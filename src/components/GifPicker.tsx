@@ -54,16 +54,19 @@ function pack(gifs: Gif[], count: number): Gif[][] {
 
 export function GifPanel({
   words,
+  onlyWords = false,
   onPick,
   onClose,
 }: {
   /** The game's latest words, newest first. */
   words: string[];
+  /** Offer just these, not the usual topics too. */
+  onlyWords?: boolean;
   onPick: (gif: Gif) => void;
   onClose: () => void;
 }) {
   // Kept from when it opened: a move arriving meanwhile doesn't swap the GIFs.
-  const [chips] = useState(() => gifChips(words));
+  const [chips] = useState(() => (onlyWords ? words : gifChips(words)));
   const [typed, setTyped] = useState("");
   const [query, setQuery] = useState("");
   const [gifs, setGifs] = useState<Gif[]>([]);
