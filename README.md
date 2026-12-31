@@ -43,6 +43,7 @@ The full rules are in the app: tap the rules button next to the score during a g
 - **Player profiles:** open any player's profile to zap, follow, or mute them, or copy their npub.
 - **Follow each other:** open a game with someone you don't follow and you're asked once if you'd like to. They're asked about you too.
 - **Leaderboard:** you can opt in to publish final scores to the [Gamestr](https://gamestr.io) leaderboard.
+- **Report an issue:** send a bug or an idea from the menu, with a screenshot if you like. You're anonymous unless you choose to include your npub.
 - **Mobile:** pinch or double-tap to zoom the board, and drag tiles with your finger. When the squares are small, the board zooms in while you drag.
 - **Profile and follows recovery:** if another app overwrote your profile or follow list, Edit Profile can look for older versions on relays, show what would change, and restore the one you pick. It uses [Lazarus](https://github.com/dmnyc/lazarus).
 - **Stealth mode:** a near-black, almost colorless look with no animations, for playing where a bright screen would stand out. Switch it in the menu, or press **S**.
@@ -89,6 +90,14 @@ npm run build      # typecheck and build
 npm run test:run   # run the tests once (npm test watches)
 npm run lint
 ```
+
+### Issue reports
+
+`/api/bug-report` emails reports through [Resend](https://resend.com). It needs these environment variables in Vercel, and answers 503 without the first two:
+
+- `RESEND_API_KEY`: a key that can send email.
+- `BUG_REPORTS_TO`: where reports go.
+- `BUG_REPORTS_FROM`: the sender, on a domain verified in Resend. Without it, Resend's test sender is used, which only reaches the account's own address.
 
 ### Dev playgrounds
 
@@ -202,7 +211,7 @@ Profiles and relay lists are looked up on indexer relays (purplepag.es, indexer.
 
 ## Contributing
 
-Bug reports and feature requests are welcome in [Issues](https://github.com/dmnyc/wordswithzaps/issues). For pull requests, branch from `main` and make sure `npm run build` and `npm run test:run` pass. [DEVNOTES.md](DEVNOTES.md) covers the game design and implementation details.
+Found a bug or have an idea? Open the menu in the app and choose **Report an issue**. For pull requests, branch from `main` and make sure `npm run build` and `npm run test:run` pass. [DEVNOTES.md](DEVNOTES.md) covers the game design and implementation details.
 
 ## Credits
 

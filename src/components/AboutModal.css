@@ -65,8 +65,23 @@
     color: #ccc;
 }
 
+.about-source {
+    display: inline-block;
+    margin-top: 8px;
+    color: #999;
+    font-size: 12px;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.about-source:hover {
+    color: #ddd;
+}
+
 .about-links {
     display: flex;
+    /* One above the other when a label would wrap. */
+    flex-wrap: wrap;
     gap: 10px;
     width: 100%;
 }
@@ -74,14 +89,15 @@
 .about-link {
     flex: 1;
     display: block;
+    white-space: nowrap;
     padding: 10px 12px;
     background: rgba(255, 255, 255, 0.08);
     border: none;
     border-radius: 8px;
     color: #ccc;
+    font-family: inherit;
     font-size: 12px;
     font-weight: 500;
-    text-decoration: none;
     text-align: center;
     cursor: pointer;
     transition: background 0.15s ease;
@@ -93,7 +109,6 @@
 }
 
 .about-link-btn {
-    font-family: inherit;
     background: #f7b500;
     color: #000;
 }
