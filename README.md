@@ -1,6 +1,6 @@
 # Words With Zaps
 
-A two-player crossword game on Nostr, with Bitcoin Lightning zaps.
+A crossword game for two on Nostr, with Bitcoin Lightning zaps. Play a friend, or the computer.
 
 **Play at [wordswithzaps.top](https://wordswithzaps.top)**
 
@@ -9,7 +9,7 @@ Words With Zaps has no game server and no accounts. Games live on Nostr relays a
 ## How to play
 
 1. Sign in with a Nostr signer, or tap **Create an account** if you're new to Nostr.
-2. Start a new game and pick an opponent by name or npub.
+2. Start a new game: pick a suggested opponent, search by name or npub, or play the computer.
 3. Take turns placing tiles. Tap a tile and then a square, or drag it there. After two tiles, tap the outlined square to add the next tile from the left of your rack.
 4. After each move you can zap your opponent, post to the game's public thread, or both.
 
@@ -31,6 +31,10 @@ The full rules are in the app: tap the rules button next to the score during a g
 
 - **Encrypted games:** game state is encrypted between the two players with NIP-44, and your rack is encrypted to yourself.
 - **Zaps:** zap your opponent after a move or nudge them when it's their turn, with an optional message.
+- **Computer play:** practice against three computer opponents, from easy to hard. No zaps or wallet needed. The app counts your completed games and how many tries your first win took.
+- **Prize tiles:** earn collectible tiles for wins, big words, bonus words, and more. Many have levels, and games you've already played count. You can post a new one to Nostr.
+- **Sounds:** generated sound effects for tiles, turns, zaps, and wins. Turn them off in the menu.
+- **Suggested opponents:** the lobby suggests people you've played and others who play.
 - **Game threads:** each game can have a public thread on Nostr. Moves are shared as replies with a snapshot of the board, and the players' zaps show between the posts. You can reply, react, repost, quote, and zap without leaving the game. Replies can carry up to four images with alt text; location data is removed, and nothing uploads until you post.
 - **Notifications:** zaps and thread replies from all your games, with quick replies, reactions, and zaps.
 - **Spam and mutes:** likely spam from strangers is collapsed with its links turned off, in game threads and notifications. It's checked on your device. Your Nostr mute list applies in both places.
@@ -38,7 +42,7 @@ The full rules are in the app: tap the rules button next to the score during a g
 - **Move history:** every turn with its words and points.
 - **Achievements:** Zapathon, Zap Square, Double Word, and High Score.
 - **Player profiles:** open any player's profile to zap, follow, or mute them, or copy their npub.
-- **Leaderboard:** you can opt in to publish final scores to the [Gamestr](https://gamestr.io) leaderboard.
+- **Leaderboard:** final scores can be published to the [Gamestr](https://gamestr.io) leaderboard, with the prize tiles you've earned.
 - **Mobile:** pinch or double-tap to zoom the board, and drag tiles with your finger. When the squares are small, the board zooms in while you drag.
 - **Profile and follows recovery:** if another app overwrote your profile or follow list, Edit Profile can look for older versions on relays, show what would change, and restore the one you pick. It uses [Lazarus](https://github.com/dmnyc/lazarus).
 - **Stealth mode:** a near-black, almost colorless look with no animations, for playing where a bright screen would stand out. Switch it in the menu, or press **S**.
@@ -66,8 +70,8 @@ The app picks a few relays for your new account, and you can change them before 
 
 A wallet is optional. You need one to send zaps.
 
-- **Spark wallet:** a self-custodial Lightning wallet that runs in the browser through the [Breez SDK](https://breez.technology). It can send, receive, show history, and hold a USDB stable balance. You can claim an `@breez.tips` Lightning address or keep one that already pays the wallet. Its recovery phrase is backed up to Nostr, encrypted to your own key with NIP-44. You can also import a Spark wallet from Primal, Wallet of Satoshi, Blitz, and other apps with its recovery phrase.
-- **NWC wallet:** connect any Nostr Wallet Connect (NIP-47) wallet with a connection string. The connection string can be backed up to Nostr the same way.
+- **Spark wallet:** a self-custodial Lightning wallet that runs in the browser through the [Breez SDK](https://breez.technology). It can send, receive, show history, and hold a USDB stable balance. You can claim an `@breez.tips` Lightning address and publish it to your profile in one step, or keep one that already pays the wallet. Its recovery phrase is backed up to Nostr, encrypted to your own key with NIP-44. You can also import a Spark wallet from Primal, Wallet of Satoshi, Blitz, and other apps with its recovery phrase.
+- **NWC wallet:** connect any Nostr Wallet Connect (NIP-47) wallet with a connection string. The connection string can be backed up to Nostr the same way. New to Lightning? There's a quick start with [Rizful](https://rizful.com), a hosted wallet.
 - **Bitcoin Connect:** connect an external wallet through [Bitcoin Connect](https://bitcoin-connect.com).
 
 You can keep one Spark wallet and one NWC wallet and switch between them in Wallet Settings. When you switch, the app offers to update the Lightning address on your profile.
@@ -94,6 +98,8 @@ The dev server has pages that render real components with fake data. They're lef
 - `/?demo=layout`: the game screen layout and board scaling.
 - `/?demo=movecard`: the board snapshot attached to move posts.
 - `/?demo=composer`: the reply composer and its mentions.
+- `/?demo=prizetiles`: the prize tiles page with a made-up history.
+- `/?demo=sounds`: every sound effect.
 
 ### Dictionary
 
@@ -108,6 +114,9 @@ src/
 ├── engine/      Game rules: board, scoring, dictionary, game state (no UI or Nostr)
 ├── nostr/       Relays, signing, encryption, game sync, profiles, threads, zap receipts
 ├── wallet/      Spark, NWC, and Bitcoin Connect wallets, and the zap flow (NIP-57)
+├── practice/    Computer play: opponents and saved games
+├── prizes/      Prize tiles: the catalog, what earns them, and the ledger
+├── sounds/      Generated sound effects
 ├── components/  React UI
 ├── hooks/       useNostr, useGame, useWallet, useNotifications, …
 ├── settings/    Local and Nostr-synced preferences

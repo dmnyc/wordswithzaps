@@ -157,7 +157,7 @@ export function Lobby({
   } | null>(null);
   const gameSearchInputRef = useRef<HTMLInputElement>(null);
 
-  // Suggested opponents arrive with 2.0; testers have them now.
+  // Suggested opponents came with 2.0.
   const newLook = useNewLook();
   const {
     games,
