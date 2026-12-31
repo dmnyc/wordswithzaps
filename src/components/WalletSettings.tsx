@@ -101,6 +101,9 @@ import {
   getSparkReceiveAddress,
 } from "../wallet/walletManager";
 import SparkImport from "./SparkImport";
+import RizfulSetup from "./RizfulSetup";
+import ZapAddressSetup from "./ZapAddressSetup";
+import { useCantGetZapped } from "../hooks/useCantGetZapped";
 import BreakableAddress from "./BreakableAddress";
 import { readPhrase } from "../wallet/spark/phrase";
 import { readExtensionBalance } from "../wallet/extensionWallet";
@@ -136,6 +139,8 @@ function ExtensionLogo({ name }: { name: string }) {
 
 interface WalletSettingsProps {
   onClose: () => void;
+  /** Open at the step that publishes a Lightning address. */
+  startAtAddress?: boolean;
   onToast?: (message: string, tone?: "success" | "error" | "info") => void;
 }
 
@@ -147,6 +152,7 @@ type ViewState =
   | "spark-options"
   | "spark-restore-phrase"
   | "nwc-options"
+  | "rizful"
   | "backup"
   | "lightning-address";
 
@@ -1090,7 +1096,7 @@ function FundsView({
   );
 }
 
-export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
+export function WalletSettings({ onClose, onToast, startAtAddress = false }: WalletSettingsProps) {
   useBodyScrollLock(true);
   const {
     wallets,
@@ -1217,13 +1223,15 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   const [clearFromBrowser, setClearFromBrowser] = useState(true);
   // After a switch: the profile still names another Lightning address.
   const [addressOffer, setAddressOffer] = useState<{
-    from: string | null;
+    from: string;
     to: string;
   } | null>(null);
+  // Picking and publishing a Lightning address, right after getting a wallet.
+  const [zapSetup, setZapSetup] = useState(startAtAddress);
+  const cantGetZapped = useCantGetZapped();
   // After an import: the profile's address may already pay this wallet.
   const [ownAddressAsk, setOwnAddressAsk] = useState<{
     address: string;
-    addingSecond: boolean;
   } | null>(null);
 
   // Backup deletion confirmation state
@@ -1694,6 +1702,8 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
     if (view === "spark-restore-phrase") {
       setSparkMnemonic("");
       setView("spark-options");
+    } else if (view === "rizful") {
+      setView("nwc-options");
     } else if (
       view === "lightning-address" ||
       ((view === "backup" ||
@@ -1722,6 +1732,10 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       if (addressOffer) {
         setAddressOffer(null);
         setError(null);
+        return;
+      }
+      if (zapSetup) {
+        setZapSetup(false);
         return;
       }
       if (showMnemonic) {
@@ -1753,6 +1767,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
     backupToDelete,
     ownAddressAsk,
     addressOffer,
+    zapSetup,
     showMnemonic,
     showNwcUri,
     lnAddressToDelete,
@@ -1801,7 +1816,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
    * After changing wallets, offer to point the profile's Lightning address at
    * the new one. Without that, zaps keep going to the previous wallet.
    */
-  const offerAddressUpdate = async (kind: WalletKind) => {
+  const offerAddressUpdate = async (kind: WalletKind, switched = true) => {
     const pubkey = getCurrentUser()?.pubkey;
     if (!pubkey) return;
     const [profile] = await Promise.all([
@@ -1810,12 +1825,16 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
         ? refreshSparkLightningAddress().catch(() => null)
         : null,
     ]);
-    // Without the profile there's nothing to compare, or to safely change.
-    if (!profile || getCurrentUser()?.pubkey !== pubkey) return;
+    if (getCurrentUser()?.pubkey !== pubkey) return;
     const to = getLightningAddress()?.trim();
+    // No profile found: that step reads it again before changing anything.
+    if (!profile) {
+      if (to) setZapSetup(true);
+      return;
+    }
     const from = profile.lud16?.trim() || null;
     if (!to) {
-      if (from) {
+      if (from && switched) {
         onToast?.(
           `This wallet has no Lightning address, so zaps still go to ${from}`,
           "info",
@@ -1823,14 +1842,15 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       }
       return;
     }
-    if (from?.toLowerCase() !== to.toLowerCase()) setAddressOffer({ from, to });
+    if (!from) setZapSetup(true);
+    else if (from.toLowerCase() !== to.toLowerCase()) setAddressOffer({ from, to });
   };
 
   /**
    * An imported wallet may already have an address from the app it came from,
    * which Breez can't look up. If the profile has one, ask if it's that.
    */
-  const askAboutOwnAddress = async (
+  const askAboutAddress = async (
     addingSecond: boolean,
     nwcAddress: string | null,
   ) => {
@@ -1847,18 +1867,20 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       !current &&
       address.toLowerCase() !== nwcAddress?.trim().toLowerCase()
     ) {
-      setOwnAddressAsk({ address, addingSecond });
-    } else if (addingSecond) {
-      void offerAddressUpdate(WalletKind.SPARK);
+      setOwnAddressAsk({ address });
+    } else if (current) {
+      void offerAddressUpdate(WalletKind.SPARK, addingSecond);
+    } else {
+      setZapSetup(true);
     }
   };
 
   const handleOwnAddressAnswer = (isOwn: boolean) => {
     if (!ownAddressAsk) return;
-    const { address, addingSecond } = ownAddressAsk;
+    const { address } = ownAddressAsk;
     setOwnAddressAsk(null);
     if (isOwn) handleUseOwnAddress(address);
-    else if (addingSecond) void offerAddressUpdate(WalletKind.SPARK);
+    else setZapSetup(true);
   };
 
   const handleUseOwnAddress = (address: string | null) => {
@@ -1909,7 +1931,6 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
   };
 
   const handleCreateSpark = async () => {
-    const addingSecond = Boolean(activeWallet);
     try {
       setLoading(true);
       setLoadingAction("creating");
@@ -1919,7 +1940,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       setBackupStatusChecked(true);
       // Skip mnemonic screen — callout & glow on "Manage Backups" nudge backup
       setView("main");
-      if (addingSecond) void offerAddressUpdate(WalletKind.SPARK);
+      setZapSetup(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to create wallet");
     } finally {
@@ -1938,7 +1959,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       markBackupConfirmed();
       setSparkMnemonic("");
       setView("main");
-      void askAboutOwnAddress(addingSecond, nwcAddress);
+      void askAboutAddress(addingSecond, nwcAddress);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to import wallet");
     } finally {
@@ -2043,7 +2064,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       await refreshBalance(true);
       setBackupStatus("Spark wallet restored from Nostr");
       setView("main");
-      void askAboutOwnAddress(addingSecond, nwcAddress);
+      void askAboutAddress(addingSecond, nwcAddress);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Restore failed");
     } finally {
@@ -2081,7 +2102,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       setBackupStatus(saved ? "NWC wallet connected" : NWC_NOT_SAVED);
       onToast?.("NWC wallet connected", "success");
       setView("main");
-      if (addingSecond) void offerAddressUpdate(WalletKind.NWC);
+      void offerAddressUpdate(WalletKind.NWC, addingSecond);
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "Failed to connect NWC wallet",
@@ -2107,7 +2128,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       );
       onToast?.(`Restored NWC wallet from ${backup.sourceApp}`, "success");
       setView("main");
-      if (addingSecond) void offerAddressUpdate(WalletKind.NWC);
+      void offerAddressUpdate(WalletKind.NWC, addingSecond);
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "Failed to restore NWC wallet",
@@ -2267,7 +2288,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
       setSparkLnAddress(address);
       setNewUsername("");
       setUsernameAvailable(null);
-      setBackupStatus(`Lightning address ${address} registered!`);
+      setZapSetup(true);
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "Failed to register lightning address",
@@ -2431,13 +2452,12 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
         <div className="wallet-settings-modal t-overlay-panel-in">
           <h2>Update your Lightning address?</h2>
           <p className="wallet-hint" style={{ marginBottom: "16px" }}>
-            {addressOffer.from
-              ? "Your profile still has a different address, so zaps won't go to the wallet you're using now."
-              : "Your profile has no Lightning address, so people can't zap you."}
+            Your profile still has a different address, so zaps won&apos;t go to
+            the wallet you&apos;re using now.
           </p>
           <dl className="address-offer">
             <dt>On your profile</dt>
-            <dd>{addressOffer.from ?? "None"}</dd>
+            <dd>{addressOffer.from}</dd>
             <dt>This wallet</dt>
             <dd>{addressOffer.to}</dd>
           </dl>
@@ -2451,7 +2471,7 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               }}
               disabled={loading}
             >
-              {addressOffer.from ? "Keep it" : "Not now"}
+              Keep it
             </button>
             <button
               className="wallet-btn primary"
@@ -2463,6 +2483,21 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
           </div>
         </div>
       </div>
+    );
+  }
+
+  if (zapSetup && activeWallet) {
+    return (
+      <ZapAddressSetup
+        walletAddress={getActiveWalletLightningAddress()}
+        onRegistered={setSparkLnAddress}
+        onPublished={(address) => {
+          setProfileLnAddress(address);
+          setZapSetup(false);
+          onToast?.("Published! You can get zapped now", "success");
+        }}
+        onSkip={() => setZapSetup(false)}
+      />
     );
   }
 
@@ -2872,6 +2907,29 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
               {error && <div className="wallet-error">{error}</div>}
               {backupStatus && (
                 <div className="wallet-success">{backupStatus}</div>
+              )}
+
+              {cantGetZapped && (
+                <div className="wallet-backup-callout">
+                  <div className="wallet-backup-callout-icon">
+                    <TbBoltFilled />
+                  </div>
+                  <div className="wallet-backup-callout-text">
+                    <span className="wallet-backup-callout-title">
+                      You can&apos;t get zapped yet
+                    </span>
+                    <span className="wallet-backup-callout-sub">
+                      Publish your Lightning address
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="wallet-btn-small primary wallet-backup-callout-action"
+                    onClick={() => setZapSetup(true)}
+                  >
+                    Turn on
+                  </button>
+                </div>
               )}
 
               {needsBackupReminder && !backupCalloutDismissed && (
@@ -3814,7 +3872,38 @@ export function WalletSettings({ onClose, onToast }: WalletSettingsProps) {
                   : "Connect Wallet"}
               </button>
             </div>
+
+            <div className="rizful-card">
+              <p className="rizful-card-title">New to Lightning?</p>
+              <p className="wallet-hint">
+                Get a hosted wallet in about a minute.
+              </p>
+              <button
+                type="button"
+                className="wallet-btn secondary"
+                onClick={() => {
+                  setError(null);
+                  setView("rizful");
+                }}
+                disabled={loading}
+              >
+                Quick start with Rizful
+              </button>
+            </div>
           </>
+        )}
+
+        {view === "rizful" && (
+          <RizfulSetup
+            onConnect={async (uri) => {
+              const addingSecond = Boolean(activeWallet);
+              const { saved } = await connectNwcWallet(uri);
+              setBackupStatus(saved ? null : NWC_NOT_SAVED);
+              onToast?.("Rizful wallet connected", "success");
+              setView("main");
+              void offerAddressUpdate(WalletKind.NWC, addingSecond);
+            }}
+          />
         )}
 
         {view === "backup" && (

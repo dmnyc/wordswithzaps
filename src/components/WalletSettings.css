@@ -561,6 +561,16 @@
     justify-content: flex-end;
 }
 
+/* The quiet choice (No, Cancel, Back) is as big a target as the gold one. */
+.wallet-actions .wallet-btn-small {
+    min-width: 120px;
+    padding: 12px 20px;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #cfcfcf;
+}
+
 .wallet-actions.stretch .wallet-btn {
     flex: 1;
 }
@@ -3103,4 +3113,119 @@
     .receive-invoice-text {
         font-size: 11.5px;
     }
+}
+
+/* Publishing a Lightning address, right after getting a wallet. */
+.zap-address-setup,
+.rizful-setup {
+    display: flex;
+    flex-direction: column;
+}
+
+.zap-address-setup h2 {
+    margin-bottom: 8px;
+}
+
+.zap-address-why {
+    margin: 0 0 18px;
+    color: #cfcfcf;
+    font-size: 15px;
+    line-height: 1.45;
+    text-wrap: pretty;
+}
+
+.zap-address-why strong {
+    color: #fff;
+    overflow-wrap: anywhere;
+}
+
+.zap-address-mine {
+    margin: 0 0 18px;
+    padding: 14px;
+    border-radius: 10px;
+    background: rgba(255, 204, 0, 0.08);
+    color: #ffcc00;
+    font-size: 16px;
+    font-weight: 600;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+.zap-address-setup .ln-address-status {
+    margin-bottom: 14px;
+}
+
+.zap-address-skip {
+    margin-top: 6px;
+    padding: 12px;
+    border: none;
+    background: none;
+    color: #9a9a9a;
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.zap-address-skip:hover {
+    color: #fff;
+}
+
+.rizful-setup {
+    gap: 10px;
+}
+
+.rizful-setup .wallet-hint,
+.rizful-card .wallet-hint {
+    text-wrap: pretty;
+    margin-top: 0;
+    color: #b5b5b5;
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.rizful-setup h2 {
+    margin-bottom: 0;
+}
+
+.rizful-setup a.wallet-btn {
+    color: #fff;
+    text-align: center;
+    text-decoration: none;
+    box-sizing: border-box;
+}
+
+.rizful-setup .wallet-input,
+.rizful-setup .wallet-error {
+    margin: 4px 0 0;
+}
+
+.rizful-note {
+    margin-top: 4px;
+    text-wrap: pretty;
+}
+
+.rizful-note a {
+    color: #ffcc00;
+}
+
+.rizful-card {
+    margin-top: 24px;
+    padding: 16px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.rizful-card-title {
+    margin: 0 0 2px;
+    color: #fff;
+    font-weight: 600;
+}
+
+.rizful-card .wallet-hint {
+    margin-bottom: 12px;
+}
+
+.rizful-card .wallet-btn {
+    color: #fff;
+    width: 100%;
 }

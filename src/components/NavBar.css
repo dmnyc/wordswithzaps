@@ -130,7 +130,7 @@
     padding: 0;
     border-radius: 0;
     display: inline;
-    /* "Set up" stays on one line. */
+    /* "Set up wallet" stays on one line. */
     white-space: nowrap;
 }
 
@@ -458,6 +458,15 @@
     .nav-right {
         gap: 0;
     }
+
+    /* "Set up wallet" has to fit beside the logo and the other buttons. */
+    .wallet-balance-text.set-up {
+        font-size: 13px;
+    }
+
+    .wallet-status-btn:has(.set-up) {
+        padding: 0 6px;
+    }
 }
 
 @media (max-width: 374px) {
@@ -473,6 +482,14 @@
         min-width: 0;
         gap: 5px;
         padding: 0 6px;
+    }
+
+    .wallet-balance-text.set-up {
+        font-size: 12px;
+    }
+
+    .wallet-status-btn:has(.set-up) .bolt-icon {
+        display: none;
     }
 
     .nav-right .prize-tiles-btn,

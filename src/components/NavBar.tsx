@@ -99,6 +99,8 @@ interface NavBarProps {
   onOpenGame?: OpenGameHandler;
 }
 
+const SET_UP = "Set up wallet";
+
 export function NavBar({
   user,
   onDisconnect,
@@ -260,7 +262,7 @@ export function NavBar({
           ? "Offline"
           : hasWallet || walletLoading
             ? "..."
-            : "Set up";
+            : SET_UP;
 
   return (
     <nav className={`main-nav${compact ? " compact" : ""}`}>
@@ -298,7 +300,7 @@ export function NavBar({
               />
               {!hideBalance && balanceText && (
                 <span
-                  className={`wallet-balance-text ${showUsdbPrimary ? "usdb" : ""}`}
+                  className={`wallet-balance-text${showUsdbPrimary ? " usdb" : ""}${balanceText === SET_UP ? " set-up" : ""}`}
                 >
                   {!showUsdbPrimary && balanceKnown ? (
                     <PopNumber value={walletBalance} />
