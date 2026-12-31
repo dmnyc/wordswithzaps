@@ -126,8 +126,8 @@ export function updateProfileLightningAddress(lud16: string): Promise<void> {
       fields ?? {
         display_name: getGameLabel(getCurrentUser()?.pubkey ?? ""),
         about: "Words With Zaps player",
-        picture: "https://i.nostr.build/NfbS2gOmKYOfo52V.png",
-        banner: "https://i.nostr.build/NAxPhmBYGM68t3ca.png",
+        picture: "https://www.wordswithzaps.top/assets/default-avatar.png",
+        banner: "https://www.wordswithzaps.top/assets/default-banner.png",
         website: "https://wordswithzaps.top",
       },
       { lud16 },

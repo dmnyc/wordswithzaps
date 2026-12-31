@@ -238,12 +238,12 @@ function App() {
   // For announcements from the app.
   const canAnnounce = isOwner;
   const isTester = useListedKey(isAnonymous ? null : user?.pubkey);
-  // Prize tiles and Practice: testers only for now. Never anonymous players.
+  // Prize tiles and Practice: everyone but anonymous players.
   const hasPrizesAndPractice = !isAnonymous && (!EARLY_ACCESS || isTester);
   useEffect(() => {
     void checkHandleOffer(isConnected && isTester && user?.pubkey ? user.pubkey : null);
   }, [isConnected, isTester, user?.pubkey]);
-  // The 2.0 look: styles under :root[data-look="2"]. Everyone's at release.
+  // The 2.0 look: styles under :root[data-look="2"]. Everyone's since 2.0.
   const hasNewLook = !EARLY_ACCESS || isTester;
   useLayoutEffect(() => {
     setNewLook(hasNewLook);

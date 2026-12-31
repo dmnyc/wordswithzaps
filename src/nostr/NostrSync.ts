@@ -1,4 +1,3 @@
-import { newGamesUseComments } from "../settings/previewRules";
 import { whileBusy } from "../utils/busy";
 import { NDKEvent, NDKFilter } from "@nostr-dev-kit/ndk";
 import { SignerReadError } from "./signerCheck";
@@ -706,7 +705,9 @@ export class NostrSync {
       ...initialState,
       meta: {
         ...initialState.meta,
-        ...(newGamesUseComments() && { comments: true }),
+        // Moves are comments (kind 1111). Written into the game, so one that
+        // started without it stays on kind 1.
+        comments: true,
         ...(invited && { invited: true }),
       },
       tileBag: remainingBag,

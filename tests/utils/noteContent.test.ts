@@ -1,7 +1,7 @@
 import { isGifUrl } from "../../src/utils/noteContent";
 import { describe, expect, it } from "vitest";
 import { nip19 } from "nostr-tools";
-import { splitNoteContent, trimAroundBlocks } from "../../src/utils/noteContent";
+import { noteExcerpt, splitNoteContent, trimAroundBlocks } from "../../src/utils/noteContent";
 
 const PK = "f".repeat(63) + "1";
 const NPUB = nip19.npubEncode(PK);
@@ -65,5 +65,19 @@ describe("isGifUrl", () => {
     expect(isGifUrl("https://example.com/a.GIF?w=200")).toBe(true);
     expect(isGifUrl("https://example.com/a.gif#x")).toBe(true);
     expect(isGifUrl("https://example.com/a.gift.png")).toBe(false);
+  });
+});
+
+describe("noteExcerpt", () => {
+  it("names the people mentioned instead of showing their keys", () => {
+    const pubkey = "1".repeat(64);
+    const note = `I just won 75 to 37 against nostr:${nip19.npubEncode(pubkey)} in\n\n#WordsWithZaps!`;
+    expect(noteExcerpt(note, (pk) => (pk === pubkey ? "Theodore" : "?"))).toBe(
+      "I just won 75 to 37 against @Theodore in #WordsWithZaps!",
+    );
+  });
+
+  it("keeps an emoji at the cut whole", () => {
+    expect(noteExcerpt("abc🏆⚡", () => "", 4)).toBe("abc🏆");
   });
 });

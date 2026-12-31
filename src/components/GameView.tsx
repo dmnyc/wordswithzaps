@@ -2057,8 +2057,8 @@ export function GameView({
     try {
       // Prize tiles earned since the last score go out with this one. Test
       // builds keep a separate ledger and never send prize IDs to Gamestr.
-      // Early access holds them back too: scores are public, and the IDs go
-      // out with the first score after the release.
+      // Early access held them back too: those earned then go out with the
+      // first score after 2.0.
       const prizeIds =
         PRIZE_TEST_BUILD || EARLY_ACCESS ? [] : gamestrPrizeIds(getPrizeLedger());
       const eventId = await updateGamestrAfterGame(

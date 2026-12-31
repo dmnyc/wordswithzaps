@@ -59,7 +59,7 @@ import {
 import { postToAnswer, withoutMuted } from "../utils/threadModeration";
 import { isComment, parentOf, rootOf, threadPostKind } from "../nostr/threadReply";
 import type { MediaAttachment } from "../nostr/moveCardPost";
-import { imageAlts, isBlockLink, splitNoteContent, trimAroundBlocks } from "../utils/noteContent";
+import { imageAlts, isBlockLink, noteExcerpt, splitNoteContent, trimAroundBlocks } from "../utils/noteContent";
 import { nostrClientById, noteLinkIn } from "../utils/nostrClients";
 import { getDefaultNostrClient, subscribeAppSettings } from "../settings/appSettings";
 import type { NostrProfile } from "../types/nostr";
@@ -1184,7 +1184,7 @@ export function GameThreadModal({
                 <>
                   {target.kind === "quote" ? "Quoting " : "Replying to "}
                   <strong>{nameFor(target.post.pubkey)}</strong>:{" "}
-                  {target.post.content.slice(0, 80)}
+                  {noteExcerpt(target.post.content, (pk) => (pk === myPubkey ? "you" : nameFor(pk)))}
                 </>
               ) : undefined
             }

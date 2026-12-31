@@ -308,10 +308,10 @@ export function fallbackHtml(pageUrl: string): string {
         <meta property="og:type" content="website" />
         <meta property="og:title" content="Words With Zaps" />
         <meta property="og:description" content="A word game with Bitcoin Lightning zaps on Nostr" />
-        <meta property="og:image" content="${SITE_ORIGIN}/assets/wwz_social_image.png" />
+        <meta property="og:image" content="${SITE_ORIGIN}/assets/wwz_social_image.png?v=2" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="Words With Zaps" />
-        <meta name="twitter:image" content="${SITE_ORIGIN}/assets/wwz_social_image.png" />
+        <meta name="twitter:image" content="${SITE_ORIGIN}/assets/wwz_social_image.png?v=2" />
     </head>
     <body><a href="${url}">Open this game in Words With Zaps</a></body>
 </html>

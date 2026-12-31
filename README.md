@@ -1,6 +1,6 @@
 # Words With Zaps
 
-A two-player crossword game on Nostr, with Bitcoin Lightning zaps.
+A crossword game for two on Nostr, with Bitcoin Lightning zaps. Play a friend, or the computer.
 
 **Play at [wordswithzaps.top](https://wordswithzaps.top)**
 
@@ -9,7 +9,7 @@ Words With Zaps has no game server and no accounts. Games live on Nostr relays a
 ## How to play
 
 1. Sign in with a Nostr signer, or tap **Create an account** if you're new to Nostr.
-2. Start a new game and pick an opponent by name or npub, or invite a friend with a link or QR code.
+2. Start a new game: pick a suggested opponent, search by name or npub, invite a friend with a link or QR code, or play the computer.
 3. Take turns placing tiles. Tap a tile and then a square, or drag it there. After two tiles, tap the outlined square to add the next tile from the left of your rack. You can arrange your rack while you wait for your turn.
 4. After each move you can zap your opponent, post to the game's public thread, or both.
 
@@ -31,6 +31,10 @@ The full rules are in the app: tap the rules button next to the score during a g
 
 - **Encrypted games:** game state is encrypted between the two players with NIP-44, and your rack is encrypted to yourself.
 - **Zaps:** zap your opponent after a move or nudge them when it's their turn, with an optional message.
+- **Computer play:** practice against three computer opponents, from easy to hard. No zaps or wallet needed. The app counts your completed games and how many tries your first win took.
+- **Prize tiles:** earn collectible tiles for wins, big words, bonus words, and more. Many have levels, and games you've already played count. You can post a new one to Nostr.
+- **Sounds:** generated sound effects for tiles, turns, zaps, and wins. Turn them off in the menu.
+- **Suggested opponents:** the lobby suggests people you've played and others who play.
 - **Game threads:** each game can have a public thread on Nostr. Moves are shared as replies with a snapshot of the board, and the players' zaps show between the posts. You can reply, react, repost, quote, and zap without leaving the game. Replies can carry up to four images with alt text; location data is removed, and nothing uploads until you post. When a game ends, the winner's card goes out as a post of its own, or in the thread if you prefer.
 - **Drafts:** a reply you haven't sent is saved on your device, pictures included.
 - **Fast sign-up:** pick a name and a picture (a letter tile, a photo cropped on your device, or a GIF), save your key, and turn on zaps with one button. Anonymous players skip all of it.
@@ -42,7 +46,7 @@ The full rules are in the app: tap the rules button next to the score during a g
 - **Achievements:** Zapathon, Zap Square, Double Word, and High Score.
 - **Player profiles:** open any player's profile to zap, follow, or mute them, or copy their npub.
 - **Follow each other:** open a game with someone you don't follow and you're asked once if you'd like to. They're asked about you too.
-- **Leaderboard:** you can opt in to publish final scores to the [Gamestr](https://gamestr.io) leaderboard.
+- **Leaderboard:** final scores can be published to the [Gamestr](https://gamestr.io) leaderboard, with the prize tiles you've earned.
 - **Mobile:** pinch or double-tap to zoom the board, and drag tiles with your finger. When the squares are small, the board zooms in while you drag.
 - **Profile and follows recovery:** if another app overwrote your profile or follow list, Edit Profile can look for older versions on relays, show what would change, and restore the one you pick. It uses [Lazarus](https://github.com/dmnyc/lazarus).
 - **Stealth mode:** a near-black, almost colorless look with no animations, for playing where a bright screen would stand out. Switch it in the menu, or press **S**.
@@ -92,7 +96,7 @@ npm run lint
 
 ### Previews
 
-Vercel previews use the real relays, so anything posted from one is public. They differ from the live site in two ways, both set in `src/settings/previewRules.ts`: new games post their moves as comments (see [Game threads](#game-threads)), and nudges have no waiting time.
+Vercel previews use the real relays, so anything posted from one is public. The one difference from the live site is that nudges have no waiting time (`src/settings/previewRules.ts`).
 
 ### Dev playgrounds
 
@@ -104,6 +108,8 @@ The dev server has pages that render real components with fake data. They're lef
 - `/?demo=layout`: the game screen layout and board scaling.
 - `/?demo=movecard`: the board snapshot attached to move posts.
 - `/?demo=composer`: the reply composer and its mentions.
+- `/?demo=prizetiles`: the prize tiles page with a made-up history.
+- `/?demo=sounds`: every sound effect.
 
 ### Dictionary
 
@@ -118,6 +124,9 @@ src/
 ├── engine/      Game rules: board, scoring, dictionary, game state (no UI or Nostr)
 ├── nostr/       Relays, signing, encryption, game sync, profiles, threads, zap receipts
 ├── wallet/      Spark, NWC, and Bitcoin Connect wallets, and the zap flow (NIP-57)
+├── practice/    Computer play: opponents and saved games
+├── prizes/      Prize tiles: the catalog, what earns them, and the ledger
+├── sounds/      Generated sound effects
 ├── components/  React UI
 ├── hooks/       useNostr, useGame, useWallet, useNotifications, …
 ├── settings/    Local and Nostr-synced preferences
@@ -157,11 +166,9 @@ Game state uses NIP-44 encryption, so your signer needs to support NIP-44.
 
 A game's thread starts with its first public post, usually the challenge. That's always a kind 1 post, so it shows in people's feeds and names the game in an `a` tag.
 
-Kind 1 replies also show in many apps' feeds, and a long game makes a lot of them. NIP-22 comments (kind 1111) stay with the post they're about, so threads are moving to those in two steps.
+Kind 1 replies also show in many apps' feeds, and a long game makes a lot of them. NIP-22 comments (kind 1111) stay with the post they're about, so since 2.0 new games post their moves as comments.
 
-**Now:** the app reads both kinds everywhere: threads, notifications, and link previews. Moves are still kind 1 replies. If you answer a comment, your reply is a comment too, because a kind 1 post can't answer one.
-
-**Next, for new games only.** Vercel previews already work this way, so it can be tried with test accounts. The live site switches after that.
+The app reads both kinds everywhere: threads, notifications, and link previews. If you answer a comment, your reply is a comment too, because a kind 1 post can't answer one.
 
 | Post | Kind | Answers |
 |------|------|---------|
@@ -172,7 +179,7 @@ Kind 1 replies also show in many apps' feeds, and a long game makes a lot of the
 | Winner's card, on its own (default) | 1 | – |
 | Winner's card, in the thread | 1111 | The last move |
 
-- **A game keeps the rule it started with.** New games carry a marker (`meta.comments` in the game state). Games without it stay on kind 1 until they end.
+- **A game keeps the rule it started with.** New games carry a marker (`meta.comments` in the game state). Games from before 2.0 don't have it, and stay on kind 1 until they end.
 - **Moves skip nudges.** A nudge is a kind 1 reply, so it alerts people in every app, but no move ever answers one.
 - **Missing posts:** a comment names both the thread and the post it answers, so any move that loads is enough to continue the thread. If the last one can't be found, the next move answers the latest one that can.
 - **No thread found:** if enough relays answer and none has a thread, the next post starts one. If too few answer to be sure, the app asks whether to try again or post as new.

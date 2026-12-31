@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newGamesUseComments, nudgesWithoutWaiting } from "../../src/settings/previewRules";
+import { nudgesWithoutWaiting } from "../../src/settings/previewRules";
 import {
   getNudgeCooldownRemainingMs,
   NUDGE_COOLDOWN_MS,
@@ -11,9 +11,9 @@ const THEM = "b".repeat(64);
 
 describe("what a preview does differently", () => {
   it("is only on previews, never on the live site", () => {
-    for (const rule of [newGamesUseComments, nudgesWithoutWaiting]) {
-      expect(rule("preview")).toBe(true);
-      for (const env of ["production", "development", "", undefined]) expect(rule(env)).toBe(false);
+    expect(nudgesWithoutWaiting("preview")).toBe(true);
+    for (const env of ["production", "development", "", undefined]) {
+      expect(nudgesWithoutWaiting(env)).toBe(false);
     }
   });
 
