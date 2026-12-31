@@ -26,7 +26,8 @@
 
 .bug-text:focus-visible {
     outline: 2px solid #ffcc00;
-    outline-offset: 1px;
+    /* Inside the edge, where the dialog can't cut it off. */
+    outline-offset: -2px;
 }
 
 .bug-website {

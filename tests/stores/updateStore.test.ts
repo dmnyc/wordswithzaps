@@ -90,7 +90,7 @@ describe("update checks", () => {
   it("finds a newer version, but not right after loading", async () => {
     page.back();
     expect(fetchMock).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(30 * MINUTE);
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
     expect(getReadyUpdate()).toBe("2.0.0");
   });
 
@@ -159,11 +159,21 @@ describe("update checks", () => {
     expect(getReadyUpdate()).toBe("2.0.0");
   });
 
+  it("offers the next version right away, even after not now", async () => {
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    dismissUpdate();
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(getReadyUpdate()).toBeNull();
+    fetchMock.mockImplementation(async () => Response.json({ version: "2.0.0+1" }));
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(getReadyUpdate()).toBe("2.0.0+1");
+  });
+
   it("says nothing when it's current, offline, or gets something else", async () => {
     fetchMock.mockImplementationOnce(async () => Response.json({ version: "1.13.0+78" }));
     fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     fetchMock.mockImplementationOnce(async () => new Response("<html>"));
-    await vi.advanceTimersByTimeAsync(90 * MINUTE);
+    await vi.advanceTimersByTimeAsync(15 * MINUTE);
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(getReadyUpdate()).toBeNull();
   });

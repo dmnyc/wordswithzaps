@@ -1326,7 +1326,7 @@ function App() {
         open={reportingBug}
         pubkey={isConnected && !isAnonymous ? user?.pubkey : undefined}
         onClose={() => setReportingBug(false)}
-        onSent={() => showToast("Bug report sent. Thank you!", "success")}
+        onSent={() => showToast("Report sent. Thank you!", "success")}
       />
 
       <RelayListModal

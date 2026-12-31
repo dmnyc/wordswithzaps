@@ -14,7 +14,7 @@ interface BugReportModalProps {
   onSent: () => void;
 }
 
-/** Report a bug by email. Anonymous unless the player adds their npub. */
+/** Report an issue by email. Anonymous unless the player adds their npub. */
 export default function BugReportModal({ open, pubkey, onClose, onSent }: BugReportModalProps) {
   // Kept while closed, so a half-written report isn't lost.
   const [text, setText] = useState("");
@@ -79,7 +79,7 @@ export default function BugReportModal({ open, pubkey, onClose, onSent }: BugRep
   return (
     <Modal
       open={open}
-      title="Report a bug"
+      title="Report an issue"
       onClose={onClose}
       footer={
         <button

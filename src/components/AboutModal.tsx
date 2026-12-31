@@ -8,6 +8,7 @@ import "./AboutModal.css";
 
 const CREATOR_NPUB =
   "npub1aeh2zw4elewy5682lxc6xnlqzjnxksq303gwu2npfaxd49vmde6qcq4nwx";
+const GITHUB_URL = "https://github.com/dmnyc/wordswithzaps";
 const BREEZ_SDK_VERSION = "0.29.0";
 
 export type AboutTab = "about" | "support";
@@ -96,11 +97,20 @@ export function AboutModal({
               </span>
               <br />
               Breez SDK {BREEZ_SDK_VERSION}
+              <br />
+              <a
+                href={GITHUB_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="about-source"
+              >
+                Source code on GitHub
+              </a>
             </div>
 
             <div className="about-links">
               <button type="button" className="about-link" onClick={onReportBug}>
-                Report a bug
+                Report an Issue
               </button>
               <button
                 className="about-link about-link-btn"

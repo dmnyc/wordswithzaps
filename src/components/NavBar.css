@@ -156,6 +156,7 @@
 }
 
 .user-button {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 10px;
@@ -210,6 +211,18 @@
 .user-button:hover .menu-hamburger,
 .menu-hamburger.open {
     opacity: 1;
+}
+
+/* A newer version is ready: the menu has a row for it. */
+.menu-update-dot {
+    position: absolute;
+    top: 1px;
+    right: 4px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #ffcc00;
+    box-shadow: 0 0 0 2px #0b0b0b;
 }
 
 .user-menu {

@@ -1,5 +1,5 @@
 import { ANIMATION_TOOLS } from "../utils/animationTools";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { NDKUser } from "@nostr-dev-kit/ndk";
 import type { WalletProviderType } from "../types/wallet";
 import type { OpenGameHandler } from "../types/game";
@@ -28,6 +28,7 @@ import { useFiat } from "../wallet/exchangeRates";
 import {
   TbAccessPoint,
   TbArrowLeft,
+  TbRefresh,
   TbRotate,
   TbBolt,
   TbBook,
@@ -50,6 +51,7 @@ import {
   TbUserEdit,
 } from "react-icons/tb";
 import { presenceClass, usePresence } from "../hooks/usePresence";
+import { getReadyUpdate, subscribeUpdate } from "../stores/updateStore";
 import { setTheme, useStealth } from "../settings/theme";
 import { useNewLook } from "../settings/newLook";
 import { setSoundOn, useSoundOn } from "../settings/sound";
@@ -149,6 +151,7 @@ export function NavBar({
       )}
     </>
   );
+  const newVersion = useSyncExternalStore(subscribeUpdate, getReadyUpdate);
   const [menuOpen, setMenuOpen] = useState(false);
   /** The menu's second page, in place of the first. */
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -348,6 +351,7 @@ export function NavBar({
           >
             <path d="M3 4.5h10M3 8h10M3 11.5h10" />
           </svg>
+          {newVersion && <span className="menu-update-dot" role="img" aria-label="Update ready" />}
         </button>
 
         {userMenu.mounted && (
@@ -527,24 +531,20 @@ export function NavBar({
                     </button>
                   </div>
                 )}
-
-                {onOpenAbout && (
-                  <div className="menu-group">
-                    <button
-                      className="menu-item icon-row"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onOpenAbout();
-                      }}
-                    >
-                      <TbInfoCircle className="menu-icon" aria-hidden="true" />
-                      About
-                    </button>
-                  </div>
-                )}
               </>
             ) : (
               <>
+                {newVersion && (
+                  <div className="menu-group">
+                    <button
+                      className="menu-item icon-row support"
+                      onClick={() => window.location.reload()}
+                    >
+                      <TbRefresh className="menu-icon" aria-hidden="true" />
+                      Update the game
+                    </button>
+                  </div>
+                )}
                 {(onShareGame || onBackToLobby) && (
                   <div className="menu-group">
                     {onShareGame && (
@@ -623,6 +623,18 @@ export function NavBar({
                       How to play
                     </button>
                   )}
+                  {onOpenAbout && (
+                    <button
+                      className="menu-item icon-row"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenAbout();
+                      }}
+                    >
+                      <TbInfoCircle className="menu-icon" aria-hidden="true" />
+                      About
+                    </button>
+                  )}
                   {onReportBug && (
                     <button
                       className="menu-item icon-row"
@@ -632,7 +644,7 @@ export function NavBar({
                       }}
                     >
                       <TbBug className="menu-icon" aria-hidden="true" />
-                      Report a bug
+                      Report an issue
                     </button>
                   )}
                   {newLook && (
