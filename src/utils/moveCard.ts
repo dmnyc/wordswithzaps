@@ -906,6 +906,8 @@ export interface ChallengeCardData {
 
 export interface ResultCardData {
   outcome: "won" | "tied";
+  /** The other player gave up. */
+  forfeit?: boolean;
   /** The poster (the winner, or either player in a tie). */
   me: CardPlayer & { score: number };
   opponent: CardPlayer & { score: number };
@@ -1182,7 +1184,7 @@ export function drawResultCard(
   drawLockup(ctx, img.logo, { x: rx, y: 52 });
 
   const won = d.outcome === "won";
-  drawLabel(ctx, won ? "WINNER" : "TIED GAME", rx, 150, won ? YELLOW : "#cfcfcf");
+  drawLabel(ctx, won ? (d.forfeit ? "WON BY FORFEIT" : "WINNER") : "TIED GAME", rx, 150, won ? YELLOW : "#cfcfcf");
 
   if (won) {
     // The winner, big.
@@ -1242,7 +1244,7 @@ export function drawResultCard(
 
   if (d.wordsPlayed) {
     // On the same row as BEST WORD, at the right edge.
-    drawLabel(ctx, `${d.wordsPlayed} WORDS PLAYED`, rx + rw, sy + 96, MUTED, "right");
+    drawLabel(ctx, `${d.wordsPlayed} ${d.wordsPlayed === 1 ? "WORD" : "WORDS"} PLAYED`, rx + rw, sy + 96, MUTED, "right");
   }
   if (d.bestWord) {
     drawLabel(ctx, "BEST WORD", rx, sy + 96, MUTED);
@@ -1301,6 +1303,9 @@ export function resultCardAlt(d: ResultCardData): string {
     d.zaps && d.zaps.count > 0
       ? ` ${zapCountLabel(d.zaps.count)}, ${d.zaps.sats.toLocaleString()} sats exchanged.`
       : "";
+  if (d.outcome === "won" && d.forfeit) {
+    return `${d.me.name} won by forfeit against ${d.opponent.name} in Words With Zaps. Score: ${score}.${best}${zaps}`;
+  }
   return d.outcome === "won"
     ? `${d.me.name} beat ${d.opponent.name} ${score} in Words With Zaps.${best}${zaps}`
     : `${d.me.name} and ${d.opponent.name} tied ${score} in Words With Zaps.${best}${zaps}`;

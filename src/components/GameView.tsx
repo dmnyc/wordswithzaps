@@ -1,5 +1,5 @@
 import { nudgesWithoutWaiting } from "../settings/previewRules";
-import { emptySlots, inShownOrder, rearrange, sameTiles } from "../utils/rackOrder";
+import { emptySlots, inShownOrder, nextTileIndex, rearrange, sameTiles } from "../utils/rackOrder";
 import { useState, useCallback, useMemo, useEffect, useRef, memo, useSyncExternalStore } from "react";
 import { TbBulb } from "react-icons/tb";
 import type { BoardTile, MoveHistory, TilePlacement } from "../types/game";
@@ -1108,7 +1108,11 @@ export function GameView({
   const handlePlaceTile = useCallback(
     (x: number, y: number) => {
       if (!isMyTurn) return;
-      const index = selectedTileIndex ?? (nextCoord === `${x},${y}` ? 0 : null);
+      const index =
+        selectedTileIndex ??
+        (nextCoord === `${x},${y}`
+          ? nextTileIndex(availableSlots, pendingPlacements[pendingPlacements.length - 1]?.slot)
+          : null);
       if (index === null) return;
 
       const letter = availableRack[index];
@@ -1524,6 +1528,7 @@ export function GameView({
     const best = stats?.highestWord;
     const card: ResultCardData = {
       outcome: won ? "won" : "tied",
+      forfeit: status === "abandoned",
       me: { name: myDisplayName, picture: myPicture ?? undefined, score: scores.my },
       opponent: { name: opponentLabel, picture: opponentPicture ?? undefined, score: scores.opponent },
       board: gameState.board,
@@ -1947,6 +1952,10 @@ export function GameView({
     const statsBlock = [iWon ? bestWordLine : "", tallyLine].filter(Boolean).join("\n");
     const stats = statsBlock ? `\n\n${statsBlock}` : "";
 
+    if (iWon && status === "abandoned") {
+      // The winner can be behind, so the score would only confuse.
+      return `I just won by forfeit against ${opponentRef} in #WordsWithZaps! 🏆⚡${stats}\n\n${trailingLink}`;
+    }
     if (iWon) {
       return `I just won ${myScore} to ${oppScore} against ${opponentRef} in #WordsWithZaps! 🏆⚡${stats}\n\n${trailingLink}`;
     }
@@ -3027,7 +3036,7 @@ export function GameView({
               ? undefined
               : devOverride
                 ? devOverride.winner === myPubkey
-                  ? `I just won ${devOverride.scores.my} to ${devOverride.scores.opponent} against ${opponentLabel} in #WordsWithZaps! 🏆⚡\n\nBest word: QUARTZ (68 pts)\n14 words played · 12 zaps · 4,210 sats exchanged\n\n${appLink}`
+                  ? `I just won ${devOverride.status === "abandoned" ? "by forfeit" : `${devOverride.scores.my} to ${devOverride.scores.opponent}`} against ${opponentLabel} in #WordsWithZaps! 🏆⚡\n\nBest word: QUARTZ (68 pts)\n14 words played · 12 zaps · 4,210 sats exchanged\n\n${appLink}`
                   : devOverride.status === "completed" && !devOverride.winner
                     ? `🤝⚡ Tied ${devOverride.scores.my}-${devOverride.scores.opponent} against ${opponentLabel} in #WordsWithZaps!\n\n14 words played · 12 zaps · 4,210 sats exchanged\n\n${appLink}`
                     : undefined

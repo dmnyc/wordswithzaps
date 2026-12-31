@@ -42,6 +42,13 @@
     box-shadow: 0 0 0 1px rgba(255, 204, 0, 0.35);
 }
 
+/* Room for a 15-letter word and the whole line. */
+@container game-controls (max-width: 299px) {
+    .move-hint-extra {
+        display: none;
+    }
+}
+
 .control-btn {
     padding: 8px 16px;
     font-size: 13px;
