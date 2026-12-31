@@ -1,7 +1,7 @@
 /**
  * Notification subscriptions.
  *
- * Listens for zap receipts (kind 9735) and for game thread posts (kind 1) that
+ * Listens for zap receipts (kind 9735) and for game thread posts (kinds 1 and 1111) that
  * mention the signed-in user, and adds them to the notification store. On the
  * default relays, the user's own, and a few that the people they're playing
  * write to (thread posts only).
@@ -27,7 +27,7 @@ import { findGameIdForThreadRoot } from "./share";
 import { isGenuineReceipt } from "./zapProviders";
 import { readZapRequest } from "./zapRequest";
 import { DEFAULT_RELAYS } from "../types/nostr";
-import { gameAddressOf, gameIdFromAddress, isRelayHint, rootOf } from "./threadReply";
+import { gameAddressOf, gameIdFromAddress, isRelayHint, isThreadPost, rootOf, THREAD_KINDS } from "./threadReply";
 
 type Unsub = { unsubscribe: () => void };
 
@@ -178,7 +178,7 @@ const THREAD_LOOKBACK_DAYS = 14;
 const threadsSince = () => Math.floor(Date.now() / 1000) - THREAD_LOOKBACK_DAYS * 24 * 60 * 60;
 
 /**
- * Is this kind 1 note part of a game's conversation? Only game threads reach
+ * Is this post part of a game's conversation? Only game threads reach
  * the bell; every other mention is noise here. It is when it names a game (an
  * `a` tag for a game address, which every post the app writes carries), or
  * answers a thread root this device knows belongs to a game. Otherwise
@@ -225,11 +225,11 @@ function gameOfRoot(rootId: string, relay?: string, pubkey?: string): Promise<Ga
   return lookup;
 }
 
-const KEPT_TAGS = new Set(["e", "p", "a", "q", "t"]);
+const KEPT_TAGS = new Set(["e", "p", "a", "q", "t", "k", "E", "P", "A", "I", "K"]);
 
 /**
  * Only the tags replies and mute matching need (thread, people, game, quotes,
- * hashtags), so stored notifications stay small.
+ * hashtags, and the uppercase ones that make a post a NIP-22 comment), so stored notifications stay small.
  */
 export function replyTagsOf(tags: string[][]): string[][] {
   return tags
@@ -244,7 +244,7 @@ function subscribeGameThreadPosts(
   { relayUrls, authors }: { relayUrls?: string[]; authors?: string[] } = {},
 ): Unsub {
   const filter: NDKFilter = {
-    kinds: [1],
+    kinds: THREAD_KINDS,
     "#p": [userPubkey],
     since: threadsSince(),
     ...(authors && { authors }),
@@ -254,6 +254,7 @@ function subscribeGameThreadPosts(
     if (!event.id || processedIds.has(event.id)) return;
     processedIds.add(event.id);
     if (event.pubkey === userPubkey) return; // our own posts are not news
+    if (!isThreadPost(event)) return;
 
     const post = classifyGameThreadPost(event.tags, event.id, event.pubkey);
     const relay = event.relay?.url;

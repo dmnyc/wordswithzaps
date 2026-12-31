@@ -14,7 +14,7 @@ import {
   publishEvent,
 } from "./client";
 import { writeRelayHints } from "./relayHints";
-import { firstHint, hashtagTags, isRelayHint } from "./threadReply";
+import { firstHint, hashtagTags, isRelayHint, NOTE_KIND } from "./threadReply";
 import { parseBolt11Amount } from "./zapReceipts";
 import { withoutFakeZaps } from "./zapProviders";
 import { readZapRequest } from "./zapRequest";
@@ -95,7 +95,7 @@ function targetEventIdFromTags(
 }
 
 /**
- * Aggregate kind 7 reactions, kind 9735 zap receipts, and kind 6 reposts
+ * Aggregate kind 7 reactions, kind 9735 zap receipts, and reposts (kinds 6 and 16)
  * across a set of thread post IDs.
  */
 export function aggregateThreadEngagement(
@@ -133,7 +133,7 @@ export function aggregateThreadEngagement(
       continue;
     }
 
-    if (ev.kind === 6) {
+    if (ev.kind === 6 || ev.kind === 16) {
       const targetId = targetEventIdFromTags(tags, postIdSet, false);
       if (!targetId || !ev.pubkey) continue;
       let reposters = repostMap.get(targetId);
@@ -244,7 +244,7 @@ export function aggregateThreadEngagement(
 }
 
 /**
- * Fetch reactions (kind 7), zap receipts (kind 9735), and reposts (kind 6)
+ * Fetch reactions (kind 7), zap receipts (kind 9735), and reposts (kinds 6, 16)
  * for all posts in a game thread.
  */
 export async function fetchThreadEngagement(
@@ -268,7 +268,7 @@ export async function fetchThreadEngagement(
 
   const events = await fetchEvents(
     {
-      kinds: [6, 7, 9735],
+      kinds: [6, 7, 16, 9735],
       "#e": uniqueIds,
       limit: 400,
     },
@@ -370,19 +370,21 @@ export interface NoteActionTarget {
   relay?: string;
   authorRelay?: string;
   rawEvent?: string;
+  /** 1 unless it's a comment (1111). */
+  kind?: number;
 }
 
-/** Build NIP-18 kind 6 repost tags for a kind 1 note. */
+/** Build NIP-18 repost tags. */
 export function buildRepostTags(target: NoteActionTarget): string[][] {
   const hint = firstHint(target.authorRelay, target.relay);
   return [
     ["e", target.id, hint],
     hint ? ["p", target.pubkey, hint] : ["p", target.pubkey],
-    ["k", "1"],
+    ["k", String(target.kind ?? NOTE_KIND)],
   ];
 }
 
-/** Publish a NIP-18 kind 6 repost; rejects when no relay accepts it. */
+/** Publish a NIP-18 repost (kind 6, or 16 for anything but a kind 1); rejects when no relay accepts it. */
 export async function publishRepost(
   target: NoteActionTarget,
 ): Promise<{ eventId?: string; relays: string[] }> {
@@ -391,7 +393,7 @@ export async function publishRepost(
     writeRelayHints([target.pubkey]),
   ]);
   const tags = buildRepostTags({ ...target, authorRelay: hintFor(target.pubkey) });
-  const event = createEvent(6, target.rawEvent ?? "", tags);
+  const event = createEvent((target.kind ?? NOTE_KIND) === NOTE_KIND ? 6 : 16, target.rawEvent ?? "", tags);
   const confirmed = await publishEvent(event, {
     additionalRelays: readRelays.slice(0, 6),
   });

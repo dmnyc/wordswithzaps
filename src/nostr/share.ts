@@ -1,6 +1,8 @@
 import { readZapRequest } from "./zapRequest";
+import { askAboutThread } from "../stores/threadQuestionStore";
 import { assertCanWritePosts } from "../stores/anonymousStore";
 import { imetaTag, type MediaAttachment } from "./moveCardPost";
+import type { NDKFilter } from "@nostr-dev-kit/ndk";
 import { nip19 } from "nostr-tools";
 import {
   createEvent,
@@ -19,8 +21,16 @@ import {
   gameAddressOf,
   gameIdFromAddress,
   hashtagTags,
+  isComment,
   isRelayHint,
+  isThreadPost,
+  namedRoot,
+  parentOf,
   rootOf,
+  COMMENT_KIND,
+  NOTE_KIND,
+  THREAD_KINDS,
+  threadPostKind,
   type ThreadEventRef,
 } from "./threadReply";
 
@@ -117,7 +127,7 @@ export function subscribeThreadSeen(listener: () => void): () => void {
 const _threadCache = new Map<string, GameThreadState>();
 
 /**
- * Deterministic NIP-33 game address used as an indexed `a` tag on kind 1
+ * Deterministic NIP-33 game address used as an indexed `a` tag on
  * game-thread posts so both players automatically discover the same thread.
  */
 export function getGameThreadAddress(
@@ -161,9 +171,14 @@ export function decodeReplyTarget(replyTo: string): {
 }
 
 /**
- * Resolve the canonical thread root and latest post from kind 1 events
- * referencing a game. Preserves external roots if Turn 1 replied to an
- * existing challenge note.
+ * Resolve the canonical thread root and latest post from the posts (kind 1 and
+ * kind 1111) referencing a game. Preserves external roots if Turn 1 replied to
+ * an existing challenge note.
+ *
+ * `last*` is the post the next kind 1 turn answers, so it's always a kind 1 post
+ * in the root's own thread: a kind 1 can't answer a comment (NIP-10), and a
+ * winner's card posted on its own starts another thread. Those still count in
+ * `postCount` and `lastEventByAuthor`.
  */
 export function resolveGameThreadFromEvents(
   events: ThreadEventLike[],
@@ -185,14 +200,12 @@ export function resolveGameThreadFromEvents(
   // slight clock skew.
   const depthMemo = new Map<string, number>();
   const getParentId = (ev: ThreadEventLike): string | undefined => {
-    const replyTag = ev.tags.find(
-      (t) => t[0] === "e" && t[3] === "reply" && t[1],
-    );
-    if (replyTag?.[1] && byId.has(replyTag[1])) return replyTag[1];
-    const rootTag = ev.tags.find(
-      (t) => t[0] === "e" && t[3] === "root" && t[1],
-    );
-    if (rootTag?.[1] && byId.has(rootTag[1])) return rootTag[1];
+    const answered = isComment(ev.tags)
+      ? parentOf(ev.tags)?.id
+      : ev.tags.find((t) => t[0] === "e" && t[3] === "reply" && t[1])?.[1];
+    if (answered && byId.has(answered)) return answered;
+    const root = namedRoot(ev.tags);
+    if (root && byId.has(root.id)) return root.id;
     return undefined;
   };
   const getDepth = (id: string, visiting = new Set<string>()): number => {
@@ -214,7 +227,6 @@ export function resolveGameThreadFromEvents(
     return dt !== 0 ? dt : a.id.localeCompare(b.id);
   });
 
-  const latest = sorted[sorted.length - 1];
   const lastEventByAuthor: Record<string, AuthorLastEvent> = {};
   for (const ev of sorted) {
     if (ev.pubkey) {
@@ -225,63 +237,43 @@ export function resolveGameThreadFromEvents(
     }
   }
 
-  // 1. If the earliest post explicitly replied to an external note as root, preserve that root.
-  const earliestRootTag = sorted[0].tags.find(
-    (t) => t[0] === "e" && t[3] === "root" && t[1],
-  );
-  if (earliestRootTag && !byId.has(earliestRootTag[1])) {
-    const extAuthor = earliestRootTag[4] || "";
-    if (extAuthor && !lastEventByAuthor[extAuthor.toLowerCase()]) {
-      lastEventByAuthor[extAuthor.toLowerCase()] = {
-        eventId: earliestRootTag[1],
-        createdAt: 0,
-      };
-    }
-    return {
-      rootEventId: earliestRootTag[1],
-      rootAuthor: extAuthor,
-      lastEventId: latest.id,
-      lastAuthor: latest.pubkey || "",
-      lastCreatedAt: latest.created_at || 0,
-      postCount: sorted.length,
-      relayHint: earliestRootTag[2] || undefined,
-      lastEventByAuthor:
-        Object.keys(lastEventByAuthor).length > 0 ? lastEventByAuthor : undefined,
-    };
+  // The root: the post the earliest one answers, when that isn't one of these
+  // (an outside challenge, or one that wasn't found); else the earliest
+  // top-level post; else whatever the earliest post names.
+  const earliestRoot = namedRoot(sorted[0].tags);
+  const outsideRoot = earliestRoot && !byId.has(earliestRoot.id) ? earliestRoot : undefined;
+  const rootEvent = outsideRoot
+    ? undefined
+    : (sorted.find((ev) => !namedRoot(ev.tags) && !isComment(ev.tags)) ??
+      (earliestRoot ? byId.get(earliestRoot.id) : undefined));
+  const rootEventId = outsideRoot?.id ?? rootEvent?.id ?? sorted[0].id;
+  const rootAuthor = outsideRoot
+    ? outsideRoot.pubkey || ""
+    : rootEvent?.pubkey || sorted[0].pubkey || "";
+  if (outsideRoot?.pubkey && !lastEventByAuthor[outsideRoot.pubkey]) {
+    lastEventByAuthor[outsideRoot.pubkey] = { eventId: outsideRoot.id, createdAt: 0 };
   }
 
-  // 2. Otherwise pick the earliest top-level post (no NIP-10 root e-tag) as the root.
-  const topLevelRoot = sorted.find(
-    (ev) => !ev.tags.some((t) => t[0] === "e" && t[3] === "root" && t[1]),
-  );
-
-  if (topLevelRoot) {
-    return {
-      rootEventId: topLevelRoot.id,
-      rootAuthor: topLevelRoot.pubkey || "",
-      lastEventId: latest.id,
-      lastAuthor: latest.pubkey || "",
-      lastCreatedAt: latest.created_at || 0,
-      postCount: sorted.length,
-      lastEventByAuthor:
-        Object.keys(lastEventByAuthor).length > 0 ? lastEventByAuthor : undefined,
-    };
-  }
-
-  // 3. Fallback: every discovered post has a root e-tag (external or internal).
-  const rootEvent = earliestRootTag ? byId.get(earliestRootTag[1]) : undefined;
+  const chain = sorted.filter((ev) => continuesThread(ev, rootEventId));
+  const latest = chain[chain.length - 1];
   return {
-    rootEventId: rootEvent?.id || earliestRootTag?.[1] || sorted[0].id,
-    rootAuthor:
-      rootEvent?.pubkey || earliestRootTag?.[4] || sorted[0].pubkey || "",
-    lastEventId: latest.id,
-    lastAuthor: latest.pubkey || "",
-    lastCreatedAt: latest.created_at || 0,
+    rootEventId,
+    rootAuthor,
+    // Only comments so far: the next kind 1 answers the root itself.
+    lastEventId: latest?.id ?? rootEventId,
+    lastAuthor: latest?.pubkey ?? rootAuthor,
+    lastCreatedAt: latest?.created_at || 0,
     postCount: sorted.length,
-    relayHint: earliestRootTag?.[2] || undefined,
+    ...(outsideRoot && { relayHint: outsideRoot.relay || undefined }),
     lastEventByAuthor:
       Object.keys(lastEventByAuthor).length > 0 ? lastEventByAuthor : undefined,
   };
+}
+
+/** Can the next kind 1 turn answer this post, in the thread of `rootEventId`? */
+function continuesThread(ev: { id: string; tags: string[][] }, rootEventId: string): boolean {
+  if (isComment(ev.tags)) return false;
+  return ev.id === rootEventId || namedRoot(ev.tags)?.id === rootEventId;
 }
 
 function mergeLastEventByAuthor(
@@ -560,6 +552,13 @@ function mergeThreadStates(
     authorMapFromThread(fromRelays),
   );
 
+  // Two threads (both players started one, or a card posted on its own was
+  // taken for the thread): the one with more posts, never a mix of the two.
+  if (fromRelays.rootEventId !== cached.rootEventId) {
+    const kept = fromRelays.postCount >= cached.postCount ? fromRelays : cached;
+    return { ...kept, lastEventByAuthor };
+  }
+
   // Prefer relay state if it has at least as recent a post, otherwise keep cached latest
   if (fromRelays.lastCreatedAt >= cached.lastCreatedAt) {
     return {
@@ -600,15 +599,24 @@ async function askEveryRelay(
 }
 
 /**
- * Discover the existing kind 1 thread for a game from relays (merged with local cache).
- * `thorough` waits for every relay: before posting, so a slow one holding the
- * thread doesn't lead to a second thread.
+ * Discover the existing thread for a game from relays (merged with local cache).
  */
 export async function fetchGameThread(
   context: GameThreadContext,
-  { thorough = false }: { thorough?: boolean } = {},
 ): Promise<GameThreadState | null> {
-  if (!context.gameId || !context.playerOne) return null;
+  return (await lookForThread(context)).thread;
+}
+
+/**
+ * `thorough` waits for every relay: before posting, so a slow one holding the
+ * thread doesn't lead to a second thread. `sure` is false when nothing was found
+ * but too few relays answered to say there is no thread.
+ */
+async function lookForThread(
+  context: GameThreadContext,
+  { thorough = false }: { thorough?: boolean } = {},
+): Promise<{ thread: GameThreadState | null; sure: boolean }> {
+  if (!context.gameId || !context.playerOne) return { thread: null, sure: true };
 
   const cached = getCachedGameThread(context.gameId);
   const gameAddress = getGameThreadAddress(context.gameId, context.playerOne);
@@ -618,13 +626,13 @@ export async function fetchGameThread(
 
   try {
     const relayUrls = await getDiscoveryRelayUrls(authors);
-    const filter = { kinds: [1], authors, "#a": [gameAddress], limit: 50 };
-    const events = thorough
-      ? (await askEveryRelay(filter, relayUrls)).events
-      : await fetchEvents(filter, { relayUrls, timeoutMs: 5000 });
+    const filter = { kinds: THREAD_KINDS, authors, "#a": [gameAddress], limit: 50 };
+    const { events, sure } = thorough
+      ? await askEveryRelay(filter, relayUrls)
+      : { events: await fetchEvents(filter, { relayUrls, timeoutMs: 5000 }), sure: false };
 
     const fromRelays = resolveGameThreadFromEvents(
-      events.map((ev) => ({
+      events.filter(isThreadPost).map((ev) => ({
         id: ev.id,
         pubkey: ev.pubkey,
         created_at: ev.created_at,
@@ -636,9 +644,24 @@ export async function fetchGameThread(
     if (merged) {
       saveGameThreadCache(context.gameId, merged);
     }
-    return merged;
+    return { thread: merged, sure: sure || Boolean(merged) };
   } catch {
-    return cached;
+    return { thread: cached, sure: Boolean(cached) };
+  }
+}
+
+/**
+ * The thread to post in, or null to start one. When nothing was found and too
+ * few relays answered to be sure, the player decides: starting a second thread
+ * splits the game's conversation, and puts another post in people's feeds.
+ */
+async function threadToPostIn(context: GameThreadContext): Promise<GameThreadState | null> {
+  for (;;) {
+    const { thread, sure } = await lookForThread(context, { thorough: true });
+    if (thread || sure) return thread;
+    const answer = await askAboutThread();
+    if (answer === "new") return null;
+    if (answer === "cancel") throw new Error("Nothing was posted.");
   }
 }
 
@@ -682,7 +705,7 @@ export async function publishShareMessage(options: {
   if (shareMode === "public-thread") {
     let activeThread = gameThread ?? null;
     if (!activeThread && gameContext) {
-      activeThread = await fetchGameThread(gameContext, { thorough: true });
+      activeThread = await threadToPostIn(gameContext);
     }
 
     const tags = buildGameThreadTags({
@@ -756,27 +779,39 @@ export async function publishShareMessage(options: {
       additionalRelays: recipientReadRelays,
     });
 
-    // If this game had no thread yet, seed the thread cache with this root post
-    if (event.id && gameContext?.gameId && !getCachedGameThread(gameContext.gameId)) {
+    // It shows in the game's thread too, but as a post of its own: a known
+    // thread keeps its place, and a game without one starts here.
+    let updatedThread: GameThreadState | null = null;
+    if (event.id && gameContext?.gameId) {
       const author = event.pubkey || getCurrentUser()?.pubkey || "";
       const createdAt = event.created_at || Math.floor(Date.now() / 1000);
-      saveGameThreadCache(gameContext.gameId, {
-        rootEventId: event.id,
-        rootAuthor: author,
-        lastEventId: event.id,
-        lastAuthor: author,
-        lastCreatedAt: createdAt,
-        postCount: 1,
-        relayHint: Array.from(confirmedRelays)[0]?.url,
-        lastEventByAuthor: author
-          ? { [author.toLowerCase()]: { eventId: event.id, createdAt } }
-          : undefined,
-      });
+      const known = getCachedGameThread(gameContext.gameId) ?? gameThread;
+      const mine = author
+        ? { [author.toLowerCase()]: { eventId: event.id, createdAt } }
+        : undefined;
+      updatedThread = known
+        ? {
+            ...known,
+            postCount: known.postCount + 1,
+            lastEventByAuthor: mergeLastEventByAuthor(authorMapFromThread(known), mine),
+          }
+        : {
+            rootEventId: event.id,
+            rootAuthor: author,
+            lastEventId: event.id,
+            lastAuthor: author,
+            lastCreatedAt: createdAt,
+            postCount: 1,
+            relayHint: Array.from(confirmedRelays)[0]?.url,
+            lastEventByAuthor: mine,
+          };
+      saveGameThreadCache(gameContext.gameId, updatedThread);
       noteOwnThreadPost(gameContext.gameId);
     }
 
     return {
       eventId: event.id,
+      thread: updatedThread,
       relays: Array.from(confirmedRelays).map((r) => r.url),
     };
   }
@@ -849,7 +884,8 @@ export interface GameThreadPost {
 /**
  * Load every post in a game's public thread: the players' own `a`-tagged game
  * posts, the root post (which may be an external note the game replied to),
- * and replies from anyone to that root. Sorted oldest first.
+ * and replies from anyone to that root, as kind 1 posts or comments. A
+ * winner's card posted on its own brings its replies along. Sorted oldest first.
  */
 export async function fetchGameThreadPosts(
   context: GameThreadContext,
@@ -870,12 +906,14 @@ export async function fetchGameThreadPosts(
     : discovery;
   const opts = { relayUrls, timeoutMs: 6000 };
 
-  const gameFilter = { kinds: [1], authors, "#a": [gameAddress], limit: 100 };
-  const fetchRootAndReplies = async (rootId: string) =>
+  const gameFilter = { kinds: THREAD_KINDS, authors, "#a": [gameAddress], limit: 100 };
+  const fetchRootAndReplies = async (...rootIds: string[]) =>
     Promise.all([
-      fetchEvents({ ids: [rootId], limit: 1 }, opts),
-      fetchEvents({ kinds: [1], "#e": [rootId], limit: 200 }, opts),
-    ]).then(([root, replies]) => [...root, ...replies]);
+      fetchEvents({ ids: rootIds, limit: rootIds.length }, opts),
+      fetchEvents({ kinds: THREAD_KINDS, "#e": rootIds, limit: 200 }, opts),
+      // A comment on a comment names the root only in its uppercase tag.
+      fetchEvents({ kinds: [COMMENT_KIND], "#E": rootIds, limit: 200 } as NDKFilter, opts),
+    ]).then((found) => found.flat());
 
   const [firstPosts, threadPosts] = await Promise.all([
     fetchEvents(gameFilter, opts),
@@ -897,7 +935,7 @@ export async function fetchGameThreadPosts(
   let resolved = mergeThreadStates(
     thread,
     resolveGameThreadFromEvents(
-      gamePosts.map((ev) => ({
+      gamePosts.filter(isThreadPost).map((ev) => ({
         id: ev.id,
         pubkey: ev.pubkey,
         created_at: ev.created_at,
@@ -905,18 +943,25 @@ export async function fetchGameThreadPosts(
       })),
     ),
   );
-  let extra: typeof threadPosts = [];
+  const roots = new Set<string>();
   if (
     resolved?.rootEventId &&
     gamePosts.length > 0 &&
     (retried || resolved.rootEventId !== thread?.rootEventId)
   ) {
-    extra = await fetchRootAndReplies(resolved.rootEventId);
+    roots.add(resolved.rootEventId);
   }
+  // Other top-level posts by the players, such as a winner's card.
+  for (const ev of gamePosts) {
+    if (ev.id && ev.kind === NOTE_KIND && !namedRoot(ev.tags) && ev.id !== resolved?.rootEventId) {
+      roots.add(ev.id);
+    }
+  }
+  const extra = roots.size > 0 ? await fetchRootAndReplies(...roots) : [];
 
   const byId = new Map<string, GameThreadPost>();
   for (const ev of [...gamePosts, ...threadPosts, ...extra]) {
-    if (!ev.id || ev.kind !== 1 || byId.has(ev.id)) continue;
+    if (!ev.id || !isThreadPost(ev) || byId.has(ev.id)) continue;
     const relayUrl = ev.relay?.url;
     let rawEvent: string | undefined;
     try {
@@ -958,24 +1003,23 @@ export async function fetchGameThreadPosts(
       authorMapFromThread(resolved),
       playerLastMap,
     );
-    const last = playerPosts[playerPosts.length - 1];
+    const { rootEventId } = resolved;
+    const last = playerPosts.filter((p) => continuesThread(p, rootEventId)).pop();
     if (last && last.created_at >= resolved.lastCreatedAt) {
       resolved = {
         ...resolved,
         lastEventId: last.id,
         lastAuthor: last.pubkey,
         lastCreatedAt: last.created_at,
-        // The unread badge counts from this, and fetchGameThread only sees the
-        // players' posts. Counting strangers here would hide later moves.
-        postCount: Math.max(resolved.postCount, playerPosts.length),
-        lastEventByAuthor,
-      };
-    } else if (lastEventByAuthor) {
-      resolved = {
-        ...resolved,
-        lastEventByAuthor,
       };
     }
+    resolved = {
+      ...resolved,
+      // The unread badge counts from this, and fetchGameThread only sees the
+      // players' posts. Counting strangers here would hide later moves.
+      postCount: Math.max(resolved.postCount, playerPosts.length),
+      lastEventByAuthor: lastEventByAuthor ?? resolved.lastEventByAuthor,
+    };
     saveGameThreadCache(context.gameId, resolved);
   }
 
@@ -1006,8 +1050,8 @@ export function findGameIdForThreadRoot(rootEventId: string): string | undefined
 }
 
 /**
- * Reply to one post in a game thread (or any post that mentions the player):
- * NIP-10 tags with hints and authors, the game's `a` tag when known, and
+ * Reply to one post in a game thread (or any post that mentions the player), in
+ * that post's own kind: tags with hints and authors, the game's `a` tag when known, and
  * everyone in the conversation but the replier p-tagged. Keeps the game's
  * thread cache current so the next turn post continues the same thread.
  */
@@ -1044,7 +1088,7 @@ export async function publishThreadReply(options: {
     await Promise.all(recipients.slice(0, 5).map((pk) => fetchUserReadRelays(pk).catch(() => [])))
   ).flat();
 
-  const event = createEvent(1, text, tags);
+  const event = createEvent(threadPostKind(parent.tags), text, tags);
   const confirmed = await publishEvent(event, { additionalRelays: readRelays });
   const relays = Array.from(confirmed).map((r) => r.url);
 
@@ -1063,12 +1107,22 @@ export async function publishThreadReply(options: {
         [author.toLowerCase()]: { eventId: event.id, createdAt },
       });
     }
-    saveGameThreadCache(gameId, {
+    const thread = {
       rootEventId: cached?.rootEventId || root.id,
       rootAuthor: cached?.rootAuthor || root.pubkey || parent.pubkey,
-      lastEventId: event.id,
-      lastAuthor: author,
-      lastCreatedAt: createdAt,
+    };
+    // A comment, or a reply under another post of the game, isn't a post the
+    // next turn can answer.
+    const last = continuesThread({ id: event.id, tags }, thread.rootEventId)
+      ? { lastEventId: event.id, lastAuthor: author, lastCreatedAt: createdAt }
+      : {
+          lastEventId: cached?.lastEventId ?? thread.rootEventId,
+          lastAuthor: cached?.lastAuthor ?? thread.rootAuthor,
+          lastCreatedAt: cached?.lastCreatedAt ?? 0,
+        };
+    saveGameThreadCache(gameId, {
+      ...thread,
+      ...last,
       postCount: (cached?.postCount || 0) + 1,
       relayHint: cached?.relayHint || (isRelayHint(relays[0]) ? relays[0] : undefined),
       lastEventByAuthor: nextByAuthor,

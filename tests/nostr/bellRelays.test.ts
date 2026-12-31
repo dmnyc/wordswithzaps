@@ -98,10 +98,11 @@ describe("listening beyond the default relays", () => {
     await settle();
     expect(wide().map((s) => [s.filter.kinds, s.relays])).toEqual([
       [[9735], ["wss://mine"]],
-      [[1], ["wss://mine"]],
+      [[1, 1111], ["wss://mine"]],
     ]);
     const reply = {
       id: "e".repeat(64),
+      kind: 1,
       pubkey: RITA,
       content: "Good game!",
       created_at: NOW,
@@ -118,7 +119,7 @@ describe("listening beyond the default relays", () => {
     m.gamesChanged.forEach((fn) => fn());
     await settle();
     expect(wide().find((s) => s.relays?.includes("wss://ritas"))?.filter).toMatchObject({
-      kinds: [1],
+      kinds: [1, 1111],
       "#p": [ME],
       authors: [RITA],
     });

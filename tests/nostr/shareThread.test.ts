@@ -311,7 +311,9 @@ describe("Game thread sharing (NIP-10 kind 1 replies)", () => {
 
       const state = resolveGameThreadFromEvents(events);
       expect(state?.rootEventId).toBe(EV1);
-      expect(state?.lastEventId).toBe(EV2);
+      // It belongs to another thread, so the next turn doesn't answer it.
+      expect(state?.lastEventId).toBe(EV1);
+      expect(state?.postCount).toBe(2);
     });
 
     it("orders replies after parents even with identical timestamps or minor clock skew", () => {
