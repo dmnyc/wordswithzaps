@@ -887,6 +887,8 @@ export interface CardPlayer {
 export interface ChallengeCardData {
   challenger: CardPlayer;
   opponent: CardPlayer;
+  /** The opponent invited them: it's an answer, not a challenge. */
+  invited?: boolean;
   /** The opening word, or a pass or swap. */
   opening:
     | {
@@ -1108,7 +1110,7 @@ export function drawChallengeCard(
     ctx.textAlign = "center";
     ctx.textBaseline = "alphabetic";
     ctx.fillText(name, cols[i], cy + avatar / 2 + 52);
-    drawLabel(ctx, i === 0 ? "CHALLENGER" : "YOUR MOVE", cols[i], cy + avatar / 2 + 84, i === 0 ? MUTED : YELLOW, "center");
+    drawLabel(ctx, i === 0 ? (d.invited ? "INVITE ACCEPTED" : "CHALLENGER") : "YOUR MOVE", cols[i], cy + avatar / 2 + 84, i === 0 ? MUTED : YELLOW, "center");
   });
 
   // VS centered on each player's whole block: ring top to label baseline.
@@ -1287,7 +1289,9 @@ export function challengeCardAlt(d: ChallengeCardData): string {
       : d.opening.kind === "swap"
         ? "opened with a tile swap"
         : "opened with a pass";
-  return `${d.challenger.name} challenged ${d.opponent.name} to Words With Zaps and ${opening}.`;
+  return d.invited
+    ? `${d.challenger.name} accepted ${d.opponent.name}'s invite to Words With Zaps and ${opening}.`
+    : `${d.challenger.name} challenged ${d.opponent.name} to Words With Zaps and ${opening}.`;
 }
 
 export function resultCardAlt(d: ResultCardData): string {

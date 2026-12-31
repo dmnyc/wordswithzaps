@@ -1,97 +1,86 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Inviter } from "../components/Invite";
+import { markAskedToFollow, wasAskedToFollow } from "../utils/followAsked";
 
 /** An answer later than this waits for the lobby, not to interrupt a move. */
 const SOON_MS = 3000;
-const DECLINED_KEY = "wwz_follow_declined";
-const MAX_DECLINED = 50;
 
-function declined(): string[] {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(DECLINED_KEY) ?? "[]");
-    return Array.isArray(saved) ? saved.filter((v): v is string => typeof v === "string") : [];
-  } catch {
-    return [];
-  }
+interface Question {
+  me: string;
+  them: string;
 }
-
-function decline(pair: string) {
-  try {
-    const rest = declined().filter((p) => p !== pair);
-    localStorage.setItem(DECLINED_KEY, JSON.stringify([...rest, pair].slice(-MAX_DECLINED)));
-  } catch {
-    // storage blocked: a later link asks again
-  }
-}
-
-const pairOf = (me: string, them: string) => `${me}:${them}`;
 
 /**
- * After an invite's game opens, asks whoever joined to follow the person who
- * invited them, unless they do already. Says nothing when the follow list
- * can't be read, or once they've said "Not now" to this person.
+ * When you open a game with someone you don't follow, asks you to follow them,
+ * once per person. They get the same question about you on their side, so both
+ * end up following each other. Says nothing when your follow list can't be read.
  */
 export function useFollowPrompt({
   me,
+  opponent,
   inviter,
   madeHere,
   inLobby,
+  waitForLobby,
 }: {
   /** Who is signed in; undefined for an anonymous player, who isn't asked. */
   me: string | undefined;
-  inviter: Inviter | null;
+  /** The person across the open game; undefined in the lobby or against the computer. */
+  opponent: string | undefined;
+  /** Whose invite is on screen: looked up early, so the answer is there in time. */
+  inviter: string | undefined;
   /** The account was just made here, so it follows nobody yet. */
   madeHere: boolean;
   inLobby: boolean;
+  /** The game opens with something else on screen. */
+  waitForLobby: boolean;
 }) {
-  const [following, setFollowing] = useState<{ pair: string; yes: boolean | null } | null>(null);
-  const [joined, setJoined] = useState<{ pair: string; inviter: Inviter; at: number } | null>(null);
-  const [asking, setAsking] = useState<{ pair: string; inviter: Inviter } | null>(null);
-  const checked = useRef("");
+  const [waiting, setWaiting] = useState<(Question & { at: number; lobbyOnly: boolean }) | null>(null);
+  const [asking, setAsking] = useState<Question | null>(null);
+  const early = useRef<(Question & { madeHere: boolean; answer: Promise<boolean> }) | null>(null);
+  const latest = useRef({ madeHere, waitForLobby });
+  latest.current = { madeHere, waitForLobby };
 
-  // Looked up while the invite is on screen, so the answer is there in time.
-  const them = inviter?.pubkey;
-  useEffect(() => {
-    if (!me || !them || me === them) return;
-    const pair = pairOf(me, them);
-    if (checked.current === pair) return;
-    checked.current = pair;
-    import("../nostr/listEdits")
-      .then(({ checkFollowing }) => checkFollowing(them))
-      .catch(() => null)
-      .then((yes) => {
-        if (checked.current === pair) setFollowing({ pair, yes });
-      });
-  }, [me, them]);
-
-  /** Their game is open. */
-  const gameOpened = useCallback(
-    (from: Inviter) => {
-      if (!me) return;
-      const pair = pairOf(me, from.pubkey);
-      if (!declined().includes(pair)) setJoined({ pair, inviter: from, at: Date.now() });
-    },
-    [me],
-  );
-
-  useEffect(() => {
-    if (!joined) return;
-    const yes = madeHere ? false : following?.pair === joined.pair ? following.yes : undefined;
-    if (yes === undefined) return;
-    if (yes !== false) return setJoined(null);
-    if (!inLobby && Date.now() - joined.at > SOON_MS) return;
-    setAsking(joined);
-    setJoined(null);
-  }, [joined, following, madeHere, inLobby]);
-
-  const close = useCallback((followed: boolean) => {
-    setAsking((current) => {
-      if (current && !followed) decline(current.pair);
-      return null;
-    });
+  const look = useCallback((from: string, them: string): Promise<boolean> => {
+    const { madeHere } = latest.current;
+    const held = early.current;
+    early.current = null;
+    if (held && held.me === from && held.them === them && held.madeHere === madeHere) {
+      return held.answer;
+    }
+    return import("../nostr/followCheck")
+      .then(({ shouldAskToFollow }) => shouldAskToFollow(from, them, { madeHere }))
+      .catch(() => false);
   }, []);
 
+  useEffect(() => {
+    if (!me || !inviter || me === inviter || wasAskedToFollow(me, inviter)) return;
+    early.current = { me, them: inviter, madeHere, answer: look(me, inviter) };
+  }, [me, inviter, madeHere, look]);
+
+  useEffect(() => {
+    if (!me || !opponent || me === opponent || wasAskedToFollow(me, opponent)) return;
+    const opened = { me, them: opponent, at: Date.now(), lobbyOnly: latest.current.waitForLobby };
+    void look(me, opponent).then((ask) => {
+      if (ask) setWaiting(opened);
+    });
+  }, [me, opponent, look]);
+
+  useEffect(() => {
+    if (!waiting) return;
+    if (waiting.me !== me) return setWaiting(null);
+    const now =
+      inLobby ||
+      (opponent === waiting.them && !waiting.lobbyOnly && Date.now() - waiting.at <= SOON_MS);
+    if (!now) return;
+    setWaiting(null);
+    // Another tab may have asked meanwhile.
+    if (wasAskedToFollow(waiting.me, waiting.them)) return;
+    markAskedToFollow(waiting.me, waiting.them);
+    setAsking({ me: waiting.me, them: waiting.them });
+  }, [waiting, me, opponent, inLobby]);
+
+  const close = useCallback(() => setAsking(null), []);
+
   // Signed out or switched accounts: the question was for someone else.
-  const mine = asking && me && asking.pair === pairOf(me, asking.inviter.pubkey);
-  return { asking: mine ? asking.inviter : null, gameOpened, close };
+  return { asking: asking && asking.me === me ? asking.them : null, close };
 }

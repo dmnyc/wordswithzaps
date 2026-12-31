@@ -234,32 +234,27 @@ export function NewGameModal({
   );
 }
 
-/** Once their game is open: follow the person who sent the link. */
-export function FollowInviterModal({
-  inviter,
+/** Once a game is open: follow the person you're playing. */
+export function FollowPlayerModal({
+  pubkey,
   madeHere,
   onClose,
 }: {
-  inviter: Inviter;
+  pubkey: string;
   /** The account was just made here. */
   madeHere: boolean;
   onClose: (followed: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // The link may have opened its game before their profile arrived.
-  const profile = useProfile(inviter.pubkey);
-  const shown = {
-    ...inviter,
-    name: nameOf(profile) || inviter.name,
-    picture: profile?.picture ?? inviter.picture,
-  };
+  const profile = useProfile(pubkey);
+  const shown = { pubkey, name: nameOf(profile) || shortNpub(pubkey), picture: profile?.picture };
   const follow = async () => {
     setBusy(true);
     setError(null);
     try {
       const { setFollowing } = await import("../nostr/listEdits");
-      await setFollowing(inviter.pubkey, true, { madeHere });
+      await setFollowing(pubkey, true, { madeHere });
       onClose(true);
     } catch (err) {
       console.error("Couldn't follow:", err);

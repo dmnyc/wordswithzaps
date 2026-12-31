@@ -37,7 +37,7 @@ import { NostrSync } from "./nostr/NostrSync";
 import { findOpenGameWith, findStartedRematch } from "./utils/userGames";
 import {
   AcceptInviteModal,
-  FollowInviterModal,
+  FollowPlayerModal,
   InviteFriendModal,
   NewGameModal,
   type Inviter,
@@ -107,6 +107,7 @@ import { checkHandleOffer } from "./stores/handleOfferStore";
 import { lazyScreen } from "./components/lazyScreen";
 import { startUpdateChecks } from "./stores/updateStore";
 import { safeToReload } from "./utils/safeToReload";
+import { markGameOpened } from "./stores/openedGamesStore";
 import { useFollowPrompt } from "./hooks/useFollowPrompt";
 import { useBusy } from "./hooks/useBusy";
 import { setNewLook } from "./settings/newLook";
@@ -794,11 +795,24 @@ function App() {
     window.history.replaceState({}, "", addressFor(null, window.location.href));
   };
 
+  const openGameId =
+    screen === "game" && gameSession?.mode !== "practice" ? gameSession?.gameId : undefined;
+  useEffect(() => {
+    if (user?.pubkey && openGameId) markGameOpened(user.pubkey, openGameId);
+  }, [user?.pubkey, openGameId]);
+
   const followPrompt = useFollowPrompt({
     me: isConnected && !isAnonymous ? user?.pubkey : undefined,
-    inviter,
+    opponent: openGameId && gameSession?.opponentPubkey,
+    inviter: inviter?.pubkey,
     madeHere: accountMadeHere,
     inLobby: screen === "lobby",
+    // The thread, or a finished game's result, is already on screen.
+    waitForLobby:
+      Boolean(gameSession?.threadRequest) ||
+      getUserGamesSnapshot().games.some(
+        (g) => g.gameId === gameSession?.gameId && g.status !== undefined && g.status !== "active",
+      ),
   });
 
   // Whoever opens the link starts the game: it's encrypted to both players,
@@ -809,18 +823,16 @@ function App() {
     if (inviteGameId) {
       closeInvite();
       handleGameStart(inviteGameId, inviter.pubkey);
-      followPrompt.gameOpened(inviter);
       return;
     }
     inviteBusyRef.current = true;
     setInviteStarting(true);
     setInviteError(null);
     try {
-      const { gameId } = await NostrSync.createGame(pubkey, inviter.pubkey);
+      const { gameId } = await NostrSync.createGame(pubkey, inviter.pubkey, { invited: true });
       if (getCurrentUser()?.pubkey !== pubkey) return;
       closeInvite();
       handleGameStart(gameId, inviter.pubkey);
-      followPrompt.gameOpened(inviter);
       playSound("gameStart");
       showToast("Game started. You go first.", "success");
     } catch (err) {
@@ -1235,12 +1247,12 @@ function App() {
       )}
 
       {followPrompt.asking && (
-        <FollowInviterModal
-          key={followPrompt.asking.pubkey}
-          inviter={followPrompt.asking}
+        <FollowPlayerModal
+          key={followPrompt.asking}
+          pubkey={followPrompt.asking}
           madeHere={accountMadeHere}
           onClose={(followed) => {
-            followPrompt.close(followed);
+            followPrompt.close();
             if (followed) showToast("Following");
           }}
         />

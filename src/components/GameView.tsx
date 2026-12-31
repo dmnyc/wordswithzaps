@@ -294,6 +294,7 @@ export function GameView({
     myScore: number;
     opponentScore: number;
     isFirstMove: boolean;
+    invited?: boolean;
     kind: "move" | "skip";
     skipReason?: "pass" | "swap" | "hint";
     /** For the move image: the board after the move and where the tiles went. */
@@ -1236,6 +1237,7 @@ export function GameView({
       myScore,
       opponentScore,
       isFirstMove,
+      invited: gameState?.meta.invited,
       kind: "move" as const,
       board: boardAfter,
       placed: pendingPlacements.map(({ x, y }) => ({ x, y })),
@@ -1408,6 +1410,7 @@ export function GameView({
       const card: ChallengeCardData = {
         challenger: { name: myDisplayName, picture: myPicture ?? undefined },
         opponent: { name: opponentLabel, picture: opponentPicture ?? undefined },
+        invited: summary.invited,
         opening:
           summary.kind === "move"
             ? {
@@ -1422,7 +1425,7 @@ export function GameView({
       };
       render = renderChallengeCard(card);
       alt = challengeCardAlt(card);
-      description = "Words With Zaps: challenge";
+      description = `Words With Zaps: ${summary.invited ? "invite accepted" : "challenge"}`;
     } else {
       const data: MoveCardData = {
         word: summary.word,
@@ -1815,6 +1818,7 @@ export function GameView({
           myScore: isPlayerOne ? p1Score : p2Score,
           opponentScore: isPlayerOne ? p2Score : p1Score,
           isFirstMove: (gameState?.turn.index ?? 0) === 0,
+          invited: gameState?.meta.invited,
           kind: "skip",
           skipReason: "swap",
         });
@@ -2367,6 +2371,7 @@ export function GameView({
             myScore: isPlayerOne ? p1Score : p2Score,
             opponentScore: isPlayerOne ? p2Score : p1Score,
             isFirstMove: (gameState?.turn.index ?? 0) === 0,
+            invited: gameState?.meta.invited,
             kind: "skip",
             skipReason: "pass",
           });

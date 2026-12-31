@@ -36,10 +36,11 @@ The full rules are in the app: tap the rules button next to the score during a g
 - **Invites:** share a personal link or QR code to play a friend, even one who isn't on Nostr yet. Get yours at [wordswithzaps.top/with](https://wordswithzaps.top/with).
 - **Notifications:** zaps and thread replies from all your games, with quick replies, reactions, and zaps.
 - **Spam and mutes:** likely spam from strangers is collapsed with its links turned off, in game threads and notifications. It's checked on your device. Your Nostr mute list applies in both places.
-- **Lobby:** see your active and finished games. Games idle for weeks fade, and after 14 days you can declare a game abandoned.
+- **Lobby:** see your active and finished games. New ones glow until you open them. Games idle for weeks fade, and after 14 days you can declare a game abandoned.
 - **Move history:** every turn with its words and points.
 - **Achievements:** Zapathon, Zap Square, Double Word, and High Score.
 - **Player profiles:** open any player's profile to zap, follow, or mute them, or copy their npub.
+- **Follow each other:** open a game with someone you don't follow and you're asked once if you'd like to. They're asked about you too.
 - **Leaderboard:** you can opt in to publish final scores to the [Gamestr](https://gamestr.io) leaderboard.
 - **Mobile:** pinch or double-tap to zoom the board, and drag tiles with your finger. When the squares are small, the board zooms in while you drag.
 - **Profile and follows recovery:** if another app overwrote your profile or follow list, Edit Profile can look for older versions on relays, show what would change, and restore the one you pick. It uses [Lazarus](https://github.com/dmnyc/lazarus).
