@@ -72,6 +72,19 @@ function ToolButton({
 /** Room the line needs under the controls. */
 const HINT_ROOM_PX = 30;
 
+/** "isn't a playable word", or "isn't playable" where the line is too short. */
+function hintWords(text: string): ReactNode {
+  const [word, rest] = text.split(" a playable word");
+  if (rest === undefined) return text;
+  return (
+    <>
+      {word}
+      <span className="move-hint-extra"> a</span> playable
+      <span className="move-hint-extra"> word</span>
+    </>
+  );
+}
+
 /**
  * Why the tiles can't be played: under the controls, or above the rack when
  * the screen ends there. It floats, so the board never moves.
@@ -95,7 +108,7 @@ function MoveHint({ text }: { text: string | null }) {
       style={lift === null ? undefined : { bottom: `calc(100% + ${lift}px)` }}
       role="status"
     >
-      {text && <span className="move-hint-text">{text}</span>}
+      {text && <span className="move-hint-text">{hintWords(text)}</span>}
     </div>
   );
 }

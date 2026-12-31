@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptySlots, inShownOrder, rackAfterTurn, rearrange } from "../../src/utils/rackOrder";
+import { emptySlots, inShownOrder, nextTileIndex, rackAfterTurn, rearrange } from "../../src/utils/rackOrder";
 
 const t = (s: string) => s.split("");
 
@@ -47,5 +47,17 @@ describe("tiles on the board", () => {
   it("finds another copy when the rack changed underneath", () => {
     expect([...emptySlots(t("AEEB"), [{ tile: "E", slot: 0 }, { tile: "E", slot: 1 }])].sort()).toEqual([1, 2]);
     expect(emptySlots(t("AB"), [{ tile: "Z", slot: 0 }]).size).toBe(0);
+  });
+});
+
+describe("nextTileIndex", () => {
+  it("takes the tile to the right of the last one placed, past gaps", () => {
+    expect(nextTileIndex([0, 1, 3, 4, 5, 6], 2)).toBe(2); // slot 3
+    expect(nextTileIndex([0, 1, 4, 6], 3)).toBe(2); // slot 4
+  });
+
+  it("starts from the left with nothing placed, or nothing left on the right", () => {
+    expect(nextTileIndex([0, 1, 2], undefined)).toBe(0);
+    expect(nextTileIndex([1, 3], 6)).toBe(0);
   });
 });

@@ -461,7 +461,7 @@ export function validateMove(
       return {
         valid: false,
         error: `Not playable: ${w.word}`,
-        hint: `${w.word} isn't playable`,
+        hint: `${w.word} isn't a playable word`,
       };
     }
   }
