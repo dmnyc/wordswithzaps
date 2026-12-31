@@ -409,6 +409,20 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
 
               <div className="profile-form-group">
                 <label className="profile-form-label">
+                  <span>Lightning Address</span>
+                </label>
+                <input
+                  type="text"
+                  className="profile-input"
+                  value={formState.lud16}
+                  onChange={handleInputChange("lud16")}
+                  placeholder="you@getalby.com"
+                />
+                <span className="profile-form-hint">For receiving zaps</span>
+              </div>
+
+              <div className="profile-form-group">
+                <label className="profile-form-label">
                   <span>Bio</span>
                 </label>
                 <textarea
@@ -447,20 +461,6 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
                   onChange={handleInputChange("website")}
                   placeholder="https://yoursite.com"
                 />
-              </div>
-
-              <div className="profile-form-group">
-                <label className="profile-form-label">
-                  <span>Lightning Address</span>
-                </label>
-                <input
-                  type="text"
-                  className="profile-input"
-                  value={formState.lud16}
-                  onChange={handleInputChange("lud16")}
-                  placeholder="you@getalby.com"
-                />
-                <span className="profile-form-hint">For receiving zaps</span>
               </div>
 
               <details className="profile-drawer">

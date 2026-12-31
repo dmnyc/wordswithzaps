@@ -59,6 +59,7 @@ import {
   recordUserNudge,
   subscribeToNudgeCooldowns,
 } from "../stores/nudgeCooldownStore";
+import { useCantGetZapped } from "../hooks/useCantGetZapped";
 import "./Lobby.css";
 import {
   PaymentUnconfirmedError,
@@ -81,6 +82,8 @@ interface LobbyProps {
   onToast?: ShowToast;
   onZapSent?: () => void;
   onOpenWallet?: () => void;
+  /** Opens the wallet at the step that publishes a Lightning address. */
+  onOpenZapAddress?: () => void;
   /** Set while playing anonymously. */
   onKeepAccount?: () => void;
   /** Still restoring the user's saved wallet: show a caption, not the setup prompt. */
@@ -100,6 +103,7 @@ export function Lobby({
   onToast,
   onZapSent,
   onOpenWallet,
+  onOpenZapAddress,
   onKeepAccount,
   walletChecking = false,
   prefillGameId,
@@ -107,7 +111,7 @@ export function Lobby({
   onOpenPrizeTiles,
 }: LobbyProps) {
   const [opponentInput, setOpponentInput] = useState("");
-  // The wallet prompt can be closed for good; the nav bar's "Set up" button
+  // The wallet prompt can be closed for good; the nav bar's "Set up wallet" button
   // still opens wallet setup.
   const [walletPromptDismissed, setWalletPromptDismissed] = useState(() => {
     try {
@@ -164,6 +168,7 @@ export function Lobby({
   } = useUserGames();
   const { zapUser, state: walletState } = useWallet();
   const isWalletConnected = walletState.connected;
+  const cantGetZapped = useCantGetZapped();
   const user = getCurrentUser();
   const nudgeCooldowns = useSyncExternalStore(
     subscribeToNudgeCooldowns,
@@ -795,6 +800,20 @@ export function Lobby({
               <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />
             </svg>
             Set Up Wallet
+          </button>
+        </div>
+      )}
+
+      {/* Stays until the address is published: without it zaps can't arrive. */}
+      {isWalletConnected && cantGetZapped && onOpenZapAddress && (
+        <div className="wallet-prompt">
+          <p className="wallet-prompt-title">You can&apos;t get zapped yet</p>
+          <p className="wallet-prompt-desc">Publish your Lightning address first.</p>
+          <button className="wallet-prompt-btn" onClick={onOpenZapAddress}>
+            <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18" aria-hidden="true">
+              <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />
+            </svg>
+            Turn on zaps
           </button>
         </div>
       )}

@@ -20,6 +20,8 @@ import {
   updateProfileLightningAddress,
   withUpdates,
 } from "../../src/nostr/profileEdit";
+import { checkZapAddress } from "../../src/nostr/zapAddress";
+import { getZapAddress } from "../../src/stores/zapAddressStore";
 import { setLazarusSocketFactory } from "../../src/nostr/lazarus/relays";
 import { listSavedVersions } from "../../src/nostr/lazarus/savedVersions";
 
@@ -140,5 +142,21 @@ describe("which fields a save sends", () => {
   it("keeps the older spelling of the display name in step", () => {
     expect(withUpdates({ displayName: "Old" }, { display_name: "New" })).toEqual({ displayName: "New", display_name: "New" });
     expect(withUpdates({ displayName: "Old", display_name: "Old" }, { display_name: "" })).toEqual({});
+  });
+});
+
+describe("knowing whether you can be zapped", () => {
+  it("finds no address on the profile, then sees it published", async () => {
+    relays([profile(FIELDS)]);
+    await checkZapAddress(me);
+    expect(getZapAddress(me)).toBeNull();
+    await updateProfileLightningAddress("me@breez.tips");
+    expect(getZapAddress(me)).toBe("me@breez.tips");
+  });
+
+  it("says nothing when the relays can't be read", async () => {
+    relays("down");
+    await checkZapAddress(me);
+    expect(getZapAddress(me)).toBeUndefined();
   });
 });

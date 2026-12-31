@@ -258,6 +258,7 @@ function App() {
     string | null
   >(null);
   const [showWalletSettings, setShowWalletSettings] = useState(false);
+  const [walletAtAddress, setWalletAtAddress] = useState(false);
   const [showProfileSettings, setShowProfileSettings] = useState(false);
   // About and Support share one dialog; the tab is kept while it animates out.
   const [showAboutModal, setShowAboutModal] = useState(false);
@@ -275,6 +276,12 @@ function App() {
   const walletType = walletState.providerType;
 
   const handleOpenWalletSettings = useCallback(() => {
+    setWalletAtAddress(false);
+    setShowWalletSettings(true);
+  }, []);
+
+  const handleOpenZapAddress = useCallback(() => {
+    setWalletAtAddress(true);
     setShowWalletSettings(true);
   }, []);
 
@@ -1021,6 +1028,7 @@ function App() {
             onToast={showToast}
             onZapSent={handleZapSent}
             onOpenWallet={isAnonymous ? undefined : handleOpenWalletSettings}
+            onOpenZapAddress={isAnonymous ? undefined : handleOpenZapAddress}
             onKeepAccount={isAnonymous ? handleKeepAccount : undefined}
             walletChecking={walletChecking}
             prefillGameId={prefillGameId}
@@ -1105,6 +1113,7 @@ function App() {
       <Suspense fallback={null}>
         {showWalletSettings && (
           <WalletSettings
+            startAtAddress={walletAtAddress}
             onClose={handleCloseWalletSettings}
             onToast={showToast}
           />
