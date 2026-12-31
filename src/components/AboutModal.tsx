@@ -8,7 +8,6 @@ import "./AboutModal.css";
 
 const CREATOR_NPUB =
   "npub1aeh2zw4elewy5682lxc6xnlqzjnxksq303gwu2npfaxd49vmde6qcq4nwx";
-const GITHUB_ISSUES_URL = "https://github.com/dmnyc/wordswithzaps/issues";
 const BREEZ_SDK_VERSION = "0.29.0";
 
 export type AboutTab = "about" | "support";
@@ -19,6 +18,7 @@ interface AboutModalProps {
   onTabChange: (tab: AboutTab) => void;
   walletConnected: boolean;
   onSendZap: (amount: number) => Promise<void>;
+  onReportBug: () => void;
   onClose: () => void;
 }
 
@@ -29,6 +29,7 @@ export function AboutModal({
   onTabChange,
   walletConnected,
   onSendZap,
+  onReportBug,
   onClose,
 }: AboutModalProps) {
   const profileUrl = `https://zap.cooking/user/${CREATOR_NPUB}`;
@@ -98,14 +99,9 @@ export function AboutModal({
             </div>
 
             <div className="about-links">
-              <a
-                href={GITHUB_ISSUES_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="about-link"
-              >
-                Report an Issue
-              </a>
+              <button type="button" className="about-link" onClick={onReportBug}>
+                Report a bug
+              </button>
               <button
                 className="about-link about-link-btn"
                 onClick={() => onTabChange("support")}

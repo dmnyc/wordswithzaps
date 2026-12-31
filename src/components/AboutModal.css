@@ -79,9 +79,9 @@
     border: none;
     border-radius: 8px;
     color: #ccc;
+    font-family: inherit;
     font-size: 12px;
     font-weight: 500;
-    text-decoration: none;
     text-align: center;
     cursor: pointer;
     transition: background 0.15s ease;
@@ -93,7 +93,6 @@
 }
 
 .about-link-btn {
-    font-family: inherit;
     background: #f7b500;
     color: #000;
 }

@@ -31,6 +31,7 @@ import {
   TbRotate,
   TbBolt,
   TbBook,
+  TbBug,
   TbChevronRight,
   TbCode,
   TbExternalLink,
@@ -86,6 +87,7 @@ interface NavBarProps {
   onResetComputerPlay?: () => void;
   onOpenPrizeTiles?: () => void;
   onOpenRules?: () => void;
+  onReportBug?: () => void;
   onShareGame?: () => void;
   connectionMethod?: "nip07" | "private-key" | "nip46" | null;
   relayCount?: number;
@@ -125,6 +127,7 @@ export function NavBar({
   onResetComputerPlay,
   onOpenPrizeTiles,
   onOpenRules,
+  onReportBug,
   onShareGame,
   connectionMethod,
   relayCount,
@@ -618,6 +621,18 @@ export function NavBar({
                     >
                       <TbBook className="menu-icon" aria-hidden="true" />
                       How to play
+                    </button>
+                  )}
+                  {onReportBug && (
+                    <button
+                      className="menu-item icon-row"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onReportBug();
+                      }}
+                    >
+                      <TbBug className="menu-icon" aria-hidden="true" />
+                      Report a bug
                     </button>
                   )}
                   {newLook && (

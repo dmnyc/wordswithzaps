@@ -2281,13 +2281,16 @@ export function GameView({
     setConfirmAction("delete");
   }, [isCreator]);
 
+  const noScoreYet = gameState?.scoring.p1Score === 0 && gameState.scoring.p2Score === 0;
   const confirmConfig = useMemo(() => {
     if (confirmAction === "forfeit") {
       return {
         title: "Forfeit game?",
-        message: isMyTurn
-          ? "You will lose and the game will end. Consider passing your turn instead — two consecutive passes will end the game automatically."
-          : "You will lose and the game will end.",
+        message: noScoreYet
+          ? "Nobody has scored, so the game will end without a winner."
+          : isMyTurn
+            ? "You will lose and the game will end. Consider passing your turn instead — two consecutive passes will end the game automatically."
+            : "You will lose and the game will end.",
         confirmLabel: "Forfeit game",
         tone: "danger",
         showCancel: true,
@@ -2358,7 +2361,7 @@ export function GameView({
       };
     }
     return null;
-  }, [confirmAction, isMyTurn, isPractice, opponentLabel, suggestionsLeft]);
+  }, [confirmAction, isMyTurn, isPractice, noScoreYet, opponentLabel, suggestionsLeft]);
   // Keep the last dialog's content on screen while it animates out.
   const [lastConfirm, setLastConfirm] = useState(confirmConfig);
   useEffect(() => {

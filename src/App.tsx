@@ -25,6 +25,7 @@ import Lobby from "./components/Lobby";
 import GameView, { type ThreadRequest } from "./components/GameView";
 import type { OpenGameHandler } from "./types/game";
 import NavBar from "./components/NavBar";
+import BugReportModal from "./components/BugReportModal";
 import AboutModal, { type AboutTab } from "./components/AboutModal";
 import PrizeTilesModal from "./components/PrizeTilesModal";
 import GameRulesModal from "./components/GameRulesModal";
@@ -271,6 +272,7 @@ function App() {
   const [showProfileSettings, setShowProfileSettings] = useState(false);
   // About and Support share one dialog; the tab is kept while it animates out.
   const [showAboutModal, setShowAboutModal] = useState(false);
+  const [reportingBug, setReportingBug] = useState(false);
   const [showPrizeTiles, setShowPrizeTiles] = useState(false);
   const handleOpenPrizeTiles = useCallback(() => setShowPrizeTiles(true), []);
   // How to Play from the menu, so the rules are reachable outside a game.
@@ -318,6 +320,11 @@ function App() {
     creatorZapReturnRef.current = null;
     setAboutTab("about");
     setShowAboutModal(true);
+  }, []);
+
+  const handleReportBug = useCallback(() => {
+    setShowAboutModal(false);
+    setReportingBug(true);
   }, []);
 
   const handleCloseAbout = useCallback(() => {
@@ -1052,6 +1059,7 @@ function App() {
             }
             onOpenPrizeTiles={hasPrizesAndPractice ? handleOpenPrizeTiles : undefined}
             onOpenRules={handleOpenRules}
+            onReportBug={handleReportBug}
             connectionMethod={authMethod}
             relayCount={relayCount}
             temporaryRelayCount={temporaryRelayCount}
@@ -1108,6 +1116,7 @@ function App() {
             onOpenAbout={handleOpenAbout}
             onOpenPrizeTiles={hasPrizesAndPractice ? handleOpenPrizeTiles : undefined}
             onOpenRules={handleOpenRules}
+            onReportBug={handleReportBug}
             connectionMethod={authMethod}
             relayCount={relayCount}
             temporaryRelayCount={temporaryRelayCount}
@@ -1309,7 +1318,15 @@ function App() {
           walletReady || walletState.connected || bitcoinConnectConnected
         }
         onSendZap={handleZapCreator}
+        onReportBug={handleReportBug}
         onClose={handleCloseAbout}
+      />
+
+      <BugReportModal
+        open={reportingBug}
+        pubkey={isConnected && !isAnonymous ? user?.pubkey : undefined}
+        onClose={() => setReportingBug(false)}
+        onSent={() => showToast("Bug report sent. Thank you!", "success")}
       />
 
       <RelayListModal

@@ -462,10 +462,13 @@ export class GameEngine {
   }
 
   /**
-   * Abandon a game (player resigns)
+   * Abandon a game (player resigns). The other player wins, unless nobody
+   * has scored yet: that isn't a win, so there's nothing to celebrate or post.
    */
   static abandonGame(state: GameState, resigningPlayer: string): GameState {
-    const winner = this.getOpponent(state, resigningPlayer);
+    const { p1Score, p2Score } = state.scoring;
+    const winner =
+      p1Score === 0 && p2Score === 0 ? undefined : this.getOpponent(state, resigningPlayer);
 
     return {
       ...state,
