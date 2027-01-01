@@ -127,6 +127,7 @@ export function NotePreview({
   uploading = false,
   imageName = "snapshot",
   onImageToggle,
+  imageOffer,
   gameLink,
   meta = "now · via Words With Zaps",
 }: {
@@ -146,6 +147,8 @@ export function NotePreview({
    * under the note). Pass it only while there is an image to choose about.
    */
   onImageToggle?: (include: boolean) => void;
+  /** Makes the add button an invitation, with a look at the image once it's drawn. */
+  imageOffer?: { title: string; src?: string };
   gameLink?: string;
   /** Subtitle line under the author name. */
   meta?: string;
@@ -247,11 +250,21 @@ export function NotePreview({
         <button
           ref={(button) => keepFocus(button, false)}
           type="button"
-          className="note-preview-add"
+          className={`note-preview-add${imageOffer ? " note-preview-offer" : ""}`}
           onClick={() => toggleImage(true)}
         >
-          <TbPhotoPlus aria-hidden="true" />
-          Add {imageName}
+          {imageOffer && (
+            <>
+              <span className="note-preview-offer-image">
+                {imageOffer.src && <img src={imageOffer.src} alt="" />}
+              </span>
+              <strong>{imageOffer.title}</strong>
+            </>
+          )}
+          <span className="note-preview-add-label">
+            <TbPhotoPlus aria-hidden="true" />
+            Add {imageName}
+          </span>
         </button>
       )}
     </>

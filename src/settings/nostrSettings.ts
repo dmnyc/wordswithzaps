@@ -31,7 +31,7 @@ export interface UserSettings {
   balanceHidden: boolean;
   publishToLeaderboard: boolean;
   zapAnimation: boolean;
-  /** Attach an image of the move (word, score, board) to move posts. */
+  /** Start posts with their image, and offer one for big moves (see getMoveCardsEnabled). */
   moveCards: boolean;
   /** Whether the Share & Zap screen opens after each move. */
   turnScreen: boolean;

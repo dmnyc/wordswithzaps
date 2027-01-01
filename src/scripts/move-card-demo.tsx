@@ -4,7 +4,7 @@
  * real renderer (short word, long word with a blank, a bingo, a bonus word,
  * a zap square).
  * Add &editor=1 to open the turn editor with the first one, as a player
- * sees it before signing (&wallet=0 for no wallet).
+ * sees it before signing (&wallet=0 for no wallet, &small=1 for an everyday move).
  */
 import { useEffect, useState } from "react";
 import { ZapNudgeModal } from "../components/ZapNudgeModal";
@@ -359,6 +359,8 @@ if (new URLSearchParams(window.location.search).get("fakecanvas") === "1") {
 function MoveCards() {
   const [urls, setUrls] = useState<string[]>([]);
   const [status, setStatus] = useState<ImageStatus>("drawing");
+  const small = new URLSearchParams(window.location.search).has("small");
+  const [asked, setAsked] = useState(false);
   const [editorOpen, setEditorOpen] = useState(
     () => new URLSearchParams(window.location.search).get("editor") === "1",
   );
@@ -412,7 +414,9 @@ function MoveCards() {
         authorName={SAMPLES[0].playerName}
         mentionNames={{ [DEMO_OPPONENT]: SAMPLES[0].opponentName }}
         moveImage={urls[0] ? { src: urls[0], alt: moveCardAlt(SAMPLES[0]) } : null}
-        moveImageStatus={status}
+        moveImageStatus={small && !asked ? "off" : status}
+        offerImage={!small}
+        onDrawMoveImage={() => setAsked(true)}
         onConfirm={async () => {
           await new Promise((r) => setTimeout(r, 600));
           setEditorOpen(false);
