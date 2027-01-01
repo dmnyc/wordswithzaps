@@ -26,6 +26,14 @@ const isDoubleWord = (coord: string) => {
   return getMultiplier(x, y) === "DW";
 };
 
+/** An opening word's free center points don't make it a good move. */
+const earnedPoints = (score: number, coords: string[]) =>
+  score - (coords.includes(CENTER) ? ZAP_BONUS_POINTS : 0);
+
+/** Big enough that the turn's post offers its snapshot. */
+export const isHighScore = (score: number, coords: string[]) =>
+  earnedPoints(score, coords) >= HIGH_SCORE;
+
 /** What to congratulate a move for, or null for an everyday one. */
 export function moveHighlights(
   move: Pick<MoveHistory, "word" | "score" | "coords" | "bonusWords" | "zapBonus">,
@@ -43,8 +51,7 @@ export function moveHighlights(
     bonusWords: [...new Set((move.bonusWords ?? []).map((w) => w.trim().toUpperCase()))],
     doubleWord: move.coords.some(isDoubleWord),
   };
-  // An opening word's free center points don't make it a good move.
-  const earned = move.score - (move.coords.includes(CENTER) ? ZAP_BONUS_POINTS : 0);
+  const earned = earnedPoints(move.score, move.coords);
   const good =
     isBigMove(highlights) ||
     earned >= HIGH_SCORE ||

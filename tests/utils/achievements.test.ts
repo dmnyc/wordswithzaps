@@ -1,11 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { congratsZapMessage, isBigMove, moveHighlights } from "../../src/utils/achievements";
+import { congratsZapMessage, isBigMove, isHighScore, moveHighlights } from "../../src/utils/achievements";
 
 const move = (over: Partial<Parameters<typeof moveHighlights>[0]>) => ({
   word: "CAT",
   score: 10,
   coords: ["6,6", "6,8"],
   ...over,
+});
+
+describe("a move big enough to offer its snapshot", () => {
+  it("scores 40 or more, without an opening word's free center points", () => {
+    expect(isHighScore(39, ["6,6"])).toBe(false);
+    expect(isHighScore(40, ["6,6"])).toBe(true);
+    expect(isHighScore(60, ["7,7", "8,7"])).toBe(false);
+    expect(isHighScore(61, ["7,7", "8,7"])).toBe(true);
+    expect(isHighScore(0, [])).toBe(false);
+  });
 });
 
 describe("move highlights", () => {

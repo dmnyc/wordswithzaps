@@ -460,7 +460,7 @@ export function NavBar({
                   </label>
                   <label
                     className="menu-item icon-row menu-switch"
-                    title="Start posts with an image of your move, final score or prize tile"
+                    title="Start challenges, final scores and prize tiles with an image, and offer one for big moves"
                   >
                     <TbPhoto className="menu-icon" aria-hidden="true" />
                     Images in posts

@@ -211,8 +211,10 @@ export function setZapAnimationEnabled(enabled: boolean): void {
 const MOVE_CARDS_KEY = "wordswithzaps_move_cards";
 
 /**
- * Whether posts start with their image: moves, final scores and prize tiles.
- * Each post can still go the other way. Images upload to Blossom.
+ * Whether posts start with their image: challenges, final scores and prize
+ * tiles. Each post can still go the other way. Images upload to Blossom, often
+ * to the player's own account, so a turn's post never starts with one: a big
+ * move offers its snapshot while this is on.
  */
 export function getMoveCardsEnabled(): boolean {
   if (typeof window === "undefined") return true;
