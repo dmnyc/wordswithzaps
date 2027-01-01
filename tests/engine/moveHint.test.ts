@@ -22,3 +22,11 @@ it("says nothing when the move is fine", () => {
   expect(validateMove({}, row("NINE", 5, 7)).hint).toBeUndefined();
   expect(validateMove(NINE, row("S", 9, 7))).toMatchObject({ valid: true });
 });
+
+it("doesn't ask to connect while the next square does it", () => {
+  const E = { "7,0": "E" };
+  const ro = validateMove(E, row("RO", 4, 0));
+  expect(ro.valid).toBe(false);
+  expect(ro.hint).toBeUndefined();
+  expect(validateMove(E, row("RO", 1, 0)).hint).toBe("Connect to a tile on the board");
+});

@@ -1,3 +1,4 @@
+import { nextSquare } from "../utils/nextSquare";
 import type { TilePlacement, ValidationResult } from "../types/game";
 import {
   BOARD_SIZE,
@@ -441,7 +442,15 @@ export function validateMove(
     if (isBoardEmpty(board)) {
       return { valid: false, error: "First move must cover center square", hint: "Cover the center square" };
     }
-    return { valid: false, error: "Move must connect to existing tiles", hint: "Connect to a tile on the board" };
+    // No hint when the next tile will connect the word: that square is lit up.
+    const next = nextSquare(board, placements)?.split(",").map(Number);
+    const willConnect =
+      next && connectsToExisting(board, [...placements, { letter: "", x: next[0], y: next[1] }]);
+    return {
+      valid: false,
+      error: "Move must connect to existing tiles",
+      hint: willConnect ? undefined : "Connect to a tile on the board",
+    };
   }
 
   // Find all words formed
