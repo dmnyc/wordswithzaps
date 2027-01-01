@@ -1,13 +1,13 @@
 import { describe, it, expect } from "vitest";
 import { nip19 } from "nostr-tools";
 import {
-  countOtherGamesWaitingOnMe,
   countOtherOpenGames,
   filterLobbyGames,
   findStartedRematch,
   formatLobbyGameMeta,
   getGameScorePreview,
   normalizeTimestampSeconds,
+  otherGamesWaitingOnMe,
 } from "../../src/utils/userGames";
 import type { GameSummary } from "../../src/nostr/games";
 import type { NostrProfile } from "../../src/types/nostr";
@@ -46,8 +46,8 @@ describe("normalizeTimestampSeconds", () => {
   });
 });
 
-describe("countOtherGamesWaitingOnMe", () => {
-  it("counts active non-idle games waiting on me while excluding the current game", () => {
+describe("otherGamesWaitingOnMe", () => {
+  it("finds active non-idle games waiting on me while excluding the current game", () => {
     const games: GameSummary[] = [
       makeGame({ gameId: "current-game", activePlayer: ME }),
       makeGame({ gameId: "waiting-1", activePlayer: ME }),
@@ -63,12 +63,25 @@ describe("countOtherGamesWaitingOnMe", () => {
       }),
     ];
 
-    expect(countOtherGamesWaitingOnMe(games, ME, "current-game", NOW)).toBe(2);
-    expect(countOtherGamesWaitingOnMe(games, ME, null, NOW)).toBe(3);
+    expect(otherGamesWaitingOnMe(games, ME, "current-game", NOW)).toHaveLength(2);
+    expect(otherGamesWaitingOnMe(games, ME, null, NOW)).toHaveLength(3);
   });
 
-  it("returns 0 when pubkey is missing", () => {
-    expect(countOtherGamesWaitingOnMe([makeGame({})], null, null, NOW)).toBe(0);
+  it("puts the longest wait first", () => {
+    const games = [
+      makeGame({ gameId: "newest", updatedAt: NOW - 60 }),
+      makeGame({ gameId: "oldest", updatedAt: NOW - 9000 }),
+      makeGame({ gameId: "middle", updatedAt: NOW - 600 }),
+    ];
+    expect(otherGamesWaitingOnMe(games, ME, null, NOW).map((g) => g.gameId)).toEqual([
+      "oldest",
+      "middle",
+      "newest",
+    ]);
+  });
+
+  it("finds nothing when pubkey is missing", () => {
+    expect(otherGamesWaitingOnMe([makeGame({})], null, null, NOW)).toHaveLength(0);
   });
 });
 
