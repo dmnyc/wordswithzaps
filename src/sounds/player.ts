@@ -32,7 +32,7 @@ function rankOf(name: SoundName): number {
   return name === "message" ? 1 : 2;
 }
 
-/** Part of 2.0: testers until release. Never in stealth mode or a hidden tab. */
+/** Part of the 2.0 look. Never in stealth mode or a hidden tab. */
 function canPlay(): boolean {
   return (
     typeof document !== "undefined" &&

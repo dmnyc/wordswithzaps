@@ -116,9 +116,9 @@ The symbol is white with a 1px drop shadow `rgba(0,0,0,.5)`.
 **Flat bonus colors** (1.12: the game board, snapshots and cards). The family color with the
 same soft top-left to bottom-right shading as the cream tiles (`c` to `c`
 mixed 86% with black). Saved the metal below for 2.0. In code,
-`bonusColors: "flat"` is the default for `renderMoveCard`; `"metal"` is 2.0.
+`bonusColors: "metal"` is the default for `renderMoveCard`; `"flat"` is 1.12.
 The game board has the metal under `:root[data-look="2"]` (`Tile.css`), which
-`App.tsx` sets for early access testers. Snapshots stay flat until 2.0.
+`App.tsx` sets for everyone. Snapshots use the metal too since 2.0.
 
 **Bonus-word metal** (2.0; Bitcoin and Nostr bonus-word tiles only; `fillBonusMetal`
 in `src/utils/moveCard.ts`). Lighter and brighter than the prize tiles, so a

@@ -62,6 +62,21 @@ export function splitNoteContent(content: string): NoteSegment[] {
   return out;
 }
 
+/** The start of a note on one line, with mentioned people by name. */
+export function noteExcerpt(
+  content: string,
+  nameOf: (pubkey: string) => string,
+  maxLength = 80,
+): string {
+  const text = splitNoteContent(content)
+    .map((seg) => (seg.type === "text" ? seg.text : seg.type === "link" ? seg.url : `@${nameOf(seg.pubkey)}`))
+    .join("")
+    .replace(/\s+/g, " ")
+    .trim();
+  // By character, so an emoji is never cut in half.
+  return Array.from(text).slice(0, maxLength).join("");
+}
+
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|svg)$/i;
 const VIDEO_EXT = /\.(mp4|webm|mov|m4v)$/i;
 

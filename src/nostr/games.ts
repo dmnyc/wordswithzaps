@@ -46,6 +46,8 @@ export interface GameSummary {
   lastMoveScore?: number;
   lastMovePlayer?: string;
   winner?: string;
+  /** Its moves are posted as comments (see GameMeta). */
+  comments?: boolean;
 }
 
 const getTagValues = (tags: string[][], name: string): string[] =>
@@ -510,6 +512,7 @@ export async function fetchUserGames(
       summary.lastMoveScore = lastMove?.score;
       summary.lastMovePlayer = lastMove?.player;
       summary.winner = state.meta.winner;
+      summary.comments = state.meta.comments;
 
       // Reconcile opponentPubkey with the authoritative decrypted state.
       // The p-tags used in Steps 1/2 can be stale due to relay caching or

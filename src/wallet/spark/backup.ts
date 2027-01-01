@@ -11,7 +11,7 @@ import { SignerReadError } from "../../nostr/signerCheck";
 import { NDKEvent } from "@nostr-dev-kit/ndk";
 import { fetchOwnEvents, getNDK } from "../../nostr/client";
 import {
-  encryptMessage,
+  encryptOwnSecret,
   decryptMessage,
   hasNip44Support,
 } from "../../nostr/encryption";
@@ -117,7 +117,7 @@ async function encrypt(pubkey: string, plaintext: string): Promise<string> {
   }
 
   return await withTimeout(
-    encryptMessage(pubkey, plaintext),
+    encryptOwnSecret(pubkey, plaintext),
     NIP07_OPERATION_TIMEOUT,
     "NIP-44 encryption",
   );

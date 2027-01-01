@@ -375,6 +375,11 @@ function attachSigner(ndk: NDK, signer: ExtensionSigner): void {
     signer.declined ? false : signIn(relay, challenge);
 }
 
+/** Signing out while a sign-in waits must not be undone when it's answered. */
+function assertNotCanceled(stillOurs: boolean): void {
+  if (!stillOurs) throw new Error("Sign-in was canceled");
+}
+
 /**
  * Connect to NIP-07 browser extension (Sidecar, Alby, etc.)
  */
@@ -415,6 +420,7 @@ export async function connectWithNip07(
     NIP07_SIGNER_TIMEOUT,
     "NIP-07 signer connection",
   );
+  assertNotCanceled(ndk.signer === signer);
 
   currentUser = user;
 
@@ -430,6 +436,7 @@ export async function connectWithNip07(
     console.warn("Failed to fetch profile:", err);
     // Continue without profile - not critical for login
   }
+  assertNotCanceled(ndk.signer === signer);
 
   return user;
 }
@@ -478,6 +485,7 @@ export async function connectWithPrivateKey(
   ndk.relayAuthDefaultPolicy = NDKRelayAuthPolicies.signIn({ ndk });
 
   const user = await signer.user();
+  assertNotCanceled(ndk.signer === signer);
   currentUser = user;
 
   // Load user's NIP-65 relays immediately in parallel with profile fetch
@@ -495,6 +503,7 @@ export async function connectWithPrivateKey(
   } catch (err) {
     console.warn("Failed to fetch profile:", err);
   }
+  assertNotCanceled(ndk.signer === signer);
 
   return user;
 }
@@ -654,11 +663,11 @@ async function signInWithRemoteSession(
   if (activeSession !== session) throw new Error("Sign-in was canceled");
   endSignerCheck();
   const user = attachRemoteSession(session, pubkey);
-  try {
-    await withTimeout(user.fetchProfile(), 10000, "Profile fetch");
-  } catch (err) {
-    console.warn("Failed to fetch profile:", err);
-  }
+  // Not waited for: the pairing is saved once this returns, and a reload
+  // before that would lose it.
+  user
+    .fetchProfile()
+    .catch((err) => console.warn("Failed to fetch profile:", err));
   return user;
 }
 

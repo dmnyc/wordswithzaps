@@ -24,7 +24,9 @@ vi.mock("../../src/nostr/client", async (importOriginal) => ({
   createEvent: () => ({ sign: mocks.sign, rawEvent: () => ({ kind: 9734 }) }),
 }));
 
-import { sendPayment, zapUser } from "../../src/wallet/walletManager";
+import { decodeLnurl, sendPayment, zapUser } from "../../src/wallet/walletManager";
+import { addWallet, clearAllWallets, setActiveWallet } from "../../src/wallet/walletStore";
+import { WalletKind } from "../../src/types/wallet";
 import { PaymentUnconfirmedError, showZapError } from "../../src/wallet/paymentOutcome";
 
 /** The recipient's service: its details, then an invoice with this amount. */
@@ -57,6 +59,49 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("paying through Bitcoin Connect when the chosen wallet won't open", () => {
+  beforeEach(() => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
+    setActiveWallet(addWallet(WalletKind.SPARK, "Spark Wallet", { hasMnemonic: true }).id);
+  });
+  afterEach(() => clearAllWallets());
+
+  it("gets an invoice for a Lightning address first", async () => {
+    const invoice = serve("210n", false);
+    expect((await sendPayment("nami@wallet.example", { amount: 21 })).success).toBe(true);
+    expect(mocks.pay).toHaveBeenCalledWith(invoice);
+  });
+
+  it("doesn't send it what it can't pay", async () => {
+    expect((await sendPayment("sp1pgss9y6fyhznnl22juqntfrg0yaylx4meaefe9c2k9trmp4n5hdvhswfat7rca")).success).toBe(false);
+    expect((await sendPayment("nami@wallet.example", { usdbAmount: "5.00" })).success).toBe(false);
+    expect(mocks.pay).not.toHaveBeenCalled();
+  });
+});
+
+describe("decodeLnurl", () => {
+  // The example in LUD-01.
+  const lnurl =
+    "LNURL1DP68GURN8GHJ7UM9WFMXJCM99E3K7MF0V9CXJ0M385EKVCENXC6R2C35XVUKXEFCV5MKVV34X5EKZD3EV56NYD3HXQURZEPEXEJXXEPNXSCRVWFNV9NXZCN9XQ6XYEFHVGCXXCMYXYMNSERXFQ5FNS";
+  const url =
+    "https://service.com/api?q=3fc3645b439ce8e7f2553a69e5267081d96dcd340693afabe04be7b0ccd178df";
+
+  it("leaves the checksum out of the address", () => {
+    expect(decodeLnurl(lnurl)).toBe(url);
+    expect(decodeLnurl(`lightning:${lnurl}`)).toBe(url);
+  });
+
+  it("refuses anything else", () => {
+    expect(() => decodeLnurl("nami@wallet.example")).toThrow();
+    expect(() => decodeLnurl("lnurl1qqqqqqqqqqqq")).toThrow();
+  });
 });
 
 describe.each([

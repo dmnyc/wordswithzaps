@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ fetchOwnEvents: vi.fn(), sign: vi.fn(async () => {}), pubkey: "" }));
 vi.mock("@nostr-dev-kit/ndk", () => ({
   NDKEvent: class {
-    sign = mocks.sign;
+    // Uploads must go through signWithTimeout, or a silent signer hangs them.
+    sign = () => Promise.reject(new Error("signed without a time limit"));
     rawEvent = () => ({ id: "auth" });
   },
 }));
@@ -11,6 +12,7 @@ vi.mock("../../src/nostr/client", () => ({
   getNDK: () => ({ signer: {} }),
   getCurrentUser: () => ({ pubkey: mocks.pubkey }),
   fetchOwnEvents: mocks.fetchOwnEvents,
+  signWithTimeout: mocks.sign,
 }));
 
 import { getStagedImages, removeStagedImages, stageImage, updateStagedImage, cleanAlt } from "../../src/composer/stagedImages";

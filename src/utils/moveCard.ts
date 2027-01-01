@@ -58,7 +58,7 @@ const BONUS_STYLE = {
 } as const;
 export type BonusKind = keyof typeof BONUS_STYLE;
 /**
- * How bonus-word tiles are drawn: "flat" (today: solid orange or purple, like
+ * How bonus-word tiles are drawn: "flat" (1.12: solid orange or purple, like
  * the cream tiles' soft gradient) or "metal" (2.0: the bonus-word metal).
  */
 export type BonusFinish = "flat" | "metal";
@@ -463,7 +463,7 @@ function drawBoard(
   y0: number,
   size: number,
   bonus: Map<string, BonusRun>,
-  finish: BonusFinish = "flat",
+  finish: BonusFinish = "metal",
 ) {
   roundRect(ctx, x0 - 10, y0 - 10, size + 20, size + 20, 14);
   ctx.fillStyle = "#0b0b0b";
@@ -685,8 +685,8 @@ function drawWordAndPoints(
  * Draw the whole card. `logo` is the compact WWZ tile logo. `avatars` (a
  * proposal, off by default) puts each player's picture beside their name.
  * `bonusColors` colors Bitcoin words orange and Nostr words purple, on the
- * board, in the word and in the chips: "flat" today, "metal" for 2.0. Off
- * here unless asked for; renderMoveCard turns "flat" on.
+ * board, in the word and in the chips: "flat" (1.12) or "metal" (2.0). Off
+ * here unless asked for; renderMoveCard turns "metal" on.
  */
 export function drawMoveCard(
   ctx: CanvasRenderingContext2D,
@@ -843,7 +843,7 @@ export async function loadAvatar(
 /** Render the card to a PNG. Waits for the app font so the text matches. */
 export async function renderMoveCard(
   d: MoveCardData,
-  // Bitcoin and Nostr words are colored by default, flat until 2.0's metal.
+  // Bitcoin and Nostr words are colored by default, in the bonus-word metal.
   options: { bonusColors?: BonusFinish | false; avatars?: boolean } = {},
 ): Promise<Blob> {
   try {
@@ -855,7 +855,7 @@ export async function renderMoveCard(
     // Falls back to the system font.
   }
   const [logo, player, opponent] = await Promise.all([
-    loadImage("/assets/wwz_logo_abbr_horiz.png"),
+    loadImage("/assets/wwz_logo_abbr_horiz_gold.png"),
     options.avatars ? loadAvatar(d.playerPicture) : null,
     options.avatars ? loadAvatar(d.opponentPicture) : null,
   ]);
@@ -865,7 +865,7 @@ export async function renderMoveCard(
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas not available");
   drawMoveCard(ctx, d, logo, {
-    bonusColors: options.bonusColors ?? "flat",
+    bonusColors: options.bonusColors ?? "metal",
     avatars: options.avatars ? { player, opponent } : undefined,
   });
   assertCanvasReadback();
@@ -906,6 +906,8 @@ export interface ChallengeCardData {
 
 export interface ResultCardData {
   outcome: "won" | "tied";
+  /** The other player gave up. */
+  forfeit?: boolean;
   /** The poster (the winner, or either player in a tie). */
   me: CardPlayer & { score: number };
   opponent: CardPlayer & { score: number };
@@ -960,7 +962,7 @@ function drawWordWithPoints(
   tile: number,
   maxW: number,
   bonus?: BonusKind,
-  finish: BonusFinish = "flat",
+  finish: BonusFinish = "metal",
 ) {
   const gap = Math.round(tile * 0.12);
   ctx.font = `700 ${Math.round(tile * 0.72)}px ${FONT}`;
@@ -1046,7 +1048,7 @@ export function drawChallengeCard(
   ctx: CanvasRenderingContext2D,
   d: ChallengeCardData,
   img: CardImages,
-  finish: BonusFinish = "flat",
+  finish: BonusFinish = "metal",
 ) {
   const W = MOVE_CARD_WIDTH;
   const H = MOVE_CARD_HEIGHT;
@@ -1155,7 +1157,7 @@ export function drawResultCard(
   ctx: CanvasRenderingContext2D,
   d: ResultCardData,
   img: CardImages,
-  finish: BonusFinish = "flat",
+  finish: BonusFinish = "metal",
 ) {
   const W = MOVE_CARD_WIDTH;
   const H = MOVE_CARD_HEIGHT;
@@ -1182,7 +1184,7 @@ export function drawResultCard(
   drawLockup(ctx, img.logo, { x: rx, y: 52 });
 
   const won = d.outcome === "won";
-  drawLabel(ctx, won ? "WINNER" : "TIED GAME", rx, 150, won ? YELLOW : "#cfcfcf");
+  drawLabel(ctx, won ? (d.forfeit ? "WON BY FORFEIT" : "WINNER") : "TIED GAME", rx, 150, won ? YELLOW : "#cfcfcf");
 
   if (won) {
     // The winner, big.
@@ -1242,7 +1244,7 @@ export function drawResultCard(
 
   if (d.wordsPlayed) {
     // On the same row as BEST WORD, at the right edge.
-    drawLabel(ctx, `${d.wordsPlayed} WORDS PLAYED`, rx + rw, sy + 96, MUTED, "right");
+    drawLabel(ctx, `${d.wordsPlayed} ${d.wordsPlayed === 1 ? "WORD" : "WORDS"} PLAYED`, rx + rw, sy + 96, MUTED, "right");
   }
   if (d.bestWord) {
     drawLabel(ctx, "BEST WORD", rx, sy + 96, MUTED);
@@ -1301,6 +1303,9 @@ export function resultCardAlt(d: ResultCardData): string {
     d.zaps && d.zaps.count > 0
       ? ` ${zapCountLabel(d.zaps.count)}, ${d.zaps.sats.toLocaleString()} sats exchanged.`
       : "";
+  if (d.outcome === "won" && d.forfeit) {
+    return `${d.me.name} won by forfeit against ${d.opponent.name} in Words With Zaps. Score: ${score}.${best}${zaps}`;
+  }
   return d.outcome === "won"
     ? `${d.me.name} beat ${d.opponent.name} ${score} in Words With Zaps.${best}${zaps}`
     : `${d.me.name} and ${d.opponent.name} tied ${score} in Words With Zaps.${best}${zaps}`;
@@ -1309,7 +1314,7 @@ export function resultCardAlt(d: ResultCardData): string {
 async function renderCard(
   draw: (ctx: CanvasRenderingContext2D, img: CardImages) => void,
   pics: [string?, string?],
-  logoSrc = "/assets/wwz_logo_abbr_horiz.png",
+  logoSrc = "/assets/wwz_logo_abbr_horiz_gold.png",
   bgSrc?: string,
 ) {
   try {
@@ -1335,16 +1340,16 @@ async function renderCard(
   );
 }
 
-export const renderChallengeCard = (d: ChallengeCardData, finish: BonusFinish = "flat") =>
+export const renderChallengeCard = (d: ChallengeCardData, finish: BonusFinish = "metal") =>
   renderCard(
     (ctx, img) => drawChallengeCard(ctx, d, img, finish),
     [d.challenger.picture, d.opponent.picture],
-    // 2× PNG of wwz_logo_full_horiz.svg (the SVG embeds images, which can
+    // 2× PNG of wwz_logo_full_horiz_gold.svg (the SVG embeds images, which can
     // block canvas export in Safari).
-    "/assets/wwz_logo_full_horiz.png",
+    "/assets/wwz_logo_full_horiz_gold.png",
     // The body background (black_tile_bg.svg), pre-drawn at card size.
     "/assets/card_tile_bg.png",
   );
 
-export const renderResultCard = (d: ResultCardData, finish: BonusFinish = "flat") =>
+export const renderResultCard = (d: ResultCardData, finish: BonusFinish = "metal") =>
   renderCard((ctx, img) => drawResultCard(ctx, d, img, finish), [d.me.picture, d.opponent.picture]);

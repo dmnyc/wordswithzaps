@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 
 /**
  * The 2.0 look. Styles hang off :root[data-look="2"]; artwork asks
- * useNewLook(). App.tsx turns it on for testers, and for everyone at release.
+ * useNewLook(). App.tsx turns it on, for everyone since 2.0.
  */
 const listeners = new Set<() => void>();
 

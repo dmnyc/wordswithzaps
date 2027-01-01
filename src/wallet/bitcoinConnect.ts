@@ -11,6 +11,11 @@
  * extension, etc.) which don't implement these.
  */
 
+import { sha256 } from "@noble/hashes/sha2";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils";
+import { getCurrentUser } from "../nostr/client";
+import { decryptMessage, encryptOwnSecret, hasNip44Support } from "../nostr/encryption";
+import { SignerReadError, signerConfirmed, signerSaidNo } from "../nostr/signerCheck";
 import { settleUnanswered } from "./paymentOutcome";
 import type {
   BitcoinConnectInfo,
@@ -168,13 +173,59 @@ function readRawBcConfig(): string | null {
   }
 }
 
-function readSavedBcConfigForUser(pubkey: string): string | null {
+/**
+ * A player's own copy of their connection, kept for when they sign back in.
+ * The connection can spend, so it's encrypted to them.
+ */
+interface SealedBcConfig {
+  version: 2;
+  /** Tells whether a connection is the one in here, without opening it. */
+  sum: string;
+  /** Null when the signer said no to encrypting it: nothing is kept, and it isn't asked again. */
+  ciphertext: string | null;
+}
+
+/** The library writes the same connection with its fields in different orders. */
+const sumOf = (raw: string): string => {
+  const fields = Object.entries(JSON.parse(raw) as Record<string, unknown>);
+  fields.sort(([a], [b]) => (a < b ? -1 : 1));
+  return bytesToHex(sha256(utf8ToBytes(JSON.stringify(fields))));
+};
+
+/** Whether a connection holds more than the wallet's name and type. */
+function hasSecret(raw: string): boolean {
+  const config = JSON.parse(raw) as Record<string, unknown>;
+  return Object.keys(config).some((key) => key !== "connectorName" && key !== "connectorType");
+}
+
+function readSaved(pubkey: string): string | SealedBcConfig | null {
   try {
-    const raw = localStorage.getItem(`${BC_CONFIG_BACKUP_PREFIX}${pubkey}`);
-    return isValidBcConfigJson(raw) ? raw : null;
+    const stored = localStorage.getItem(`${BC_CONFIG_BACKUP_PREFIX}${pubkey}`);
+    if (!stored) return null;
+    // Plain: nothing secret in it, or saved before these were encrypted.
+    if (isValidBcConfigJson(stored)) return stored;
+    const sealed = JSON.parse(stored) as SealedBcConfig | null;
+    return sealed?.version === 2 && typeof sealed.sum === "string" ? sealed : null;
   } catch {
     return null;
   }
+}
+
+/** Throws SignerReadError when the signer didn't open it. */
+async function openSavedBcConfig(pubkey: string): Promise<string | null> {
+  const saved = readSaved(pubkey);
+  if (saved === null || typeof saved === "string") return saved;
+  if (!saved.ciphertext) return null;
+  let raw: string;
+  try {
+    raw = await decryptMessage(pubkey, saved.ciphertext);
+  } catch (cause) {
+    throw new SignerReadError(
+      "Your signer didn't unlock the saved wallet. Try again and approve the request.",
+      { cause },
+    );
+  }
+  return isValidBcConfigJson(raw) ? raw : null;
 }
 
 function getBcOwnerPubkey(): string | null {
@@ -197,14 +248,54 @@ function setBcOwnerPubkey(pubkey: string | null): void {
   }
 }
 
+/** The connection being encrypted, so two events about it ask the signer once. */
+let _sealing: string | null = null;
+
+/** Note whose connection this is, and keep a copy of it for their next sign-in. */
 function saveBcConfigForUser(pubkey: string, rawConfig?: string | null): void {
+  const raw = isValidBcConfigJson(rawConfig ?? null) ? rawConfig! : readRawBcConfig();
+  if (!raw) return;
+  setBcOwnerPubkey(pubkey);
+  void sealBcConfig(pubkey, raw).catch((err) =>
+    console.warn("[BitcoinConnect] The connection wasn't saved for next time:", err),
+  );
+}
+
+async function sealBcConfig(pubkey: string, raw: string): Promise<void> {
+  const key = `${BC_CONFIG_BACKUP_PREFIX}${pubkey}`;
+  if (!hasSecret(raw)) {
+    localStorage.setItem(key, raw);
+    return;
+  }
+  const sum = sumOf(raw);
+  const saved = readSaved(pubkey);
+  if ((saved && typeof saved === "object" && saved.sum === sum) || _sealing === sum) return;
+  _sealing = sum;
   try {
-    const configToSave = isValidBcConfigJson(rawConfig ?? null)
-      ? rawConfig!
-      : readRawBcConfig();
-    if (configToSave) {
-      localStorage.setItem(`${BC_CONFIG_BACKUP_PREFIX}${pubkey}`, configToSave);
-      setBcOwnerPubkey(pubkey);
+    if (!hasNip44Support() || !(await signerConfirmed(pubkey))) return;
+    let ciphertext: string | null = null;
+    try {
+      ciphertext = await encryptOwnSecret(pubkey, raw);
+    } catch (err) {
+      console.warn("[BitcoinConnect] The signer didn't encrypt the connection:", err);
+      // Ask again next time.
+      if (!signerSaidNo(err)) return;
+    }
+    // Disconnected, or connected to another wallet, while the signer was asking.
+    if (_sealing !== sum) return;
+    const sealed: SealedBcConfig = { version: 2, sum, ciphertext };
+    localStorage.setItem(key, JSON.stringify(sealed));
+  } finally {
+    if (_sealing === sum) _sealing = null;
+  }
+}
+
+/** Signed out: a copy anyone at this browser could spend with doesn't stay. */
+function dropReadableCopy(pubkey: string): void {
+  try {
+    const saved = readSaved(pubkey);
+    if (typeof saved === "string" && hasSecret(saved)) {
+      localStorage.removeItem(`${BC_CONFIG_BACKUP_PREFIX}${pubkey}`);
     }
   } catch {
     // Ignore storage errors
@@ -212,6 +303,7 @@ function saveBcConfigForUser(pubkey: string, rawConfig?: string | null): void {
 }
 
 function clearSavedBcConfigForUser(pubkey?: string): void {
+  _sealing = null;
   try {
     if (pubkey) {
       localStorage.removeItem(`${BC_CONFIG_BACKUP_PREFIX}${pubkey}`);
@@ -231,7 +323,8 @@ function clearSavedBcConfigForUser(pubkey?: string): void {
  * (either per-pubkey backup or an unowned/matching global bc:config).
  */
 export function hasBitcoinConnectConfigForUser(pubkey: string): boolean {
-  if (readSavedBcConfigForUser(pubkey)) return true;
+  const saved = readSaved(pubkey);
+  if (typeof saved === "string" || saved?.ciphertext) return true;
   const globalConfig = readRawBcConfig();
   if (!globalConfig) return false;
   const owner = getBcOwnerPubkey();
@@ -549,19 +642,14 @@ export async function connectBitcoinConnect(pubkey?: string): Promise<void> {
 
 /**
  * Suspend the active Bitcoin Connect session on user logout without erasing
- * the user's per-pubkey saved config, so logging back in automatically restores it
+ * the user's encrypted copy of it, so logging back in automatically restores it
  * while preventing another account in the same browser from inheriting it.
  */
 export async function suspendBitcoinConnectSession(
   pubkey?: string,
 ): Promise<void> {
   const owner = pubkey || _activeOwnerPubkey || getBcOwnerPubkey();
-  if (owner) {
-    const raw = readRawBcConfig();
-    if (raw) {
-      saveBcConfigForUser(owner, raw);
-    }
-  }
+  if (owner) dropReadableCopy(owner);
 
   _activeOwnerPubkey = null;
   setBcOwnerPubkey(null);
@@ -827,17 +915,13 @@ export async function initBitcoinConnect(): Promise<void> {
 
 /**
  * If an active or stored Bitcoin Connect session belongs to a different Nostr
- * pubkey, save it for that user and detach it so the current user never inherits it.
+ * pubkey, detach it so the current user never inherits it.
  */
 export async function detachForeignBitcoinConnect(
   currentPubkey: string,
 ): Promise<void> {
   const existingOwner = getBcOwnerPubkey();
   if (existingOwner && existingOwner !== currentPubkey) {
-    const globalConfig = readRawBcConfig();
-    if (globalConfig) {
-      saveBcConfigForUser(existingOwner, globalConfig);
-    }
     await suspendBitcoinConnectSession(existingOwner);
   }
 }
@@ -856,9 +940,10 @@ export async function restoreBitcoinConnectForUser(
 
   const rawConfig =
     (!existingOwner || existingOwner === pubkey ? globalConfig : null) ||
-    readSavedBcConfigForUser(pubkey);
+    (await openSavedBcConfig(pubkey));
 
-  if (!rawConfig) {
+  // They may have signed out while the signer was asking.
+  if (!rawConfig || getCurrentUser()?.pubkey !== pubkey) {
     return false;
   }
 

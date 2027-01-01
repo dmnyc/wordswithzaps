@@ -1,3 +1,4 @@
+import { nudgesWithoutWaiting } from "../settings/previewRules";
 import { emptySlots, inShownOrder, nextTileIndex, rearrange, sameTiles } from "../utils/rackOrder";
 import { useState, useCallback, useMemo, useEffect, useRef, memo, useSyncExternalStore } from "react";
 import { TbBulb } from "react-icons/tb";
@@ -505,7 +506,9 @@ export function GameView({
   }, [isPractice, gameState, isMyTurn, lastMoveUpdatedAt]);
 
   const canNudgeOpponent = Boolean(
-    !isPractice && opponentDecay && opponentDecay.tier !== "fresh",
+    !isPractice &&
+      opponentDecay &&
+      (opponentDecay.tier !== "fresh" || nudgesWithoutWaiting()),
   );
 
   const nudgeCooldowns = useSyncExternalStore(
@@ -560,8 +563,16 @@ export function GameView({
       gameId,
       playerOne,
       playerTwo: gameState?.meta.playerTwo || opponentPubkey || undefined,
+      comments: gameState?.meta.comments,
     };
-  }, [isPractice, gameId, gameState?.meta.playerOne, gameState?.meta.playerTwo, opponentPubkey]);
+  }, [
+    isPractice,
+    gameId,
+    gameState?.meta.playerOne,
+    gameState?.meta.playerTwo,
+    gameState?.meta.comments,
+    opponentPubkey,
+  ]);
 
   const currentGameScore = useMemo<GameScorePreview | null>(() => {
     if (!gameState || !myPubkey) return null;
@@ -1526,6 +1537,7 @@ export function GameView({
     const best = stats?.highestWord;
     const card: ResultCardData = {
       outcome: won ? "won" : "tied",
+      forfeit: status === "abandoned",
       me: { name: myDisplayName, picture: myPicture ?? undefined, score: scores.my },
       opponent: { name: opponentLabel, picture: opponentPicture ?? undefined, score: scores.opponent },
       board: gameState.board,
@@ -1949,6 +1961,10 @@ export function GameView({
     const statsBlock = [iWon ? bestWordLine : "", tallyLine].filter(Boolean).join("\n");
     const stats = statsBlock ? `\n\n${statsBlock}` : "";
 
+    if (iWon && status === "abandoned") {
+      // The winner can be behind, so the score would only confuse.
+      return `I just won by forfeit against ${opponentRef} in #WordsWithZaps! 🏆⚡${stats}\n\n${trailingLink}`;
+    }
     if (iWon) {
       return `I just won ${myScore} to ${oppScore} against ${opponentRef} in #WordsWithZaps! 🏆⚡${stats}\n\n${trailingLink}`;
     }
@@ -2059,8 +2075,8 @@ export function GameView({
     try {
       // Prize tiles earned since the last score go out with this one. Test
       // builds keep a separate ledger and never send prize IDs to Gamestr.
-      // Early access holds them back too: scores are public, and the IDs go
-      // out with the first score after the release.
+      // Early access held them back too: those earned then go out with the
+      // first score after 2.0.
       const prizeIds =
         PRIZE_TEST_BUILD || EARLY_ACCESS ? [] : gamestrPrizeIds(getPrizeLedger());
       const eventId = await updateGamestrAfterGame(
@@ -2201,6 +2217,7 @@ export function GameView({
             replyTo: options.replyTo,
             gameContext: gameThreadContext,
             gameThread,
+            nudge: true,
           })
             .then((result) => {
               anySucceeded = true;
@@ -2282,13 +2299,16 @@ export function GameView({
     setConfirmAction("delete");
   }, [isCreator]);
 
+  const noScoreYet = gameState?.scoring.p1Score === 0 && gameState.scoring.p2Score === 0;
   const confirmConfig = useMemo(() => {
     if (confirmAction === "forfeit") {
       return {
         title: "Forfeit game?",
-        message: isMyTurn
-          ? "You will lose and the game will end. Consider passing your turn instead — two consecutive passes will end the game automatically."
-          : "You will lose and the game will end.",
+        message: noScoreYet
+          ? "Nobody has scored, so the game will end without a winner."
+          : isMyTurn
+            ? "You will lose and the game will end. Consider passing your turn instead — two consecutive passes will end the game automatically."
+            : "You will lose and the game will end.",
         confirmLabel: "Forfeit game",
         tone: "danger",
         showCancel: true,
@@ -2359,7 +2379,7 @@ export function GameView({
       };
     }
     return null;
-  }, [confirmAction, isMyTurn, isPractice, opponentLabel, suggestionsLeft]);
+  }, [confirmAction, isMyTurn, isPractice, noScoreYet, opponentLabel, suggestionsLeft]);
   // Keep the last dialog's content on screen while it animates out.
   const [lastConfirm, setLastConfirm] = useState(confirmConfig);
   useEffect(() => {
@@ -3038,7 +3058,7 @@ export function GameView({
               ? undefined
               : devOverride
                 ? devOverride.winner === myPubkey
-                  ? `I just won ${devOverride.scores.my} to ${devOverride.scores.opponent} against ${opponentLabel} in #WordsWithZaps! 🏆⚡\n\nBest word: QUARTZ (68 pts)\n14 words played · 12 zaps · 4,210 sats exchanged\n\n${appLink}`
+                  ? `I just won ${devOverride.status === "abandoned" ? "by forfeit" : `${devOverride.scores.my} to ${devOverride.scores.opponent}`} against ${opponentLabel} in #WordsWithZaps! 🏆⚡\n\nBest word: QUARTZ (68 pts)\n14 words played · 12 zaps · 4,210 sats exchanged\n\n${appLink}`
                   : devOverride.status === "completed" && !devOverride.winner
                     ? `🤝⚡ Tied ${devOverride.scores.my}-${devOverride.scores.opponent} against ${opponentLabel} in #WordsWithZaps!\n\n14 words played · 12 zaps · 4,210 sats exchanged\n\n${appLink}`
                     : undefined

@@ -13,7 +13,7 @@
 
 import { sha256 } from "@noble/hashes/sha2";
 import { hexToBytes } from "@noble/hashes/utils";
-import { getEncryptionProvider } from "../../nostr/encryption";
+import { encryptOwnSecret, getEncryptionProvider } from "../../nostr/encryption";
 import { getCurrentUser } from "../../nostr/client";
 import { SignerReadError } from "../../nostr/signerCheck";
 
@@ -86,12 +86,11 @@ export async function saveMnemonic(
   replacing: string | null = null,
 ): Promise<void> {
   const user = getCurrentUser();
-  if (!user?.pubkey) {
+  if (user?.pubkey !== pubkey) {
     throw new Error("Must be logged in to save mnemonic");
   }
 
-  const provider = getEncryptionProvider();
-  const ciphertext = await provider.encrypt(user.pubkey, mnemonic);
+  const ciphertext = await encryptOwnSecret(pubkey, mnemonic);
   if (getStoredMnemonic(pubkey) !== replacing) throw new Error(ALREADY_SAVED);
   saveMnemonicCiphertext(pubkey, ciphertext);
 }

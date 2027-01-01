@@ -36,6 +36,9 @@ import { sendPayment } from "./wallet/walletManager";
 import { rebroadcastGame } from "./nostr/games";
 import { NostrSync } from "./nostr/NostrSync";
 import { findOpenGameWith, findStartedRematch } from "./utils/userGames";
+import { findMyOpponent } from "./utils/findMyOpponent";
+import { nostrClientById, noteLinkIn } from "./utils/nostrClients";
+import { getDefaultNostrClient } from "./settings/appSettings";
 import {
   AcceptInviteModal,
   FollowPlayerModal,
@@ -148,11 +151,11 @@ function App() {
   const [prefillHintPubkey, setPrefillHintPubkey] = useState<string | null>(
     null,
   );
-  // The thread post to open once a game's players have been looked up.
-  const linkThreadRequestRef = useRef<{
-    gameId: string;
-    threadRequest?: ThreadRequest;
-  } | null>(null);
+  /** What's on screen, so a slow lookup doesn't take the player away from it. */
+  const placeRef = useRef("");
+  placeRef.current = `${screen} ${gameSession?.gameId ?? ""}`;
+  /** Goes up with each game opened: only the last one asked for opens. */
+  const openRequestRef = useRef(0);
   const [prefillError, setPrefillError] = useState<string | null>(null);
   // Opened at `/with`: sign in, then straight to their own invite.
   const [inviting, setInviting] = useState(() => isNewInvitePath(window.location.pathname));
@@ -239,12 +242,12 @@ function App() {
   // For announcements from the app.
   const canAnnounce = isOwner;
   const isTester = useListedKey(isAnonymous ? null : user?.pubkey);
-  // Prize tiles and Practice: testers only for now. Never anonymous players.
+  // Prize tiles and Practice: everyone but anonymous players.
   const hasPrizesAndPractice = !isAnonymous && (!EARLY_ACCESS || isTester);
   useEffect(() => {
     void checkHandleOffer(isConnected && isTester && user?.pubkey ? user.pubkey : null);
   }, [isConnected, isTester, user?.pubkey]);
-  // The 2.0 look: styles under :root[data-look="2"]. Everyone's at release.
+  // The 2.0 look: styles under :root[data-look="2"]. Everyone's since 2.0.
   const hasNewLook = !EARLY_ACCESS || isTester;
   useLayoutEffect(() => {
     setNewLook(hasNewLook);
@@ -628,13 +631,9 @@ function App() {
         }
 
         if (!canceled) {
-          const pending = linkThreadRequestRef.current;
-          linkThreadRequestRef.current = null;
           setGameSession({
             gameId: prefillGameId,
             opponentPubkey: opponent,
-            threadRequest:
-              pending?.gameId === prefillGameId ? pending.threadRequest : undefined,
           });
           setScreen("game");
         }
@@ -893,7 +892,7 @@ function App() {
   }, [inviter, user?.pubkey]);
 
   const handleOpenGame: OpenGameHandler = (gameId, options) => {
-    leavePractice();
+    const request = ++openRequestRef.current;
     const threadRequest =
       options?.threadPostId !== undefined ? { postId: options.threadPostId } : undefined;
     const game = getUserGamesSnapshot().games.find((g) => g.gameId === gameId);
@@ -902,18 +901,45 @@ function App() {
       (game &&
         (otherPlayer([game.playerOne, game.playerTwo], user?.pubkey) ||
           otherPlayer(game.players, user?.pubkey)));
-    if (opponentPubkey) {
-      setGameSession({ gameId, opponentPubkey, mode: "people", threadRequest });
+    const open = (opponent: string) => {
+      leavePractice();
+      setGameSession({ gameId, opponentPubkey: opponent, mode: "people", threadRequest });
       setScreen("game");
+    };
+    if (opponentPubkey) {
+      open(opponentPubkey);
       return;
     }
-    // Not in your games list yet: look its players up, like a game link.
-    linkThreadRequestRef.current = { gameId, threadRequest };
-    setGameSession(null);
-    setPrefillError(null);
-    setPrefillHintPubkey(null);
-    setPrefillGameId(gameId);
-    setScreen("lobby");
+    // Not in your games list: it may be new, or between other people. What's
+    // open stays open until that's known.
+    const me = user?.pubkey;
+    if (!me) return;
+    const place = placeRef.current;
+    showToast("Looking for that game…", "info");
+    void findMyOpponent(gameId, me, options?.threadPostAuthor).then((found) => {
+      const moved = openRequestRef.current !== request || placeRef.current !== place;
+      if (moved || getCurrentUser()?.pubkey !== me) return;
+      if (found.opponent) {
+        hideToast();
+        open(found.opponent);
+        return;
+      }
+      const client = nostrClientById(getDefaultNostrClient());
+      const post =
+        options?.threadPostId &&
+        noteLinkIn(client, {
+          id: options.threadPostId,
+          author: options.threadPostAuthor,
+          relays: options.threadPostRelay ? [options.threadPostRelay] : undefined,
+        });
+      showToast(
+        found.players ? "That's a game between other players." : "Couldn't find that game.",
+        "info",
+        post
+          ? { label: "View post", onClick: () => window.open(post, "_blank", "noopener") }
+          : undefined,
+      );
+    });
   };
   // Stable so the memoized GameView doesn't re-render when App does.
   const openGameRef = useRef(handleOpenGame);

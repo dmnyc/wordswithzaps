@@ -7,6 +7,11 @@ export interface GameMeta {
   status: GameStatus;
   winner?: string; // hex pubkey of winner
   deletedBy?: string; // hex pubkey of deleter (if deleted)
+  /**
+   * The game's moves are posted as comments (kind 1111). Set when the game
+   * starts and kept until it ends; without it they're kind 1 replies.
+   */
+  comments?: true;
   /** Player One started it from Player Two's invite link. */
   invited?: true;
 }
@@ -91,6 +96,9 @@ export interface ValidationResult {
 export interface OpenGameOptions {
   /** Open the game thread too, scrolled to this post. */
   threadPostId?: string;
+  /** Who wrote it and a relay that has it, to show it elsewhere if the game isn't yours. */
+  threadPostAuthor?: string;
+  threadPostRelay?: string;
 }
 
 /**

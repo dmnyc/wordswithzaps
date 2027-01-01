@@ -44,6 +44,8 @@ export interface GameThreadContext {
   gameId: string;
   playerOne: string;
   playerTwo?: string;
+  /** The game's moves are posted as comments (see GameMeta). */
+  comments?: boolean;
 }
 
 export interface AuthorLastEvent {
@@ -61,6 +63,8 @@ export interface GameThreadState {
   relayHint?: string;
   /** Latest known post per author (lowercase hex pubkey) in this thread. */
   lastEventByAuthor?: Record<string, AuthorLastEvent>;
+  /** The players' latest comment in this thread: what the next one answers. */
+  lastComment?: { eventId: string; author: string; createdAt: number };
 }
 
 export interface ThreadEventLike {
@@ -264,10 +268,33 @@ export function resolveGameThreadFromEvents(
     lastAuthor: latest?.pubkey ?? rootAuthor,
     lastCreatedAt: latest?.created_at || 0,
     postCount: sorted.length,
+    ...lastCommentIn(sorted, rootEventId),
     ...(outsideRoot && { relayHint: outsideRoot.relay || undefined }),
     lastEventByAuthor:
       Object.keys(lastEventByAuthor).length > 0 ? lastEventByAuthor : undefined,
   };
+}
+
+/** The last of these posts that is a comment in the thread of `rootEventId`. */
+function lastCommentIn(
+  posts: ThreadEventLike[],
+  rootEventId: string,
+): Pick<GameThreadState, "lastComment"> {
+  const last = posts
+    .filter((ev) => isComment(ev.tags) && namedRoot(ev.tags)?.id === rootEventId)
+    .pop();
+  return last
+    ? { lastComment: { eventId: last.id, author: last.pubkey, createdAt: last.created_at || 0 } }
+    : {};
+}
+
+/** The later of what two looks at the same thread found. */
+function laterComment(
+  a: GameThreadState["lastComment"],
+  b: GameThreadState["lastComment"],
+): Pick<GameThreadState, "lastComment"> {
+  const last = a && b ? (b.createdAt >= a.createdAt ? b : a) : (a ?? b);
+  return last ? { lastComment: last } : {};
 }
 
 /** Can the next kind 1 turn answer this post, in the thread of `rootEventId`? */
@@ -559,16 +586,20 @@ function mergeThreadStates(
     return { ...kept, lastEventByAuthor };
   }
 
+  const lastComment = laterComment(cached.lastComment, fromRelays.lastComment);
+
   // Prefer relay state if it has at least as recent a post, otherwise keep cached latest
   if (fromRelays.lastCreatedAt >= cached.lastCreatedAt) {
     return {
       ...fromRelays,
+      ...lastComment,
       postCount: Math.max(fromRelays.postCount, cached.postCount),
       lastEventByAuthor,
     };
   }
   return {
     ...cached,
+    ...lastComment,
     rootEventId: fromRelays.rootEventId || cached.rootEventId,
     rootAuthor: fromRelays.rootAuthor || cached.rootAuthor,
     postCount: Math.max(fromRelays.postCount, cached.postCount),
@@ -607,6 +638,53 @@ export async function fetchGameThread(
   return (await lookForThread(context)).thread;
 }
 
+/** The players' comments that name this game. */
+const commentsOf = (gameAddress: string, authors: string[], limit: number): NDKFilter => ({
+  kinds: [COMMENT_KIND as number],
+  authors,
+  "#q": [gameAddress],
+  limit,
+});
+
+/**
+ * Tags for the players' next comment in a thread: on their latest one that was
+ * found, or on the post that started it.
+ */
+function buildCommentTags(options: {
+  thread: GameThreadState;
+  gameAddress?: string;
+  recipientPubkey?: string;
+  selfPubkey?: string;
+  text: string;
+  relayHintFor: (pubkey: string) => string | undefined;
+}): string[][] {
+  const { thread, recipientPubkey, ...rest } = options;
+  const { rootEventId, rootAuthor, lastComment, relayHint } = thread;
+  const known = HEX_64_RE.test(rootAuthor) ? [rootAuthor.toLowerCase()] : [];
+  return buildThreadReplyTags({
+    ...rest,
+    comments: true,
+    fallbackHint: relayHint,
+    parent: lastComment
+      ? {
+          id: lastComment.eventId,
+          pubkey: lastComment.author,
+          tags: [
+            ["E", rootEventId, relayHint ?? "", ...known],
+            ["K", String(NOTE_KIND)],
+            ...known.map((pk) => ["P", pk]),
+            ...(recipientPubkey ? [["p", recipientPubkey]] : []),
+          ],
+        }
+      : {
+          id: rootEventId,
+          pubkey: rootAuthor,
+          relay: relayHint,
+          tags: recipientPubkey ? [["p", recipientPubkey]] : [],
+        },
+  });
+}
+
 /**
  * `thorough` waits for every relay: before posting, so a slow one holding the
  * thread doesn't lead to a second thread. `sure` is false when nothing was found
@@ -627,9 +705,16 @@ async function lookForThread(
   try {
     const relayUrls = await getDiscoveryRelayUrls(authors);
     const filter = { kinds: THREAD_KINDS, authors, "#a": [gameAddress], limit: 50 };
-    const { events, sure } = thorough
-      ? await askEveryRelay(filter, relayUrls)
-      : { events: await fetchEvents(filter, { relayUrls, timeoutMs: 5000 }), sure: false };
+    const look = async (f: NDKFilter) =>
+      thorough
+        ? askEveryRelay(f, relayUrls)
+        : { events: await fetchEvents(f, { relayUrls, timeoutMs: 5000 }), sure: false };
+    const [named, comments] = await Promise.all([
+      look(filter),
+      context.comments ? look(commentsOf(gameAddress, authors, 50)) : null,
+    ]);
+    const events = [...named.events, ...(comments?.events ?? [])];
+    const sure = named.sure && (comments?.sure ?? true);
 
     const fromRelays = resolveGameThreadFromEvents(
       events.filter(isThreadPost).map((ev) => ({
@@ -678,6 +763,8 @@ export async function publishShareMessage(options: {
   replyTo?: string;
   gameContext?: GameThreadContext;
   gameThread?: GameThreadState | null;
+  /** Always a kind 1 post, so it alerts them in every app. */
+  nudge?: boolean;
   /** Images already linked in `text`, each described with a NIP-92 imeta tag. */
   media?: MediaAttachment | MediaAttachment[] | null;
 }): Promise<{
@@ -706,17 +793,43 @@ export async function publishShareMessage(options: {
     let activeThread = gameThread ?? null;
     if (!activeThread && gameContext) {
       activeThread = await threadToPostIn(gameContext);
+    } else if (gameContext?.comments && !options.nudge) {
+      // Their last comment may have gone out after the move it's about, so look
+      // again: answering an older one splits the thread in other apps.
+      activeThread = (await fetchGameThread(gameContext)) ?? activeThread;
     }
 
-    const tags = buildGameThreadTags({
-      gameAddress,
-      recipientPubkey,
-      thread: activeThread,
-      selfPubkey,
-      text,
-      relayHintFor: await writeRelayHints([activeThread?.rootAuthor, activeThread?.lastAuthor]),
-    });
-    const event = createEvent(1, text, withMedia(tags));
+    // The first post is always kind 1: a comment needs something to answer.
+    const comment = Boolean(gameContext?.comments && activeThread && !options.nudge);
+    const relayHintFor = await writeRelayHints([
+      activeThread?.rootAuthor,
+      comment ? activeThread?.lastComment?.author : activeThread?.lastAuthor,
+    ]);
+    // In a game that uses comments, a nudge answers the first post, and nothing
+    // stacks on it.
+    const answered =
+      activeThread && gameContext?.comments && options.nudge
+        ? { ...activeThread, lastEventId: activeThread.rootEventId }
+        : activeThread;
+    const tags =
+      comment && activeThread
+        ? buildCommentTags({
+            thread: activeThread,
+            gameAddress,
+            recipientPubkey,
+            selfPubkey,
+            text,
+            relayHintFor,
+          })
+        : buildGameThreadTags({
+            gameAddress,
+            recipientPubkey,
+            thread: answered,
+            selfPubkey,
+            text,
+            relayHintFor,
+          });
+    const event = createEvent(comment ? COMMENT_KIND : NOTE_KIND, text, withMedia(tags));
     const confirmedRelays = await publishEvent(event, {
       additionalRelays: recipientReadRelays,
     });
@@ -735,9 +848,9 @@ export async function publishShareMessage(options: {
       updatedThread = activeThread
         ? {
             ...activeThread,
-            lastEventId: event.id,
-            lastAuthor: author,
-            lastCreatedAt: createdAt,
+            ...(comment
+              ? { lastComment: { eventId: event.id, author, createdAt } }
+              : { lastEventId: event.id, lastAuthor: author, lastCreatedAt: createdAt }),
             postCount: activeThread.postCount + 1,
             relayHint,
             lastEventByAuthor: nextByAuthor,
@@ -915,8 +1028,16 @@ export async function fetchGameThreadPosts(
       fetchEvents({ kinds: [COMMENT_KIND], "#E": rootIds, limit: 200 } as NDKFilter, opts),
     ]).then((found) => found.flat());
 
+  const findGamePosts = async () =>
+    (
+      await Promise.all([
+        fetchEvents(gameFilter, opts),
+        context.comments ? fetchEvents(commentsOf(gameAddress, authors, 100), opts) : [],
+      ])
+    ).flat();
+
   const [firstPosts, threadPosts] = await Promise.all([
-    fetchEvents(gameFilter, opts),
+    findGamePosts(),
     thread?.rootEventId
       ? fetchRootAndReplies(thread.rootEventId)
       : Promise.resolve([]),
@@ -1005,6 +1126,8 @@ export async function fetchGameThreadPosts(
     );
     const { rootEventId } = resolved;
     const last = playerPosts.filter((p) => continuesThread(p, rootEventId)).pop();
+    const { lastComment } = lastCommentIn(playerPosts, rootEventId);
+    resolved = { ...resolved, ...laterComment(resolved.lastComment, lastComment) };
     if (last && last.created_at >= resolved.lastCreatedAt) {
       resolved = {
         ...resolved,
@@ -1060,6 +1183,8 @@ export async function publishThreadReply(options: {
   parent: ThreadEventRef;
   gameId?: string;
   gameAddress?: string;
+  /** The game's moves are posted as comments. */
+  comments?: boolean;
   /** Images already linked in `text`. */
   media?: MediaAttachment[];
 }): Promise<{ eventId?: string; relays: string[]; tags: string[][] }> {
@@ -1076,6 +1201,7 @@ export async function publishThreadReply(options: {
     selfPubkey: self,
     text,
     gameAddress,
+    comments: options.comments,
     relayHintFor,
     fallbackHint: cached?.relayHint,
   });
@@ -1088,7 +1214,7 @@ export async function publishThreadReply(options: {
     await Promise.all(recipients.slice(0, 5).map((pk) => fetchUserReadRelays(pk).catch(() => [])))
   ).flat();
 
-  const event = createEvent(threadPostKind(parent.tags), text, tags);
+  const event = createEvent(threadPostKind(tags), text, tags);
   const confirmed = await publishEvent(event, { additionalRelays: readRelays });
   const relays = Array.from(confirmed).map((r) => r.url);
 
@@ -1123,6 +1249,9 @@ export async function publishThreadReply(options: {
     saveGameThreadCache(gameId, {
       ...thread,
       ...last,
+      ...(isComment(tags) && root.id === thread.rootEventId
+        ? { lastComment: { eventId: event.id, author, createdAt } }
+        : cached?.lastComment && { lastComment: cached.lastComment }),
       postCount: (cached?.postCount || 0) + 1,
       relayHint: cached?.relayHint || (isRelayHint(relays[0]) ? relays[0] : undefined),
       lastEventByAuthor: nextByAuthor,

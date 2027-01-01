@@ -13,7 +13,7 @@ interface Ev {
 
 /** One relay keeping the newest copy, shared by every device. */
 const relay = { event: null as Ev | null, subs: new Set<(e: Ev) => void>(), live: true, sent: 0 };
-const signer = { refuses: false, asked: 0 };
+const signer = { refuses: false, silent: false, asked: 0 };
 let online = true;
 /** The relays that answer when asked what they hold. */
 let answering = ["one", "two"];
@@ -40,6 +40,7 @@ vi.mock("../../src/nostr/client", () => ({
     relay.subs.add(cb);
     return { unsubscribe: () => void relay.subs.delete(cb) };
   },
+  signWithTimeout: async () => {},
   publishEvent: async (event: Ev) => {
     if (!online) throw new Error("offline");
     event.id = `sent-${++relay.sent}`;
@@ -55,11 +56,14 @@ vi.mock("../../src/nostr/encryption", () => ({
   encryptMessage: async (_pk: string, text: string) => `${++nonce}|${text}`,
   decryptMessage: async (_pk: string, text: string) => {
     signer.asked++;
-    if (signer.refuses) throw new Error("denied");
+    if (signer.refuses) throw new Error(signer.silent ? "Signer didn't respond (decrypt)" : "denied");
     return text.slice(text.indexOf("|") + 1);
   },
 }));
-vi.mock("../../src/nostr/signerCheck", () => ({ signerConfirmed: async () => true }));
+vi.mock("../../src/nostr/signerCheck", async (original) => ({
+  ...(await original<typeof import("../../src/nostr/signerCheck")>()),
+  signerConfirmed: async () => true,
+}));
 
 /** A tab: its own copy of the app, on a device's storage. */
 async function openTab(storage = new Map<string, string>()) {
@@ -109,7 +113,7 @@ beforeEach(() => {
   vi.stubGlobal("setTimeout", (fn: () => void, ms?: number) => fakeTimeout(onThisDevice(fn), ms));
   Object.assign(relay, { event: null, live: true, sent: 0 });
   relay.subs.clear();
-  Object.assign(signer, { refuses: false, asked: 0 });
+  Object.assign(signer, { refuses: false, silent: false, asked: 0 });
   online = true;
   answering = ["one", "two"];
   vi.stubGlobal("localStorage", {
@@ -242,6 +246,39 @@ describe("prize sync", () => {
     const fresh = await openTab();
     await fresh.start();
     expect(Object.keys(fresh.store.getPrizeLedger().games).sort()).toEqual(["mine", "rita"]);
+  });
+
+  it("asks about a copy the signer said no to once, not on every visit", async () => {
+    const desktop = await openTab();
+    await desktop.start();
+    desktop.play("rita", "easy");
+    await settle();
+
+    Object.assign(signer, { refuses: true, asked: 0 });
+    const phone = new Map<string, string>([[KEY, desktop.storage.get(KEY)!]]);
+    for (let visit = 0; visit < 3; visit++) {
+      const tab = await openTab(phone);
+      await tab.start();
+      expect(tab.store.isPrizeSyncBlocked()).toBe(true);
+    }
+    expect(signer.asked).toBe(1);
+    signer.refuses = false;
+    const tab = await openTab(phone);
+    await tab.start();
+    await tab.sync();
+    expect(tab.store.isPrizeSyncBlocked()).toBe(false);
+  });
+
+  it("asks again on the next visit when the signer never answered", async () => {
+    const desktop = await openTab();
+    await desktop.start();
+    desktop.play("rita", "easy");
+    await settle();
+
+    Object.assign(signer, { refuses: true, silent: true, asked: 0 });
+    const phone = new Map<string, string>([[KEY, desktop.storage.get(KEY)!]]);
+    for (let visit = 0; visit < 2; visit++) await (await openTab(phone)).start();
+    expect(signer.asked).toBe(2);
   });
 
   it("doesn't publish while the relays can't say what they hold", async () => {

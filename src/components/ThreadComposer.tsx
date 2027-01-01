@@ -441,6 +441,8 @@ export default function ThreadComposer({
         return;
       }
       writeStorage(LAST_SENT_PREFIX + draftKey, withAttachments(body, [], quote));
+      // Here too: once closed, this composer won't save its emptied text.
+      writeStorage(DRAFT_PREFIX + draftKey, "");
       removeStagedImages(draftKey, staged.map((i) => i.id));
       setText("");
       setQuote(null);

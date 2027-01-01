@@ -7,7 +7,7 @@
  */
 import { whileBusy } from "../utils/busy";
 import { NDKEvent, type NDKSigner } from "@nostr-dev-kit/ndk";
-import { getNDK } from "./client";
+import { getNDK, signWithTimeout } from "./client";
 
 export const DEFAULT_BLOSSOM_SERVER = "https://blossom.band";
 /** Tried when the default server refuses an image or can't be reached. */
@@ -89,7 +89,7 @@ async function signAuth(
   event.content = template.content;
   event.created_at = template.created_at;
   event.tags = template.tags;
-  await event.sign(signer);
+  await signWithTimeout(event, signer);
   return `Nostr ${btoa(asciiJson(event.rawEvent()))}`;
 }
 

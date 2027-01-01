@@ -198,6 +198,14 @@ const reconnecting = new Map<WalletKind, Promise<boolean>>();
  */
 let walletSessionGeneration = 0;
 
+/** Whether this is still the same sign-in, for use after waiting on something. */
+function sessionCheck(pubkey: string | undefined): () => boolean {
+  const generation = walletSessionGeneration;
+  return () =>
+    generation === walletSessionGeneration && getCurrentUser()?.pubkey === pubkey;
+}
+const SESSION_ENDED = "You signed out before the wallet was ready.";
+
 function ensureSparkWalletInStore(pubkey: string): Wallet {
   const state = getWalletStoreState();
   // Remove any Spark wallets owned by a different account
@@ -294,7 +302,10 @@ function syncSparkStateToStore(): void {
   }
   setWalletStableBalanceActive(Boolean(sparkState.stableBalanceActive));
   if (sparkState.syncFailed !== undefined && sparkState.initialized) {
-    setWalletUnreachable(sparkState.syncFailed && getWalletStoreState().balance === null);
+    const failed = sparkState.syncFailed && sparkState.balance === null;
+    // One remembered from before isn't what they have now.
+    if (failed && getWalletStoreState().balance !== null) setWalletBalance(null);
+    setWalletUnreachable(failed);
   }
 }
 
@@ -318,7 +329,9 @@ function showUnreachableWallet(pubkey: string): void {
   } else if (active.kind === WalletKind.SPARK ? isSparkInitialized() : isNwcConnected()) {
     return;
   }
-  if (getWalletStoreState().balance === null) setWalletUnreachable(true);
+  // A balance remembered from before would look like the current one.
+  setWalletBalance(null);
+  setWalletUnreachable(true);
 }
 
 function syncNwcStateToStore(): void {
@@ -402,12 +415,17 @@ export async function connectNwc(
       );
     }
 
-    const nwcState = await connectNwcWallet(parsed.rawUri);
+    const sameSession = sessionCheck(currentUser.pubkey);
+    const nwcState = await connectNwcWallet(parsed.rawUri, { shouldCommit: sameSession });
     const saved = await keepNwcUri(
       currentUser.pubkey,
       parsed.rawUri,
       options?.ciphertext,
     );
+    if (!sameSession()) {
+      unsavedNwc = null;
+      throw new Error(SESSION_ENDED);
+    }
 
     const wallet = ensureNwcWalletInStore(
       currentUser.pubkey,
@@ -450,10 +468,12 @@ export async function connectWallet(
         if (!getBreezApiKey()) {
           throw new Error("Breez API key not configured");
         }
+        const sameSession = sessionCheck(currentUser.pubkey);
         const connected = await connectSparkWallet(
           currentUser.pubkey,
           getBreezApiKey(),
         );
+        if (!sameSession()) throw new Error(SESSION_ENDED);
         if (!connected) {
           throw new Error("Failed to connect Spark wallet");
         }
@@ -468,11 +488,12 @@ export async function connectWallet(
         if (!currentUser?.pubkey) {
           throw new Error("Must be logged in to connect NWC wallet");
         }
+        const sameSession = sessionCheck(currentUser.pubkey);
         const savedUri = await currentNwcUri(currentUser.pubkey);
         if (!savedUri) {
           throw new Error("No saved NWC connection string found in browser");
         }
-        const nwcState = await connectNwcWallet(savedUri);
+        const nwcState = await connectNwcWallet(savedUri, { shouldCommit: sameSession });
         wallet = ensureNwcWalletInStore(
           currentUser.pubkey,
           nwcState,
@@ -677,10 +698,11 @@ async function reconnectWallet(wallet: Wallet): Promise<boolean> {
           const currentUser = getCurrentUser();
           const ownerPubkey = currentUser?.pubkey || wallet.data?.pubkey;
           if (ownerPubkey) {
+            const sameSession = sessionCheck(currentUser?.pubkey);
             try {
               const savedUri = await currentNwcUri(ownerPubkey);
               if (!savedUri) return false;
-              await connectNwcWallet(savedUri);
+              await connectNwcWallet(savedUri, { shouldCommit: sameSession });
               return true;
             } catch (error) {
               console.warn("[WalletManager] NWC reconnect failed:", error);
@@ -817,6 +839,18 @@ export async function sendPayment(
   }
 }
 
+/** What to pay as an invoice: a Lightning address is asked for one first. */
+async function toInvoice(
+  target: string,
+  metadata?: { amount?: number; comment?: string },
+): Promise<string> {
+  if (!isLightningAddress(target)) return target;
+  if (!metadata?.amount) {
+    throw new Error("Amount is required for Lightning address payments");
+  }
+  return getInvoiceFromLightningAddress(target, metadata.amount, metadata.comment);
+}
+
 async function sendWithWallet(
   invoice: string,
   metadata?: {
@@ -834,6 +868,7 @@ async function sendWithWallet(
   unconfirmed?: boolean;
 }> {
   const wallet = getActiveWallet();
+  const sameSession = sessionCheck(getCurrentUser()?.pubkey);
 
   // Bitcoin Connect if no embedded wallet, then the one in Sidecar or Coaster
   if (!wallet) {
@@ -844,23 +879,9 @@ async function sendWithWallet(
         : null;
     if (payInvoice) {
       try {
-        let bolt11Invoice = invoice;
-
-        // If it's a lightning address, we need to resolve it to an invoice first
-        if (isLightningAddress(invoice)) {
-          if (!metadata?.amount) {
-            throw new Error(
-              "Amount is required for Lightning address payments",
-            );
-          }
-          bolt11Invoice = await getInvoiceFromLightningAddress(
-            invoice,
-            metadata.amount,
-            metadata?.comment,
-          );
-        }
-
-        const result = await payInvoice(bolt11Invoice);
+        const bolt11 = await toInvoice(invoice, metadata);
+        if (!sameSession()) throw new Error(SESSION_ENDED);
+        const result = await payInvoice(bolt11);
         // The extension may ask before sharing a balance; the zap is done.
         if (payInvoice === payWithExtension) void refreshBalance();
         else await refreshBalance();
@@ -877,11 +898,16 @@ async function sendWithWallet(
     setWalletLoading(true);
 
     const connected = await ensureWalletConnected(wallet);
+    if (!sameSession()) throw new Error(SESSION_ENDED);
     if (!connected) {
-      // Fall back to BitcoinConnect if available
-      if (isBitcoinConnectEnabled()) {
-        const result = await payWithBitcoinConnect(invoice);
-        return { success: true, preimage: result.preimage };
+      // Fall back to BitcoinConnect if available. It only pays invoices.
+      if (isBitcoinConnectEnabled() && !metadata?.usdbAmount) {
+        const bolt11 = await toInvoice(invoice, metadata);
+        if (!sameSession()) throw new Error(SESSION_ENDED);
+        if (/^(lightning:)?lnbc/i.test(bolt11.trim())) {
+          const result = await payWithBitcoinConnect(bolt11);
+          return { success: true, preimage: result.preimage };
+        }
       }
       throw new Error("Wallet not connected");
     }
@@ -911,20 +937,9 @@ async function sendWithWallet(
       }
 
       case WalletKind.NWC: {
-        let bolt11Invoice = invoice;
-        if (isLightningAddress(invoice)) {
-          if (!metadata?.amount) {
-            throw new Error(
-              "Amount is required for Lightning address payments",
-            );
-          }
-          bolt11Invoice = await getInvoiceFromLightningAddress(
-            invoice,
-            metadata.amount,
-            metadata?.comment,
-          );
-        }
-        const result = await payNwcInvoice(bolt11Invoice);
+        const bolt11 = await toInvoice(invoice, metadata);
+        if (!sameSession()) throw new Error(SESSION_ENDED);
+        const result = await payNwcInvoice(bolt11);
         preimage = result.preimage;
         break;
       }
@@ -1566,6 +1581,7 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
             restoreRefused = true;
             return false;
           }
+          if (!stillValid()) return false;
           console.warn("[WalletManager] Local Spark auto-restore failed:", e);
         }
       }
@@ -1594,6 +1610,7 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
             restoreRefused = true;
             return false;
           }
+          if (!stillValid()) return false;
           console.warn("[WalletManager] Local NWC auto-restore failed:", e);
         }
       }
@@ -1621,6 +1638,11 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
           // attached and will update state as soon as the wallet responds.
           return false;
         } catch (e) {
+          if (!stillValid()) return false;
+          if (e instanceof SignerReadError) {
+            restoreRefused = true;
+            return false;
+          }
           console.warn(
             "[WalletManager] Bitcoin Connect auto-restore failed:",
             e,
@@ -1656,6 +1678,10 @@ export async function restoreWalletForUser(pubkey: string): Promise<boolean> {
           throw e;
         }
         await keepNwcUri(pubkey, candidate.uri, candidate.ciphertext);
+        if (!stillValid()) {
+          unsavedNwc = null;
+          return false;
+        }
         ensureNwcWalletInStore(pubkey, nwcState, candidate.uri, candidate.walletName);
         setWalletPreference(pubkey, "nwc");
         syncNwcStateToStore();
@@ -1874,15 +1900,16 @@ async function getInvoiceFromLightningAddress(
 /**
  * Decode bech32 LNURL to URL
  */
-function decodeLnurl(lnurl: string): string {
+export function decodeLnurl(lnurl: string): string {
   const ALPHABET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
 
-  const lnurlLower = lnurl.toLowerCase();
+  const lnurlLower = lnurl.trim().toLowerCase().replace(/^lightning:/, "");
   if (!lnurlLower.startsWith("lnurl")) {
     throw new Error("Invalid LNURL");
   }
 
-  const data = lnurlLower.slice(lnurlLower.indexOf("1") + 1);
+  // The last six characters are a checksum, not part of the address.
+  const data = lnurlLower.slice(lnurlLower.indexOf("1") + 1, -6);
   const bytes: number[] = [];
 
   for (const char of data) {
@@ -1904,7 +1931,9 @@ function decodeLnurl(lnurl: string): string {
     }
   }
 
-  return new TextDecoder().decode(new Uint8Array(result));
+  const url = new TextDecoder().decode(new Uint8Array(result));
+  if (!url.startsWith("https://")) throw new Error("Invalid LNURL");
+  return url;
 }
 
 // Re-export useful functions

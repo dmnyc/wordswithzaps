@@ -75,6 +75,11 @@
     transition: transform 0.15s;
 }
 
+.practice-fold {
+    flex: 1;
+    min-width: 0;
+}
+
 .practice-collapse.open svg {
     transform: rotate(180deg);
 }
