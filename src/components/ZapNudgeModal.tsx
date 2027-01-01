@@ -64,6 +64,10 @@ interface ZapNudgeModalProps {
   /** The move image, drawn on this device and not uploaded until confirm. */
   moveImage?: { src: string; alt: string } | null;
   moveImageStatus: ImageStatus;
+  /** A challenge: its image is in the post unless taken out. */
+  startWithImage?: boolean;
+  /** A big move: invites the player to add its snapshot. */
+  offerImage?: boolean;
   /** Draws the image when its status is "off". */
   onDrawMoveImage?: () => void;
   gameThread?: GameThreadState | null;
@@ -145,6 +149,8 @@ export function ZapNudgeModal({
   mentionNames,
   moveImage,
   moveImageStatus,
+  startWithImage = false,
+  offerImage = false,
   onDrawMoveImage,
   gameThread,
   onConfirm,
@@ -159,8 +165,7 @@ export function ZapNudgeModal({
   const [shareMode, setShareMode] = useState<ShareMode>(() =>
     savedTurnShareMode(myPubkey, opponentPubkey),
   );
-  // For this post only: the next turn starts with its snapshot.
-  const [includeImage, setIncludeImage] = useState(true);
+  const [includeImage, setIncludeImage] = useState(startWithImage);
   // Anonymous players have no wallet and can't set one up.
   const offersZap = !zapsDisabled && (walletConnected || Boolean(onOpenWalletSettings));
   const canZap = offersZap && !opponentNoZaps;
@@ -190,9 +195,9 @@ export function ZapNudgeModal({
       setSelectedAmount(zap.amount);
       setCustomAmount(zap.custom);
       setShareMode(savedTurnShareMode(myPubkey, opponentPubkey));
-      setIncludeImage(true);
+      setIncludeImage(startWithImage);
     }
-  }, [open, myPubkey, opponentPubkey]);
+  }, [open, myPubkey, opponentPubkey, startWithImage]);
 
   const fallbackZapMemo = word
     ? `Played ${word} for ${points} point${points === 1 ? "" : "s"} in #WordsWithZaps — your turn!`
@@ -249,7 +254,11 @@ export function ZapNudgeModal({
   const imageReady = moveImageStatus === "ready" && Boolean(moveImage);
   const withImage = hasShare && imageReady && includeImage;
   const waitingForImage = hasShare && includeImage && moveImageStatus === "drawing";
-  const canChooseImage = imageReady || (moveImageStatus === "off" && Boolean(onDrawMoveImage));
+  const offering = offerImage && !includeImage;
+  const canChooseImage =
+    imageReady ||
+    (moveImageStatus === "off" && Boolean(onDrawMoveImage)) ||
+    (moveImageStatus === "drawing" && offering);
   const chooseImage = (include: boolean) => {
     setIncludeImage(include);
     if (include && moveImageStatus === "off") onDrawMoveImage?.();
@@ -435,18 +444,23 @@ export function ZapNudgeModal({
                 mentionNames={mentionNames}
                 image={withImage ? moveImage : null}
                 onImageToggle={canChooseImage ? chooseImage : undefined}
+                imageOffer={
+                  offering
+                    ? { title: `${points} points!`, src: imageReady ? moveImage?.src : undefined }
+                    : undefined
+                }
                 uploading={isSubmitting}
                 gameLink={gameLink}
               />
-              {moveImageStatus === "drawing" && (
+              {includeImage && moveImageStatus === "drawing" && (
                 <p className="zap-image-note">Taking the snapshot…</p>
               )}
-              {moveImageStatus === "failed" && (
+              {includeImage && moveImageStatus === "failed" && (
                 <p className="zap-image-note">
                   The snapshot couldn&apos;t be drawn, so this post is text only.
                 </p>
               )}
-              {moveImageStatus === "blocked" && (
+              {includeImage && moveImageStatus === "blocked" && (
                 <p className="zap-image-note">
                   Your browser&apos;s fingerprinting protection blocks the snapshot, so this
                   post is text only.

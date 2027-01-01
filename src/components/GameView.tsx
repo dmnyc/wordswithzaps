@@ -110,7 +110,7 @@ import BonusWordCelebration from "./BonusWordCelebration";
 import ZapSquareCelebration, { ZAP_SQUARE_CELEBRATION_MS } from "./ZapSquareCelebration";
 import Modal from "./Modal";
 import { ZTileLoader } from "./ZTileLoader";
-import { isBigMove, moveHighlights, type MoveHighlights } from "../utils/achievements";
+import { isBigMove, isHighScore, moveHighlights, type MoveHighlights } from "../utils/achievements";
 import { playSound } from "../sounds/player";
 import { useSoundOnShow } from "../sounds/useSoundOnShow";
 import { nip19 } from "nostr-tools";
@@ -190,6 +190,10 @@ const DEV_ZAP_EXCHANGE: GameZapExchange = {
   mine: { sats: 2100, count: 7 },
   theirs: { sats: 2110, count: 5 },
 };
+
+/** A turn with enough points to offer its snapshot. */
+const isBigScore = (turn: { points: number; placed?: { x: number; y: number }[] }) =>
+  isHighScore(turn.points, (turn.placed ?? []).map(({ x, y }) => `${x},${y}`));
 
 /** The bonus words already on the board, for the move image. */
 const boardBonusMoves = (history: MoveHistory[]): BoardBonusMove[] =>
@@ -1426,7 +1430,10 @@ export function GameView({
       setMoveImageStatus("none");
       return;
     }
-    if (!getMoveCardsEnabled() && moveImageAskedFor !== summary) {
+    // Drawn ahead for a challenge, which starts with it, and a big move, which
+    // offers it. Other turns draw theirs only when asked.
+    const ahead = getMoveCardsEnabled() && (challenge || isBigScore(summary));
+    if (!ahead && moveImageAskedFor !== summary) {
       setMoveImage(null);
       setMoveImageStatus("off");
       return;
@@ -2974,6 +2981,8 @@ export function GameView({
           mentionNames={opponentPubkey ? { [opponentPubkey]: opponentLabel } : undefined}
           moveImage={moveImage}
           moveImageStatus={moveImageStatus}
+          startWithImage={Boolean(pendingMoveSummary.isFirstMove) && getMoveCardsEnabled()}
+          offerImage={isBigScore(pendingMoveSummary) && getMoveCardsEnabled()}
           onDrawMoveImage={() => setMoveImageAskedFor(pendingMoveSummary)}
           gameThread={gameThread}
           onConfirm={handleConfirmPlay}
