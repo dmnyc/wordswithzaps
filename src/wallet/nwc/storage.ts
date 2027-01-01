@@ -8,6 +8,7 @@
  */
 
 import {
+  encryptOwnSecret,
   getEncryptionProvider,
   hasNip44Support,
 } from "../../nostr/encryption";
@@ -48,8 +49,7 @@ export async function saveNwcUri(pubkey: string, uri: string): Promise<boolean> 
 
   if (targetPubkey && hasNip44Support()) {
     try {
-      const provider = getEncryptionProvider();
-      const ciphertext = await provider.encrypt(targetPubkey, cleaned);
+      const ciphertext = await encryptOwnSecret(targetPubkey, cleaned);
       saveNwcCiphertext(pubkey, ciphertext);
       return true;
     } catch (error) {

@@ -25,11 +25,12 @@ import {
   getCurrentUser,
   mergeRelayUrls,
   publishEvent,
+  signWithTimeout,
   subscribeToEvents,
 } from "../nostr/client";
 import { decryptMessage, encryptMessage, hasNip44Support } from "../nostr/encryption";
 import { ENOUGH_ANSWERS } from "../nostr/relayAnswers";
-import { signerConfirmed } from "../nostr/signerCheck";
+import { signerConfirmed, signerSaidNo } from "../nostr/signerCheck";
 import { DEFAULT_RELAYS } from "../types/nostr";
 import {
   emptyLedger,
@@ -151,6 +152,10 @@ interface SyncRecord {
   readAt?: number;
   /** Changes meant for the relays haven't reached them yet. */
   unsent?: boolean;
+  /** The copy the player said no to opening, so each visit doesn't ask again. */
+  refusedId?: string;
+  /** They said no to sending. Asked again with the next result. */
+  sendRefused?: boolean;
 }
 
 function loadSync(pubkey: string): SyncRecord {
@@ -289,6 +294,7 @@ async function readCopy(f: Follow, copy: RelayCopy, asked: boolean): Promise<voi
     setBlocked(f, false);
   } catch (err) {
     console.warn("[Prizes] Couldn't read the relay ledger:", err);
+    if (signerSaidNo(err)) saveSync(f.pubkey, { refusedId: copy.id });
     if (_follow === f) setBlocked(f, true);
   }
 }
@@ -301,9 +307,14 @@ async function readUnread(f: Follow, asked = false): Promise<void> {
   while (f.reading) await f.reading;
   const copy = f.unread;
   if (_follow !== f || !copy || (!asked && (f.blocked || isHidden()))) return;
-  if (isKnown(loadSync(f.pubkey), copy.id)) {
+  const record = loadSync(f.pubkey);
+  if (isKnown(record, copy.id)) {
     // Another tab read it first.
     noteCopy(f, copy);
+    return;
+  }
+  if (!asked && copy.id && record.refusedId === copy.id) {
+    setBlocked(f, true);
     return;
   }
   f.reading = readCopy(f, copy, asked).finally(() => {
@@ -354,7 +365,7 @@ function followRelays(f: Follow): void {
 
 /** Once everything the relays hold is merged, send what they don't have. */
 function sendMissing(f: Follow): void {
-  if (_follow !== f || !f.known || f.unread) return;
+  if (_follow !== f || !f.known || f.unread || loadSync(f.pubkey).sendRefused) return;
   const none = f.copyAt === 0 && Object.keys(_ledger.games).length > 0;
   if (none || loadSync(f.pubkey).unsent) schedulePublish();
 }
@@ -366,6 +377,8 @@ export async function syncPrizeLedger(): Promise<void> {
   try {
     await checkRelays(f);
     await readUnread(f, true);
+    saveSync(f.pubkey, { sendRefused: false });
+    sendMissing(f);
   } catch (err) {
     console.warn("[Prizes] Couldn't sync the ledger:", err);
   }
@@ -387,7 +400,16 @@ async function publishNow(): Promise<void> {
     console.warn("[Prizes] The ledger is too big to encrypt; keeping it on this device only.");
     return;
   }
-  const content = await encryptMessage(pubkey, encoded);
+  /** What the player said no to isn't asked again on the next visit. */
+  const ask = async <T>(request: Promise<T>): Promise<T> => {
+    try {
+      return await request;
+    } catch (err) {
+      if (signerSaidNo(err)) saveSync(pubkey, { sendRefused: true });
+      throw err;
+    }
+  };
+  const content = await ask(encryptMessage(pubkey, encoded));
   if (_follow !== f || f.unread) return;
   const event = createEvent(KIND_APP_DATA, content, [
     ["d", D_TAG],
@@ -397,6 +419,7 @@ async function publishNow(): Promise<void> {
   event.created_at = Math.max(Math.floor(Date.now() / 1000), _lastCreatedAt + 1);
   _lastCreatedAt = event.created_at;
   f.sentContent = content;
+  await ask(signWithTimeout(event));
   await publishEvent(event);
   f.copyAt = Math.max(f.copyAt, event.created_at);
   // A change made while this was going out has its own publish waiting.
@@ -405,7 +428,7 @@ async function publishNow(): Promise<void> {
 }
 
 function schedulePublish(): void {
-  if (_pubkey) saveSync(_pubkey, { unsent: true });
+  if (_pubkey) saveSync(_pubkey, { unsent: true, sendRefused: false });
   if (_publishTimer) clearTimeout(_publishTimer);
   _publishTimer = null;
   if (_held) return;
@@ -430,7 +453,9 @@ function schedulePublish(): void {
 /** Hold publishing while many games are counted, then send them together. */
 export function holdPrizePublish(held: boolean): void {
   _held = held;
-  if (!held && _pubkey && loadSync(_pubkey).unsent) schedulePublish();
+  if (held || !_pubkey) return;
+  const { unsent, sendRefused } = loadSync(_pubkey);
+  if (unsent && !sendRefused) schedulePublish();
 }
 
 /**

@@ -146,6 +146,7 @@ vi.mock("../../src/wallet/bitcoinConnect", () => ({
 }));
 
 import {
+  connectWallet,
   restoreWalletForUser,
   suspendWalletSession,
   disconnectWallet,
@@ -351,6 +352,43 @@ describe("wallet auto-restore lifecycle", () => {
     expect(restored).toBe(true);
     expect(restoreSparkBackupMock).toHaveBeenCalledTimes(1);
     expect(importSparkMock).toHaveBeenCalledWith(PUBKEY_A);
+  });
+
+  it("doesn't show a remembered balance as the current one when the wallet won't open", async () => {
+    mockState.currentPubkey = PUBKEY_A;
+    mockState.sparkMnemonics.add(PUBKEY_A);
+    await restoreWalletForUser(PUBKEY_A);
+    expect(getWalletStoreState().balance).toBe(1234);
+    mockState.sparkInitialized = false;
+    connectSparkMock.mockRejectedValueOnce(new Error("offline"));
+    await restoreWalletForUser(PUBKEY_A);
+    expect(getWalletStoreState().unreachable).toBe(true);
+    expect(getWalletStoreState().balance).toBeNull();
+  });
+
+  it("leaves no wallet behind when the player signs out while one opens", async () => {
+    mockState.currentPubkey = PUBKEY_A;
+    mockState.sparkMnemonics.add(PUBKEY_A);
+    let opened = () => {};
+    connectSparkMock.mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => (opened = () => resolve(true))),
+    );
+    const connecting = connectWallet(WalletKind.SPARK);
+    await suspendWalletSession(PUBKEY_A);
+    mockState.currentPubkey = PUBKEY_B;
+    opened();
+    expect((await connecting).success).toBe(false);
+    expect(getWalletStoreState().wallets).toHaveLength(0);
+    expect(getWalletPreference(PUBKEY_B)).toBeNull();
+  });
+
+  it("doesn't go on to another wallet when the signer won't open a Bitcoin Connect one", async () => {
+    const { SignerReadError } = await import("../../src/nostr/signerCheck");
+    mockState.currentPubkey = PUBKEY_A;
+    mockState.bcConfigsByUser.set(PUBKEY_A, true);
+    restoreBcMock.mockRejectedValueOnce(new SignerReadError("declined"));
+    expect(await restoreWalletForUser(PUBKEY_A)).toBe(false);
+    expect(listSparkBackupsMock).not.toHaveBeenCalled();
   });
 
   /** The app's modules as they are right after a page load. */

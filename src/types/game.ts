@@ -96,6 +96,9 @@ export interface ValidationResult {
 export interface OpenGameOptions {
   /** Open the game thread too, scrolled to this post. */
   threadPostId?: string;
+  /** Who wrote it and a relay that has it, to show it elsewhere if the game isn't yours. */
+  threadPostAuthor?: string;
+  threadPostRelay?: string;
 }
 
 /**

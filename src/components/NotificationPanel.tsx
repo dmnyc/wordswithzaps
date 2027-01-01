@@ -92,7 +92,7 @@ export default function NotificationPanel({
   onOpenGame,
   onToggleExpanded,
 }: NotificationPanelProps) {
-  const { notifications: unfiltered, spam: spamUnfiltered, markAllRead } = useNotifications();
+  const { notifications: unfiltered, spam: spamUnfiltered, unreadCount, markAllRead } = useNotifications();
   const { mute, follows } = useSyncExternalStore(subscribeToModeration, getModeration);
   const syncing = useSyncExternalStore(subscribeToNotificationStore, isNotificationsSyncing);
   const [profileFor, setProfileFor] = useState<string | null>(null);
@@ -162,14 +162,21 @@ export default function NotificationPanel({
     });
   };
 
-  // Opening the panel counts as reading everything in it.
+  // Opening the panel counts as reading everything in it, and so does having
+  // it open when something arrives.
   useEffect(() => {
-    const timer = setTimeout(() => {
+    const read = () => {
+      if (document.visibilityState === "hidden") return;
       markAllRead();
       markHandleRead();
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [markAllRead]);
+    };
+    const timer = setTimeout(read, 500);
+    document.addEventListener("visibilitychange", read);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", read);
+    };
+  }, [markAllRead, unreadCount]);
 
   // Word mutes also match the sender's display name, once their profile has
   // loaded (Sidecar prunes these late matches the same way).
@@ -246,6 +253,12 @@ export default function NotificationPanel({
     return p?.displayName || p?.name || shortNpub(pubkey);
   };
 
+  const threadPost = (n: Notification): OpenGameOptions => ({
+    threadPostId: n.eventId,
+    threadPostAuthor: n.fromPubkey,
+    threadPostRelay: n.relay,
+  });
+
   const openGame = (gameId: string, options?: OpenGameOptions) => {
     onOpenGame?.(gameId, options);
     onClose();
@@ -258,7 +271,7 @@ export default function NotificationPanel({
     const target = event.target as HTMLElement;
     if (target.closest("a, button, video, audio, input, textarea")) return;
     if (window.getSelection()?.toString()) return;
-    openGame(n.gameId, { threadPostId: n.eventId });
+    openGame(n.gameId, threadPost(n));
   };
 
   const toggleExpanded = (pubkey: string) =>
@@ -424,7 +437,11 @@ export default function NotificationPanel({
                 <ZapKindBadge kind={zapKindOf({ gameId: n.gameId, pubkey: n.fromPubkey }, opponents)} />
               </span>
             ) : (
-              <span className="notification-item-kind">Posted in your game</span>
+              <span className="notification-item-kind">
+                {games.length > 0 && !(n.gameId && gamesById.has(n.gameId))
+                  ? "Posted in a game thread"
+                  : "Posted in your game"}
+              </span>
             )}
             {itemGame && itemGameLabel && (
               onOpenGame ? (
@@ -504,7 +521,7 @@ export default function NotificationPanel({
                 className="notification-action icon open-thread"
                 aria-label="Open in the game thread"
                 title="Open in the game thread"
-                onClick={() => openGame(n.gameId!, { threadPostId: n.eventId })}
+                onClick={() => openGame(n.gameId!, threadPost(n))}
               >
                 <TbMessages />
               </button>

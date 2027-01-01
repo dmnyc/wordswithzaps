@@ -1,5 +1,5 @@
 import { NDKEvent } from "@nostr-dev-kit/ndk";
-import { getNDK } from "./client";
+import { getNDK, signWithTimeout } from "./client";
 
 const NOSTR_BUILD_UPLOAD_URL = "https://nostr.build/api/v2/upload/files";
 const NIP98_AUTH_KIND = 27235;
@@ -27,7 +27,7 @@ export async function createNip98AuthHeader(
     ["method", method.toUpperCase()],
   ];
 
-  await event.sign();
+  await signWithTimeout(event);
 
   // Get the raw event for serialization
   const rawEvent = event.rawEvent();

@@ -28,6 +28,7 @@ import {
   setBackupConfirmed,
 } from "./storage";
 import type { SparkPayment } from "../../types/wallet";
+import { extractBolt11AmountMsats } from "../zapHistory";
 import { PAYMENT_FAILED, PaymentUnconfirmedError, paymentInHistory } from "../paymentOutcome";
 
 // --- USDB Stable Balance Constants (Spark Mainnet) ---
@@ -465,8 +466,11 @@ function upsertRecentPayment(payment: SparkPayment) {
 async function setupEventListener(): Promise<void> {
   if (!_sdkInstance) return;
 
+  const owner = _sdkInstance;
   const listener = {
     onEvent: (event: SdkEvent) => {
+      // A last word from a wallet that was closed isn't about this one.
+      if (_sdkInstance !== owner) return;
       switch (event.type) {
         case "paymentSucceeded":
         case "paymentPending":
@@ -514,7 +518,8 @@ async function setupEventListener(): Promise<void> {
     },
   };
 
-  _eventListenerId = await _sdkInstance.addEventListener(listener);
+  const id = await owner.addEventListener(listener);
+  if (_sdkInstance === owner) _eventListenerId = id;
 }
 
 /** A full sync the app asked for has finished, payments included. */
@@ -586,9 +591,11 @@ function startFirstSync(): Promise<void> {
  * Internal balance refresh - NEVER use ensureSynced: true (causes 30+ second hangs)
  */
 async function refreshBalanceInternal(): Promise<void> {
-  if (!_sdkInstance) return;
+  const sdk = _sdkInstance;
+  if (!sdk) return;
   try {
-    const info = await _sdkInstance.getInfo({ ensureSynced: false });
+    const info = await sdk.getInfo({ ensureSynced: false });
+    if (_sdkInstance !== sdk) return; // another wallet's by now
     const nextBalance = Number(info.balanceSats ?? 0);
     const usdb = extractUsdbBalance(info.tokenBalances);
 
@@ -609,7 +616,7 @@ async function refreshBalanceInternal(): Promise<void> {
     notifyListeners();
   } catch (error) {
     console.error("[Spark] Failed to refresh balance:", error);
-    if (_hasSynced && _walletBalance === null) {
+    if (_sdkInstance === sdk && _hasSynced && _walletBalance === null) {
       _syncFailed = true;
       notifyListeners();
     }
@@ -620,9 +627,11 @@ async function refreshBalanceInternal(): Promise<void> {
  * Read persisted Spark user settings (e.g., whether USDB Stable Balance is active)
  */
 async function refreshUserSettingsInternal(): Promise<void> {
-  if (!_sdkInstance) return;
+  const sdk = _sdkInstance;
+  if (!sdk) return;
   try {
-    const settings = await _sdkInstance.getUserSettings();
+    const settings = await sdk.getUserSettings();
+    if (_sdkInstance !== sdk) return;
     _stableBalanceActive = settings.stableBalanceActiveLabel === USDB_LABEL;
     notifyListeners();
   } catch (error) {
@@ -664,10 +673,12 @@ function extractLightningAddressString(addr: unknown): string | null {
  * Fetch lightning address from SDK
  */
 async function fetchLightningAddress(): Promise<void> {
-  if (!_sdkInstance) return;
+  const sdk = _sdkInstance;
+  if (!sdk) return;
 
   try {
-    const addr = await _sdkInstance.getLightningAddress();
+    const addr = await sdk.getLightningAddress();
+    if (_sdkInstance !== sdk) return;
     const address = extractLightningAddressString(addr);
     if (address) {
       _lightningAddress = address;
@@ -680,6 +691,21 @@ async function fetchLightningAddress(): Promise<void> {
 }
 
 /**
+ * Goes up when the wallet in use should be left alone by anything that started
+ * before: signing out, disconnecting, or opening another wallet. Opening one
+ * waits on the signer and the network, so it checks this after each wait.
+ */
+let _session = 0;
+/** The wallet being opened. Two that overlapped would leave one running unseen. */
+let _opening: { pubkey: string; walletId: string; promise: Promise<boolean> } | null = null;
+/** The last SDK being shut down: the next one uses the same storage. */
+let _closing: Promise<void> = Promise.resolve();
+
+const assertSession = (session: number): void => {
+  if (session !== _session) throw new Error("The wallet was closed before it opened.");
+};
+
+/**
  * Initialize the Breez SDK (v0.29.x with USDB Stable Balance support) and connect the wallet
  * @param pubkey User's Nostr public key
  * @param mnemonic BIP39 mnemonic
@@ -689,19 +715,39 @@ export async function initializeSdk(
   pubkey: string,
   mnemonic: string,
   apiKey: string,
+  /** When the caller started, if it waited for something first. */
+  startedIn: number = _session,
 ): Promise<boolean> {
+  assertSession(startedIn);
   const walletId = getSparkWalletId(mnemonic);
-  if (_currentPubkey === pubkey && _currentWalletId === walletId && _sdkInstance) {
+  if (_opening?.pubkey === pubkey && _opening.walletId === walletId) return _opening.promise;
+  if (!_opening && _currentPubkey === pubkey && _currentWalletId === walletId && _sdkInstance) {
     console.log("[Spark] SDK already initialized for this wallet");
     return true;
   }
 
+  const session = ++_session;
+  const promise = openSdk(session, pubkey, walletId, mnemonic, apiKey).finally(() => {
+    if (_opening?.promise === promise) _opening = null;
+  });
+  _opening = { pubkey, walletId, promise };
+  return promise;
+}
+
+async function openSdk(
+  session: number,
+  pubkey: string,
+  walletId: string,
+  mnemonic: string,
+  apiKey: string,
+): Promise<boolean> {
   try {
     _sparkLoading = true;
     notifyListeners();
 
-    await disconnectWallet();
+    await closeSdk();
     await initWasm();
+    assertSession(session);
 
     const { defaultConfig, SdkBuilder } =
       await import("@breeztech/breez-sdk-spark/web");
@@ -728,9 +774,12 @@ export async function initializeSdk(
       mnemonic: cleanMnemonic,
     });
     builder = await builder.withDefaultStorage("wordswithzaps-spark");
+    assertSession(session);
     const building = builder.build();
     try {
-      _sdkInstance = await withTimeout(building, 15000, "SDK connect");
+      const sdk = await withTimeout(building, 15000, "SDK connect");
+      assertSession(session);
+      _sdkInstance = sdk;
     } catch (err) {
       // The build keeps going after the timeout; shut it down if it finishes
       // so it doesn't run on unreferenced.
@@ -749,6 +798,7 @@ export async function initializeSdk(
       refreshUserSettingsInternal(),
       refreshBalanceInternal(),
     ]);
+    assertSession(session);
 
     _walletInitialized = true;
     console.log("[Spark] SDK initialized, starting background sync...");
@@ -764,6 +814,8 @@ export async function initializeSdk(
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     console.error("[Spark] Failed to initialize SDK:", errorMessage, error);
+    // Closed meanwhile, or another wallet took its place: that one's state stays.
+    if (session !== _session) throw error;
     _walletInitialized = false;
     // If setup failed after connecting, disconnect rather than orphan the SDK.
     const orphan = _sdkInstance;
@@ -774,8 +826,10 @@ export async function initializeSdk(
     notifyListeners();
     throw new Error(`Spark SDK initialization failed: ${errorMessage}`);
   } finally {
-    _sparkLoading = false;
-    notifyListeners();
+    if (session === _session) {
+      _sparkLoading = false;
+      notifyListeners();
+    }
   }
 }
 
@@ -787,6 +841,7 @@ export async function createAndConnectWallet(
   apiKey: string,
 ): Promise<string> {
   assertNoSavedMnemonic(pubkey);
+  const session = _session;
   const { generateMnemonic } = await getBip39();
   const newMnemonic = generateMnemonic(128); // 12 words
 
@@ -795,7 +850,7 @@ export async function createAndConnectWallet(
   setBackupConfirmed(pubkey, false);
 
   try {
-    await initializeSdk(pubkey, newMnemonic, apiKey);
+    await initializeSdk(pubkey, newMnemonic, apiKey, session);
   } catch (error) {
     deleteMnemonic(pubkey);
     throw error;
@@ -812,6 +867,7 @@ export async function connectWallet(
   pubkey: string,
   apiKey: string,
 ): Promise<boolean> {
+  const session = _session;
   const mnemonic = await loadMnemonic(pubkey);
   if (!mnemonic && !hasMnemonic(pubkey)) {
     console.warn("[Spark] No mnemonic found in local storage for this pubkey");
@@ -821,7 +877,10 @@ export async function connectWallet(
     throw new SignerReadError("Your saved Spark wallet couldn't be read. Try again.");
   }
 
-  await initializeSdk(pubkey, mnemonic, apiKey);
+  // Asked for twice, and the other one got there first.
+  const same =
+    _currentPubkey === pubkey || _opening?.pubkey === pubkey ? _session : session;
+  await initializeSdk(pubkey, mnemonic, apiKey, same);
   return true;
 }
 
@@ -839,6 +898,7 @@ export async function importAndConnectWallet(
     throw new Error("Invalid mnemonic phrase");
   }
   assertNoSavedMnemonic(pubkey);
+  const session = _session;
 
   if (ciphertext) saveMnemonicCiphertext(pubkey, ciphertext);
   else await saveMnemonic(pubkey, mnemonic);
@@ -846,7 +906,7 @@ export async function importAndConnectWallet(
   setOwnAddress(pubkey, null);
 
   try {
-    await initializeSdk(pubkey, mnemonic, apiKey);
+    await initializeSdk(pubkey, mnemonic, apiKey, session);
   } catch (error) {
     // One from an online backup stays saved, so it can be tried again without
     // another signer request.
@@ -858,44 +918,46 @@ export async function importAndConnectWallet(
 }
 
 /**
- * Disconnect wallet
+ * Disconnect wallet, and stop one that's still opening
  */
 export async function disconnectWallet(): Promise<void> {
-  try {
-    if (_sdkInstance) {
-      if (_eventListenerId) {
-        try {
-          await _sdkInstance.removeEventListener(_eventListenerId);
-        } catch {
-          /* ignore */
-        }
-        _eventListenerId = null;
-      }
-      try {
-        await _sdkInstance.disconnect();
-      } catch {
-        /* ignore */
-      }
-    }
-  } finally {
-    _sdkInstance = null;
-    _currentPubkey = null;
-    _currentWalletId = null;
-    _walletBalance = null;
-    _usdbBalanceRaw = null;
-    _usdbBalanceFormatted = null;
-    _stableBalanceActive = false;
-    _sparkAddress = null;
-    _walletInitialized = false;
-    _lightningAddress = null;
-    _recentPayments = [];
-    _hasSynced = false;
-    _syncFailed = false;
-    _historySync = "syncing";
-    _historyVersion++;
-    _firstSync = null;
-    notifyListeners();
+  _session++;
+  _opening = null;
+  _sparkLoading = false;
+  await closeSdk();
+}
+
+async function closeSdk(): Promise<void> {
+  const sdk = _sdkInstance;
+  const listenerId = _eventListenerId;
+  _sdkInstance = null;
+  _eventListenerId = null;
+  _currentPubkey = null;
+  _currentWalletId = null;
+  _walletBalance = null;
+  _usdbBalanceRaw = null;
+  _usdbBalanceFormatted = null;
+  _stableBalanceActive = false;
+  _sparkAddress = null;
+  _walletInitialized = false;
+  _lightningAddress = null;
+  _recentPayments = [];
+  _hasSynced = false;
+  _syncFailed = false;
+  _historySync = "syncing";
+  _historyVersion++;
+  _firstSync = null;
+  notifyListeners();
+
+  if (sdk) {
+    const before = _closing;
+    _closing = (async () => {
+      await before;
+      if (listenerId) await sdk.removeEventListener(listenerId).catch(() => {});
+      await sdk.disconnect().catch(() => {});
+    })();
   }
+  await _closing;
 }
 
 /**
@@ -1210,7 +1272,10 @@ export async function sendSparkPayment(
       const prepareReq: PrepareLnurlPayRequest = {
         payRequest,
         amount: BigInt(Math.round(validAmountSats)),
-        ...(comment ? { comment } : {}),
+        // A longer one than their service takes would stop the payment.
+        ...(comment && payRequest.commentAllowed > 0
+          ? { comment: comment.slice(0, payRequest.commentAllowed) }
+          : {}),
         ...(effectiveConversionOptions
           ? { conversionOptions: effectiveConversionOptions }
           : {}),
@@ -1221,11 +1286,19 @@ export async function sendSparkPayment(
         20000,
         "Prepare LNURL payment",
       );
+      // Their service writes the invoice, so it must be for what was asked.
+      const invoice = prepareResponse.invoiceDetails?.invoice?.bolt11;
+      const askedMsats = invoice ? extractBolt11AmountMsats(invoice) : undefined;
+      if (askedMsats !== undefined && askedMsats !== Math.round(validAmountSats) * 1000) {
+        throw new Error(
+          `Their wallet asked for ${askedMsats / 1000} sats, not ${Math.round(validAmountSats)}. No sats were sent.`,
+        );
+      }
 
       const sdk = _sdkInstance;
       const result = await sendAndSettle(
         () => sdk.lnurlPay({ prepareResponse }),
-        prepareResponse.invoiceDetails?.invoice?.bolt11,
+        invoice,
         paymentTimeoutMs,
       );
 

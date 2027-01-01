@@ -555,7 +555,8 @@ function ndkProfileToNostrProfile(
     name: stringOrUndefined(p.name),
     displayName:
       stringOrUndefined(p.displayName) || stringOrUndefined(p["display_name"]),
-    about: stringOrUndefined(p.bio),
+    // NDK keeps the name the profile used; most say `about`.
+    about: stringOrUndefined(p.about) ?? stringOrUndefined(p.bio),
     picture: secureImageUrl(p.image),
     banner: secureImageUrl(p.banner),
     nip05: stringOrUndefined(p.nip05),
