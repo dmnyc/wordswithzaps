@@ -55,6 +55,7 @@ import ZoomableBoard from "./ZoomableBoard";
 import Rack from "./Rack";
 import ScoreBoard from "./ScoreBoard";
 import GameControls from "./GameControls";
+import NextGameButton from "./NextGameButton";
 import BlankTilePicker from "./BlankTilePicker";
 import ExchangeTilesModal from "./ExchangeTilesModal";
 import { RACK_SIZE, shuffleArray } from "../engine/constants";
@@ -116,8 +117,8 @@ import { nip19 } from "nostr-tools";
 import { fetchProfile } from "../nostr/profiles";
 import { canDeclareAbandoned, getDecayTier } from "../utils/gameDecay";
 import {
-  countOtherGamesWaitingOnMe,
   countOtherOpenGames,
+  otherGamesWaitingOnMe,
   findStartedRematch,
   normalizeTimestampSeconds,
   type GameScorePreview,
@@ -165,6 +166,8 @@ interface GameViewProps {
   onOpenWalletSettings?: () => void;
   onOpenRelayList?: () => void;
   onBackToLobby?: () => void;
+  /** Open another game that is waiting on you. */
+  onOpenNextGame?: (gameId: string) => void;
   onZapSent?: () => void;
 }
 
@@ -209,6 +212,7 @@ export function GameView({
   onOpenWalletSettings,
   onOpenRelayList,
   onBackToLobby,
+  onOpenNextGame,
   onZapSent,
 }: GameViewProps) {
   void _onShareGame; // Reserved for share UI
@@ -463,10 +467,15 @@ export function GameView({
   );
   const rematchLabel = rematchStarted ? "Open Rematch" : "Rematch";
 
-  const otherWaitingGamesCount = useMemo(
-    () => countOtherGamesWaitingOnMe(userGames, myPubkey, gameId),
+  const otherWaitingGames = useMemo(
+    () => otherGamesWaitingOnMe(userGames, myPubkey, gameId),
     [userGames, myPubkey, gameId],
   );
+  const otherWaitingGamesCount = otherWaitingGames.length;
+  const nextGame = otherWaitingGames[0];
+  const nextOpponent =
+    nextGame &&
+    (nextGame.opponentPubkey || nextGame.players.find((pubkey) => pubkey !== myPubkey));
 
   // All open games, this one included. Left out when there are no others.
   const currentIsOpen = !isPractice && gameState?.meta.status === "active";
@@ -2883,6 +2892,19 @@ export function GameView({
         onNiceMove={offerNiceMove ? () => setNiceMoveOpen(true) : undefined}
         scorePop={wordScorePop}
       />
+
+      {/* The computer answers in seconds, so no button while it thinks. */}
+      {nextGame &&
+        nextOpponent &&
+        onOpenNextGame &&
+        !isLoading &&
+        (gameState.meta.status !== "active" || (!isMyTurn && !isPractice)) && (
+          <NextGameButton
+            key={nextGame.gameId}
+            opponentPubkey={nextOpponent}
+            onOpen={() => onOpenNextGame(nextGame.gameId)}
+          />
+        )}
 
       <TileBagInspector tileBag={gameState.tileBag} />
 

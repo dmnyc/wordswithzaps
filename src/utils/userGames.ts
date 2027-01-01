@@ -249,28 +249,30 @@ export function formatLobbyGameMeta(
 }
 
 /**
- * Count other active, non-idle games where it is currently the user's turn.
- * Excludes the currently open game so the "All games" badge only reflects
- * turns waiting elsewhere.
+ * Other active, non-idle games where it's the user's turn, longest wait first.
+ * Leaves out the open game, so the "All games" badge only counts turns
+ * waiting elsewhere.
  */
-export function countOtherGamesWaitingOnMe(
+export function otherGamesWaitingOnMe(
   games: GameSummary[],
   myPubkey: string | null | undefined,
   currentGameId?: string | null,
   now?: number,
-): number {
-  if (!myPubkey) return 0;
+): GameSummary[] {
+  if (!myPubkey) return [];
   const me = myPubkey.toLowerCase();
-  let count = 0;
-  for (const game of games) {
-    if (currentGameId && game.gameId === currentGameId) continue;
-    if (isGameEnded(game)) continue;
-    if (isIdleGame(game.updatedAt, now)) continue;
-    if (game.activePlayer?.toLowerCase() === me) {
-      count += 1;
-    }
-  }
-  return count;
+  return games
+    .filter(
+      (game) =>
+        !(currentGameId && game.gameId === currentGameId) &&
+        !isGameEnded(game) &&
+        !isIdleGame(game.updatedAt, now) &&
+        game.activePlayer?.toLowerCase() === me,
+    )
+    .sort(
+      (a, b) =>
+        normalizeTimestampSeconds(a.updatedAt) - normalizeTimestampSeconds(b.updatedAt),
+    );
 }
 
 /** Count unfinished, non-idle games besides the one that's open. */

@@ -915,6 +915,13 @@ function App() {
     setPrefillGameId(gameId);
     setScreen("lobby");
   };
+  // Stable so the memoized GameView doesn't re-render when App does.
+  const openGameRef = useRef(handleOpenGame);
+  openGameRef.current = handleOpenGame;
+  const handleOpenNextGame = useCallback((gameId: string) => {
+    openGameRef.current(gameId);
+    window.scrollTo(0, 0);
+  }, []);
 
   const handleResumePractice = useCallback((session: PracticeSessionData) => {
     const current = getCurrentUser();
@@ -1142,6 +1149,7 @@ function App() {
             onOpenWalletSettings={isAnonymous ? undefined : handleOpenWalletSettings}
             onOpenRelayList={handleOpenRelayList}
             onBackToLobby={handleBackToLobby}
+            onOpenNextGame={handleOpenNextGame}
             onZapSent={handleZapSent}
           />
         </>
