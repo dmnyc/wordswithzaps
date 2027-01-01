@@ -158,6 +158,25 @@ export function awardPrizes(
   };
 }
 
+/**
+ * What a post about several new tiles can say. "game": that game earned them
+ * all. Otherwise some were earned before it: "all" when they're every tile the
+ * player has, "more" when the player has others too.
+ */
+export type TilesFrom = "game" | "all" | "more";
+
+export function tilesFrom(
+  ledger: PrizeLedger,
+  tiles: { family: PrizeFamilyId; level: number }[],
+  gameId: string,
+): TilesFrom {
+  const { [gameId]: _game, ...games } = ledger.games;
+  const before = computeProgress({ ...ledger, games });
+  if (tiles.every((t) => before[t.family].level < t.level)) return "game";
+  const has = Object.values(earnedLevels(ledger.earned)).filter((level) => level > 0).length;
+  return has > tiles.length ? "more" : "all";
+}
+
 /** The highest earned level per family (0 = none), from `earned`. */
 export function earnedLevels(earned: Record<string, number>): Record<PrizeFamilyId, number> {
   const out = {} as Record<PrizeFamilyId, number>;

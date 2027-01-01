@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { PRIZE_FAMILIES, prizeById } from "../prizes/catalog";
 import { getPrizeLedger, markPrizesSeen, subscribePrizeLedger } from "../prizes/prizeStore";
+import { tilesFrom, type TilesFrom } from "../prizes/rules";
 import { prizeTries } from "../prizes/tries";
 import { prizeShortName, type EarnedPrize } from "../utils/prizeCard";
 import PrizeShareModal from "./PrizeShareModal";
@@ -64,13 +65,16 @@ export function revealTiles(ids: string[]) {
 /** "New prize tile" on the end screen. */
 export function PrizeReveal({
   ids,
+  gameId,
   onOpenAll,
 }: {
   ids: string[];
+  /** The game that just ended. */
+  gameId: string;
   onOpenAll?: () => void;
 }) {
   const tiles = useMemo(() => revealTiles(ids), [ids]);
-  const [sharing, setSharing] = useState<EarnedPrize[] | null>(null);
+  const [sharing, setSharing] = useState<{ tiles: EarnedPrize[]; from: TilesFrom } | null>(null);
   // After the end screen's own sound, as the tiles pop in.
   const count = tiles.length;
   useEffect(() => {
@@ -105,7 +109,11 @@ export function PrizeReveal({
       <button
         type="button"
         className="prize-reveal-share"
-        onClick={() => setSharing(tiles.map(({ family, level }) => ({ family: family.id, level, tries: prizeTries(getPrizeLedger(), family.id, level) })))}
+        onClick={() => {
+          const ledger = getPrizeLedger();
+          const earned = tiles.map(({ family, level }) => ({ family: family.id, level, tries: prizeTries(ledger, family.id, level) }));
+          setSharing({ tiles: earned, from: tilesFrom(ledger, earned, gameId) });
+        }}
       >
         {!several ? "Share" : tiles.length === 2 ? "Share both" : `Share all ${tiles.length}`}
       </button>
@@ -119,7 +127,8 @@ export function PrizeReveal({
       {sharing && (
         <PrizeShareModal
           open
-          tiles={sharing}
+          tiles={sharing.tiles}
+          from={sharing.from}
           onClose={() => setSharing(null)}
         />
       )}

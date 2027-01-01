@@ -61,7 +61,7 @@ export default function PrizeRevealDemo() {
           gap: 12,
         }}
       >
-        <PrizeReveal key={run} ids={scenario.ids} />
+        <PrizeReveal key={run} ids={scenario.ids} gameId="demo" />
       </div>
     </div>
   );

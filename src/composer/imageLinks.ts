@@ -1,33 +1,28 @@
 /**
- * Image links pasted into a composer. A link alone on its line can become an
- * attachment, with a thumbnail and a description; it's offered, never done
- * for you. Ported from ZapCooking's composerMedia.
+ * Image and video links in a composer. One can become an attachment, with a
+ * thumbnail and a description; it's offered, never done for you. Ported from
+ * ZapCooking's composerMedia.
  */
 import { mediaKind } from "../utils/noteContent";
 
-const tokensOf = (line: string) => line.trim().split(/\s+/).filter(Boolean);
-/** A line of links only; with any other word it's a sentence, left alone. */
-const isLinkLine = (tokens: string[]) =>
-  tokens.length > 0 && tokens.every((t) => /^https?:\/\/\S+$/i.test(t));
-
-/** Every image link on a line of links only, repeats included. */
-export function attachableImageLinks(text: string): string[] {
-  return text.split("\n").flatMap((line) => {
-    const tokens = tokensOf(line);
-    return isLinkLine(tokens) ? tokens.filter((t) => mediaKind(t) === "image") : [];
-  });
+/** Every image or video link in the text, repeats included. */
+export function attachableLinks(text: string): string[] {
+  return text.split(/\s+/).filter((word) => mediaKind(word) !== null);
 }
 
 /** The text without the first such `url`, or null when it's no longer there. */
-export function withoutImageLink(text: string, url: string): string | null {
+export function withoutLink(text: string, url: string): string | null {
   const lines = text.split("\n");
   for (let i = 0; i < lines.length; i++) {
-    const tokens = tokensOf(lines[i]);
-    const at = isLinkLine(tokens) ? tokens.indexOf(url) : -1;
+    const words = lines[i].split(/(\s+)/);
+    const at = words.indexOf(url);
     if (at < 0) continue;
-    tokens.splice(at, 1);
-    if (tokens.length > 0) lines[i] = tokens.join(" ");
-    else lines.splice(i, 1);
+    // With the space before it, or after it when it comes first.
+    words.splice(at > 0 ? at - 1 : 0, 2);
+    const line = words.join("");
+    if (line.trim()) lines[i] = line.trimEnd();
+    // A link set apart by blank lines takes one of them along.
+    else lines.splice(i, i > 0 && !lines[i - 1].trim() && lines[i + 1]?.trim() === "" ? 2 : 1);
     const rest = lines.join("\n");
     return rest.trim() ? rest : "";
   }
@@ -43,36 +38,55 @@ export interface LinkedImage {
   name: string;
   alt: string;
   mime: string;
+  video?: boolean;
 }
 
 const LOAD_TIMEOUT_MS = 15_000;
 
-/** Look at the picture behind a link. Throws when it doesn't load. */
-export function loadImageLink(url: string): Promise<LinkedImage> {
+const MIME: Record<string, string> = {
+  jpg: "image/jpeg",
+  svg: "image/svg+xml",
+  mov: "video/quicktime",
+  m4v: "video/mp4",
+};
+
+/** Look at the picture or video behind a link. Throws when it doesn't load. */
+export function loadLink(url: string): Promise<LinkedImage> {
+  const video = mediaKind(url) === "video";
   return new Promise((resolve, reject) => {
-    const img = new Image();
-    const fail = () => {
+    const settle = (work: () => void) => {
       clearTimeout(timer);
-      img.onload = img.onerror = null;
-      reject(new Error("That image didn't load, so it's still a link."));
+      media.onload = media.onerror = null;
+      if (media instanceof HTMLVideoElement) media.onloadedmetadata = null;
+      work();
     };
-    const timer = setTimeout(fail, LOAD_TIMEOUT_MS);
-    img.referrerPolicy = "no-referrer";
-    img.onerror = fail;
-    img.onload = () => {
-      clearTimeout(timer);
-      const name = new URL(url).pathname.split("/").pop() ?? "";
-      const ext = name.split(".").pop()!.toLowerCase();
-      resolve({
-        url,
-        preview: url,
-        width: img.naturalWidth,
-        height: img.naturalHeight,
-        name,
-        alt: "",
-        mime: `image/${{ jpg: "jpeg", svg: "svg+xml" }[ext] ?? ext}`,
+    const fail = () =>
+      settle(() => reject(new Error(`That ${video ? "video" : "image"} didn't load, so it's still a link.`)));
+    const done = (width: number, height: number) =>
+      settle(() => {
+        const name = new URL(url).pathname.split("/").pop() ?? "";
+        const ext = name.split(".").pop()!.toLowerCase();
+        resolve({
+          url,
+          preview: url,
+          width,
+          height,
+          name,
+          alt: "",
+          mime: MIME[ext] ?? `${video ? "video" : "image"}/${ext}`,
+          ...(video ? { video } : {}),
+        });
       });
-    };
-    img.src = url;
+    const media = video ? document.createElement("video") : new Image();
+    const timer = setTimeout(fail, LOAD_TIMEOUT_MS);
+    media.onerror = fail;
+    if (media instanceof HTMLVideoElement) {
+      media.preload = "metadata";
+      media.onloadedmetadata = () => done(media.videoWidth, media.videoHeight);
+    } else {
+      media.referrerPolicy = "no-referrer";
+      media.onload = () => done(media.naturalWidth, media.naturalHeight);
+    }
+    media.src = url;
   });
 }

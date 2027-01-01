@@ -16,7 +16,8 @@
     background: rgba(255, 255, 255, 0.06);
 }
 
-.ci-thumb img {
+.ci-thumb img,
+.ci-thumb video {
     display: block;
     width: 100%;
     height: 100%;

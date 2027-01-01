@@ -58,7 +58,8 @@ import { EmojiButton, EmojiPanel } from "./EmojiPicker";
 import { GifButton, GifPanel } from "./GifPicker";
 import ComposerImages from "./ComposerImages";
 import QuotedPost from "./QuotedPost";
-import { attachableImageLinks, loadImageLink, withoutImageLink } from "../composer/imageLinks";
+import { attachableLinks, loadLink, withoutLink } from "../composer/imageLinks";
+import { mediaKind } from "../utils/noteContent";
 import { IMAGE_TYPES, prepareImage } from "../composer/imagePrep";
 import {
   quoteFromPaste,
@@ -542,10 +543,10 @@ export default function ThreadComposer({
     }
   };
 
-  // Image links alone on a line are offered as attachments. Saying no lasts
+  // Image and video links are offered as attachments. Saying no lasts
   // until the link is gone from the text.
   const [keptLinks, setKeptLinks] = useState<string[]>([]);
-  const links = useMemo(() => attachableImageLinks(text), [text]);
+  const links = useMemo(() => attachableLinks(text), [text]);
   useEffect(() => {
     setKeptLinks((kept) => {
       const still = kept.filter((url) => links.includes(url));
@@ -585,14 +586,14 @@ export default function ThreadComposer({
     setNotice(null);
     setAdding((n) => n + 1);
     try {
-      const image = await loadImageLink(url);
+      const image = await loadLink(url);
       const editor = editorRef.current;
       // Another draft may be open by now, or the link edited away.
-      const rest = firstKey.current === draftKey ? withoutImageLink(textRef.current, url) : null;
+      const rest = firstKey.current === draftKey ? withoutLink(textRef.current, url) : null;
       if (!editor || rest === null || !stageLinkedImage(draftKey, image)) return;
       replaceText(rest);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : "That image couldn't be added.");
+      setNotice(err instanceof Error ? err.message : "That link couldn't be added.");
     } finally {
       setAdding((n) => n - 1);
     }
@@ -821,7 +822,7 @@ export default function ThreadComposer({
                 onClick={() => void attachLink(url)}
               >
                 <TbPlus aria-hidden />
-                Attach image
+                Attach {mediaKind(url)}
               </button>
               <button
                 type="button"

@@ -10,6 +10,7 @@ import {
   type PrizeFamilyId,
 } from "../prizes/catalog";
 import { countTries, nthTry } from "../prizes/tries";
+import type { TilesFrom } from "../prizes/rules";
 import { PRIZE_SYMBOLS, type PrizeSymbolKey } from "../prizes/symbols";
 import { assertCanvasReadback } from "./canvasReadback";
 import {
@@ -82,18 +83,24 @@ export function prizeShareText(d: EarnedPrize, link: string): string {
 }
 
 /** The same for several tiles in one post. The picture names them. */
-export function prizesShareText(tiles: EarnedPrize[], link: string): string {
+export function prizesShareText(tiles: EarnedPrize[], link: string, from: TilesFrom = "game"): string {
   if (tiles.length === 1) return prizeShareText(tiles[0], link);
-  return `I earned ${tiles.length} prize tiles in #WordsWithZaps.\n\n${link}`;
+  const n = tiles.length;
+  const earned = {
+    game: `I earned ${n} prize tiles`,
+    all: `I've earned ${n} prize tiles so far`,
+    more: `I've earned ${n} more prize tiles`,
+  }[from];
+  return `${earned} in #WordsWithZaps.\n\n${link}`;
 }
 
-export function prizesCardAlt(tiles: EarnedPrize[], playerName: string): string {
+export function prizesCardAlt(tiles: EarnedPrize[], playerName: string, from: TilesFrom = "game"): string {
   if (tiles.length === 1) return prizeCardAlt({ ...tiles[0], playerName });
   const names = tiles.map((t) => {
     const { family, level } = familyAndLevel(t);
     return prizeFullName(family, level);
   });
-  return `${playerName} earned ${tiles.length} prize tiles in Words With Zaps: ${names.join(", ")}.`;
+  return `${playerName} ${from === "game" ? "earned" : "has earned"} ${tiles.length} prize tiles in Words With Zaps: ${names.join(", ")}.`;
 }
 
 // ---------------------------------------------------------------------------
@@ -419,7 +426,12 @@ const CARD_TILE = 500;
 const RIGHT_X = 655;
 const RIGHT_W = MOVE_CARD_WIDTH - RIGHT_X - 50;
 
-function drawHeading(ctx: CanvasRenderingContext2D, playerName: string, logo: HTMLImageElement | null) {
+function drawHeading(
+  ctx: CanvasRenderingContext2D,
+  playerName: string,
+  logo: HTMLImageElement | null,
+  earned = "EARNED",
+) {
   const markY = 52;
   let textX = RIGHT_X;
   if (logo && logo.naturalWidth > 0) {
@@ -436,7 +448,7 @@ function drawHeading(ctx: CanvasRenderingContext2D, playerName: string, logo: HT
   ctx.textBaseline = "alphabetic";
   ctx.fillStyle = MUTED;
   ctx.font = `600 18px ${FONT}`;
-  ctx.fillText(ellipsize(ctx, `${playerName.toUpperCase()} EARNED`, RIGHT_W), RIGHT_X, 162);
+  ctx.fillText(ellipsize(ctx, `${playerName.toUpperCase()} ${earned}`, RIGHT_W), RIGHT_X, 162);
 }
 
 export function drawPrizeCard(ctx: CanvasRenderingContext2D, d: PrizeCardData, img: PrizeCardImages) {
@@ -499,6 +511,7 @@ function drawPrizesCard(
   playerName: string,
   logo: HTMLImageElement | null,
   symbols: (HTMLImageElement | null)[],
+  from: TilesFrom,
 ) {
   ctx.fillStyle = BG;
   ctx.fillRect(0, 0, MOVE_CARD_WIDTH, MOVE_CARD_HEIGHT);
@@ -508,7 +521,7 @@ function drawPrizesCard(
     drawPrizeTile(ctx, family, level, symbols[i], spots[i][0], spots[i][1], size);
   });
 
-  drawHeading(ctx, playerName, logo);
+  drawHeading(ctx, playerName, logo, from === "game" ? "EARNED" : "HAS EARNED");
   ctx.fillStyle = YELLOW;
   ctx.font = `700 60px ${FONT}`;
   ctx.fillText(`${tiles.length} prize tiles`, RIGHT_X, 228);
@@ -527,10 +540,14 @@ function drawPrizesCard(
 }
 
 /** Render the picture for one tile or several to a PNG. */
-export function renderPrizesCard(tiles: EarnedPrize[], playerName: string): Promise<Blob> {
+export function renderPrizesCard(
+  tiles: EarnedPrize[],
+  playerName: string,
+  from: TilesFrom = "game",
+): Promise<Blob> {
   if (tiles.length === 1) return renderPrizeCard({ ...tiles[0], playerName });
   const { size } = tileGrid(tiles.length);
-  return renderCard(tiles, size, (ctx, logo, symbols) => drawPrizesCard(ctx, tiles, playerName, logo, symbols));
+  return renderCard(tiles, size, (ctx, logo, symbols) => drawPrizesCard(ctx, tiles, playerName, logo, symbols, from));
 }
 
 export function renderPrizeCard(d: PrizeCardData): Promise<Blob> {

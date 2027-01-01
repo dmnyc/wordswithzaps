@@ -16,6 +16,17 @@ import "./ComposerImages.css";
 const RING_R = 8;
 const RING_C = 2 * Math.PI * RING_R;
 
+/** A video shows its first frame; the time in the link is for iPhones. */
+function Thumb({ image, alt, className }: { image: StagedImage; alt: string; className?: string }) {
+  return image.video ? (
+    <video className={className} src={`${image.preview}#t=0.1`} aria-label={alt} preload="metadata" muted playsInline />
+  ) : (
+    <img className={className} src={image.preview} alt={alt} />
+  );
+}
+
+const kindOf = (image: StagedImage) => (image.video ? "video" : "image");
+
 function AltEditor({
   image,
   onChange,
@@ -31,9 +42,9 @@ function AltEditor({
   return (
     <div className="ci-alt">
       <div className="ci-alt-head">
-        <img src={image.preview} alt="" className="ci-alt-thumb" />
+        <Thumb image={image} alt="" className="ci-alt-thumb" />
         <span className="ci-alt-hint">
-          Describe this image for anyone who may not be able to see it.
+          Describe this {kindOf(image)} for anyone who may not be able to see it.
         </span>
         {image.alt && (
           <button
@@ -56,8 +67,8 @@ function AltEditor({
         value={image.alt}
         maxLength={ALT_MAX}
         rows={3}
-        placeholder="What does the image show?"
-        aria-label="Image description"
+        placeholder={`What does the ${kindOf(image)} show?`}
+        aria-label={image.video ? "Video description" : "Image description"}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
           if (e.key !== "Escape") return;
@@ -183,7 +194,7 @@ export default function ComposerImages({
       <ul className="ci-strip" aria-label="Images in this post">
         {images.map((image, i) => (
           <li key={image.id} className={`ci-thumb${image.uploading ? " t-uploading" : ""}`}>
-            <img src={image.preview} alt={image.alt || `Image ${i + 1}`} />
+            <Thumb image={image} alt={image.alt || `${image.video ? "Video" : "Image"} ${i + 1}`} />
             <button
               type="button"
               className={`ci-chip${image.alt.trim() ? " done" : ""}`}
@@ -191,8 +202,8 @@ export default function ComposerImages({
               aria-expanded={open?.id === image.id}
               aria-label={
                 image.alt.trim()
-                  ? `Edit the description of image ${i + 1}`
-                  : `Describe image ${i + 1}`
+                  ? `Edit the description of ${kindOf(image)} ${i + 1}`
+                  : `Describe ${kindOf(image)} ${i + 1}`
               }
               title={image.alt.trim() || "Add a description"}
               onClick={() => setEditing(open?.id === image.id ? null : image.id)}
@@ -203,7 +214,7 @@ export default function ComposerImages({
               type="button"
               className="ci-remove"
               disabled={disabled}
-              aria-label={`Remove image ${i + 1}`}
+              aria-label={`Remove ${kindOf(image)} ${i + 1}`}
               title="Remove"
               onClick={() => removeStagedImages(draftKey, [image.id])}
             >

@@ -32,6 +32,7 @@ interface GameOverModalProps {
   scores: { my: number; opponent: number };
   gameStats: GameEndStats | null;
   /** Practice games hide zaps, Nostr sharing, and Gamestr opt-in. */
+  gameId: string;
   isPractice?: boolean;
   practiceDifficulty?: PracticeDifficulty;
   onPlayAgain?: (difficulty: PracticeDifficulty) => void;
@@ -161,6 +162,7 @@ export function GameOverModal({
   gameStatus,
   scores,
   gameStats,
+  gameId,
   isPractice = false,
   practiceDifficulty,
   onPlayAgain,
@@ -496,6 +498,7 @@ export function GameOverModal({
 
         <PrizeReveal
           ids={newPrizeIds}
+          gameId={gameId}
           onOpenAll={onOpenPrizeTiles}
         />
 
