@@ -166,6 +166,55 @@
     color: #8a8a8a;
 }
 
+.recovery-images {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 20px;
+}
+
+.recovery-images dt {
+    flex: 0 0 100%;
+    margin: 0;
+}
+
+.recovery-image > span {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 12px;
+}
+
+.recovery-image img,
+.recovery-image-missing {
+    display: block;
+    box-sizing: border-box;
+    width: 96px;
+    height: 96px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.06);
+    object-fit: cover;
+}
+
+.recovery-image-missing {
+    display: grid;
+    place-items: center;
+    border: 1px dashed rgba(255, 255, 255, 0.25);
+    color: #a5a5a5;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.recovery-image.banner {
+    flex: 0 0 100%;
+}
+
+.recovery-image.banner img,
+.recovery-image.banner .recovery-image-missing {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 3 / 1;
+    border-radius: 8px;
+}
+
 .recovery-people-title {
     color: #9a9a9a;
     font-size: 12px;
