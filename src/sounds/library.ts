@@ -454,7 +454,11 @@ export const SOUNDS = define({
     about: "A reply or mention",
     group: "Zaps and messages",
     level: 1,
-    make: (k) => blip(k, 0, 5, 0.19),
+    // Down, where "Your turn" goes up.
+    make: (k) => {
+      blip(k, 0, 5, 0.23);
+      blip(k, 0.08, 3, 0.23);
+    },
   },
   nudge: {
     about: "Nudge someone",

@@ -35,6 +35,7 @@ vi.mock("../../src/nostr/client", () => ({
   getCurrentUser: () => ({ pubkey: "me" }),
 }));
 vi.mock("../../src/nostr/encryption", () => ({
+  encryptOwnSecret: async (_: string, text: string) => text,
   getEncryptionProvider: () => ({
     encrypt: async (_: string, text: string) => text,
     decrypt: async (_: string, text: string) => text,

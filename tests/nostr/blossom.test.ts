@@ -1,11 +1,14 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import NDK, { NDKPrivateKeySigner } from "@nostr-dev-kit/ndk";
+import NDK, { NDKPrivateKeySigner, type NDKEvent, type NDKSigner } from "@nostr-dev-kit/ndk";
 import { generateSecretKey, getPublicKey, verifyEvent } from "nostr-tools";
 import { bytesToHex } from "@noble/hashes/utils";
 
 const sk = generateSecretKey();
 const ndk = new NDK({ signer: new NDKPrivateKeySigner(bytesToHex(sk)) });
-vi.mock("../../src/nostr/client", () => ({ getNDK: () => ndk }));
+vi.mock("../../src/nostr/client", () => ({
+  getNDK: () => ndk,
+  signWithTimeout: (event: NDKEvent, signer?: NDKSigner) => event.sign(signer),
+}));
 
 import {
   asciiJson,

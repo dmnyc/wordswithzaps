@@ -5,6 +5,8 @@
  * across both the Lobby and GameView, persisted per logged-in pubkey.
  */
 
+import { nudgesWithoutWaiting } from "../settings/previewRules";
+
 export const NUDGE_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 type Listener = () => void;
@@ -121,7 +123,9 @@ export function getNudgeCooldownRemainingMs(
   myPubkey: string | null | undefined,
   opponentPubkey: string | null | undefined,
   nowMs: number = Date.now(),
+  noWait: boolean = nudgesWithoutWaiting(),
 ): number {
+  if (noWait) return 0;
   const me = normalizeKey(myPubkey);
   const opp = normalizeKey(opponentPubkey);
   if (!me || !opp) return 0;

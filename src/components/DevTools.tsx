@@ -150,7 +150,55 @@ export function DevTools({
             </button>
           </div>
 
-          {/* Previews get the animations only: the rest can post or change real games. */}
+          {((import.meta.env.DEV && onPlaceBonusWord) || onRepairBonusWords) && (
+            <div className="dev-tools-section">
+              <div className="dev-tools-section-title">Bonus Words</div>
+              {import.meta.env.DEV && onPlaceBonusWord && (
+                <button type="button" onClick={onPlaceBonusWord}>
+                  Place BITCOIN
+                </button>
+              )}
+              {import.meta.env.DEV && onClearBonusWord && (
+                <button type="button" onClick={onClearBonusWord}>
+                  Clear bonus tiles
+                </button>
+              )}
+              {onRepairBonusWords && (
+                <button
+                  type="button"
+                  disabled={bonusRepairBusy}
+                  onClick={async () => {
+                    setBonusRepairBusy(true);
+                    setBonusRepairStatus("Scanning history...");
+                    try {
+                      const credited = await onRepairBonusWords();
+                      if (credited.length === 0) {
+                        setBonusRepairStatus("No missed bonus words found");
+                      } else {
+                        const summary = credited
+                          .map((c) => `${c.word} (+${c.pointsAdded})`)
+                          .join(", ");
+                        setBonusRepairStatus(`Credited: ${summary}`);
+                      }
+                    } catch (err) {
+                      setBonusRepairStatus(
+                        `Failed: ${err instanceof Error ? err.message : String(err)}`,
+                      );
+                    } finally {
+                      setBonusRepairBusy(false);
+                    }
+                  }}
+                >
+                  {bonusRepairBusy ? "Crediting..." : "Credit missed bonus words"}
+                </button>
+              )}
+              {bonusRepairStatus && (
+                <div className="dev-tools-status">{bonusRepairStatus}</div>
+              )}
+            </div>
+          )}
+
+          {/* Previews stop here: the rest can post or change real games. */}
           {import.meta.env.DEV && (
             <>
               <div className="dev-tools-section">
@@ -196,54 +244,6 @@ export function DevTools({
                   </button>
                 ))}
               </div>
-
-              {(onPlaceBonusWord || onRepairBonusWords) && (
-                <div className="dev-tools-section">
-                  <div className="dev-tools-section-title">Bonus Words</div>
-                  {onPlaceBonusWord && (
-                    <button type="button" onClick={onPlaceBonusWord}>
-                      Place BITCOIN
-                    </button>
-                  )}
-                  {onClearBonusWord && (
-                    <button type="button" onClick={onClearBonusWord}>
-                      Clear bonus tiles
-                    </button>
-                  )}
-                  {onRepairBonusWords && (
-                    <button
-                      type="button"
-                      disabled={bonusRepairBusy}
-                      onClick={async () => {
-                        setBonusRepairBusy(true);
-                        setBonusRepairStatus("Scanning history...");
-                        try {
-                          const credited = await onRepairBonusWords();
-                          if (credited.length === 0) {
-                            setBonusRepairStatus("No missed bonus words found");
-                          } else {
-                            const summary = credited
-                              .map((c) => `${c.word} (+${c.pointsAdded})`)
-                              .join(", ");
-                            setBonusRepairStatus(`Credited: ${summary}`);
-                          }
-                        } catch (err) {
-                          setBonusRepairStatus(
-                            `Failed: ${err instanceof Error ? err.message : String(err)}`,
-                          );
-                        } finally {
-                          setBonusRepairBusy(false);
-                        }
-                      }}
-                    >
-                      {bonusRepairBusy ? "Crediting..." : "Credit missed bonus words"}
-                    </button>
-                  )}
-                  {bonusRepairStatus && (
-                    <div className="dev-tools-status">{bonusRepairStatus}</div>
-                  )}
-                </div>
-              )}
 
               {onRepairRack && (
                 <div className="dev-tools-section">

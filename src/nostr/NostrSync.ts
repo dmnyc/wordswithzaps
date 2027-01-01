@@ -703,7 +703,13 @@ export class NostrSync {
     );
     const state: GameState = {
       ...initialState,
-      meta: { ...initialState.meta, ...(invited && { invited: true }) },
+      meta: {
+        ...initialState.meta,
+        // Moves are comments (kind 1111). Written into the game, so one that
+        // started without it stays on kind 1.
+        comments: true,
+        ...(invited && { invited: true }),
+      },
       tileBag: remainingBag,
     };
 

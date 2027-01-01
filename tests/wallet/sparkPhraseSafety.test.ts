@@ -42,6 +42,7 @@ vi.mock("../../src/nostr/client", () => ({
   fetchOwnEvents: async () => [],
 }));
 vi.mock("../../src/nostr/encryption", () => ({
+  encryptOwnSecret: (_: string, text: string) => signer.encrypt(text),
   getEncryptionProvider: () => ({
     encrypt: (_: string, text: string) => signer.encrypt(text),
     decrypt: (_: string, text: string) => signer.decrypt(text),

@@ -21,6 +21,12 @@ export class SignerReadError extends Error {
   }
 }
 
+/** It ran out of time or is on another account, which isn't the player saying no. */
+export function signerSaidNo(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return !/didn't (respond|answer)|hasn't confirmed|timed out|different account/i.test(message);
+}
+
 interface Check {
   expected: string;
   /** "failed" can still become "confirmed" if the signer answers late. */

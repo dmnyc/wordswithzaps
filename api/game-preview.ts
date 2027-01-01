@@ -39,8 +39,13 @@ async function findGamePreview(gameId: string): Promise<GamePreview | null> {
   const addresses = gameAddresses(games, gameId);
 
   const notesFilter: Filter = { kinds: [1, 1111], "#a": addresses, authors: players, limit: 100 };
+  // Comments name the game in a `q` tag instead.
+  const { "#a": _, ...rest } = notesFilter;
+  const commentsFilter: Filter = { ...rest, kinds: [1111], "#q": addresses };
+  const queryNotes = async (relays: string[]) =>
+    (await Promise.all([query(relays, notesFilter), query(relays, commentsFilter)])).flat();
   const [notes, relayLists] = await Promise.all([
-    query(PREVIEW_RELAYS, notesFilter),
+    queryNotes(PREVIEW_RELAYS),
     query(PREVIEW_METADATA_RELAYS, { kinds: [10002], authors: players }),
   ]);
   const found = pickGamePreview(notes, players);
@@ -49,7 +54,7 @@ async function findGamePreview(gameId: string): Promise<GamePreview | null> {
   // Players who post to their own relays only: look there too.
   const outbox = writeRelaysFrom(relayLists).filter((r) => !PREVIEW_RELAYS.includes(r));
   if (outbox.length === 0) return null;
-  return pickGamePreview(await query(outbox, notesFilter), players);
+  return pickGamePreview(await queryNotes(outbox), players);
 }
 
 async function loadIndexHtml(origin: string): Promise<string | null> {

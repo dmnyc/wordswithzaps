@@ -287,7 +287,6 @@ export function ProfileSettings({ onClose, onToast }: ProfileSettingsProps) {
                 {!formState.banner && (
                   <div className="profile-banner-placeholder">
                     <TbPhoto className="profile-banner-placeholder-icon" aria-hidden="true" />
-                    <span>Add a banner image</span>
                   </div>
                 )}
                 <button

@@ -60,6 +60,16 @@ describe("profiles that are only on a directory relay", () => {
     expect(profile?.lud16).toBe("new@example.com");
   }, 20000);
 
+  it("has the bio, under either name for it", async () => {
+    const [a, b] = [generateSecretKey(), generateSecretKey()];
+    mainA.events.push(
+      profileEvent(a, { name: "a", about: "Plays at night" }, now),
+      profileEvent(b, { name: "b", bio: "Plays at noon" }, now),
+    );
+    expect((await fetchProfile(getPublicKey(a)))?.about).toBe("Plays at night");
+    expect((await fetchProfile(getPublicKey(b)))?.about).toBe("Plays at noon");
+  }, 20000);
+
   it("keeps the rest of your profile when saving a Lightning address", async () => {
     const secret = generateSecretKey();
     const pubkey = getPublicKey(secret);

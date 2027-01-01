@@ -4,6 +4,7 @@ import {
   bonusKind,
   bonusRunsOnBoard,
   challengeCardAlt,
+  resultCardAlt,
   moveCardAlt,
   wordTiles,
   type MoveCardData,
@@ -179,5 +180,20 @@ describe("bonusKind", () => {
     expect(bonusKind("NIPS")).toBe("nostr");
     expect(bonusKind("BIP")).toBe("bitcoin");
     expect(bonusKind("bips")).toBe("bitcoin");
+  });
+});
+
+describe("result card", () => {
+  it("says when the other player gave up", () => {
+    const card = {
+      outcome: "won" as const,
+      me: { name: "Maya", score: 19 },
+      opponent: { name: "Theo", score: 46 },
+      board: {},
+    };
+    expect(resultCardAlt(card)).toBe("Maya beat Theo 19 to 46 in Words With Zaps.");
+    expect(resultCardAlt({ ...card, forfeit: true })).toBe(
+      "Maya won by forfeit against Theo in Words With Zaps. Score: 19 to 46.",
+    );
   });
 });

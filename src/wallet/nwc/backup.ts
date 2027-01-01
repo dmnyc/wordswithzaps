@@ -17,7 +17,7 @@
 import { NDKEvent } from "@nostr-dev-kit/ndk";
 import { fetchOwnEvents, getNDK } from "../../nostr/client";
 import {
-  encryptMessage,
+  encryptOwnSecret,
   decryptMessage,
   decryptDirectMessage,
   hasNip44Support,
@@ -342,7 +342,7 @@ export async function backupNwcToNostr(
 
   const ndk = getNDK();
   const encryptedContent = await withTimeout(
-    encryptMessage(pubkey, parsed.rawUri),
+    encryptOwnSecret(pubkey, parsed.rawUri),
     SIGNER_OPERATION_TIMEOUT_MS,
     "NIP-44 encryption",
   );

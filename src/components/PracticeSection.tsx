@@ -119,25 +119,43 @@ export function PracticeSection({
     </>
   );
 
+  const syncButton = (syncBlocked || syncing) && (
+    <button
+      type="button"
+      className="practice-sync-btn"
+      disabled={syncing}
+      title="Load your wins from your other devices"
+      onClick={() => {
+        setSyncing(true);
+        void syncPrizeLedger().finally(() => setSyncing(false));
+      }}
+    >
+      {syncing ? "Syncing…" : "Sync wins"}
+    </button>
+  );
+
   // All three beaten: Wordtron shows up. Play any of them, or fold the section away.
   const wordtron = statuses.find((s) => s.difficulty === "max");
   if (!activeSaved && wordtron) {
     return (
       <section className="practice-section" aria-labelledby="computer-play-heading">
-        <h2 id="computer-play-heading">
-          <button
-            type="button"
-            className={`practice-collapse${collapsed ? "" : " open"}`}
-            aria-expanded={!collapsed}
-            onClick={() => {
-              setCollapsed(!collapsed);
-              setComputerPlayCollapsed(pubkey, !collapsed);
-            }}
-          >
-            <span>Computer Play{gamesPlayed}</span>
-            <TbChevronDown aria-hidden="true" />
-          </button>
-        </h2>
+        <div className="practice-heading">
+          <h2 id="computer-play-heading" className="practice-fold">
+            <button
+              type="button"
+              className={`practice-collapse${collapsed ? "" : " open"}`}
+              aria-expanded={!collapsed}
+              onClick={() => {
+                setCollapsed(!collapsed);
+                setComputerPlayCollapsed(pubkey, !collapsed);
+              }}
+            >
+              <span>Computer Play{gamesPlayed}</span>
+              <TbChevronDown aria-hidden="true" />
+            </button>
+          </h2>
+          {syncButton}
+        </div>
         {!collapsed && (
           <div className="practice-card">
             <p className="practice-again">
@@ -175,20 +193,7 @@ export function PracticeSection({
     <section className="practice-section" aria-labelledby="computer-play-heading">
       <div className="practice-heading">
         <h2 id="computer-play-heading">Computer Play{gamesPlayed}</h2>
-        {(syncBlocked || syncing) && (
-          <button
-            type="button"
-            className="practice-sync-btn"
-            disabled={syncing}
-            title="Load your wins from your other devices"
-            onClick={() => {
-              setSyncing(true);
-              void syncPrizeLedger().finally(() => setSyncing(false));
-            }}
-          >
-            {syncing ? "Syncing…" : "Sync wins"}
-          </button>
-        )}
+        {syncButton}
       </div>
       <div className="practice-card">
         <div className="practice-row">

@@ -1,6 +1,6 @@
 import { nip04, nip44 } from "nostr-tools";
 import { hexToBytes } from "@noble/hashes/utils";
-import { NDKNip07Signer, NDKPrivateKeySigner } from "@nostr-dev-kit/ndk";
+import { NDKNip07Signer, NDKPrivateKeySigner, type NDKSigner } from "@nostr-dev-kit/ndk";
 import { getCurrentUser, getNDK } from "./client";
 import { waitForSignerCheck } from "./signerCheck";
 import { withVisibleTimeout } from "../utils/visibleTimeout";
@@ -179,6 +179,30 @@ export async function encryptMessage(
 ): Promise<string> {
   const provider = getEncryptionProvider();
   return provider.encrypt(recipientPubkey, plaintext);
+}
+
+/**
+ * Encrypt something only this player may read, such as a wallet's phrase. An
+ * extension encrypts with whichever account is open in it, so check that first:
+ * what another account encrypted couldn't be opened again.
+ */
+export async function encryptOwnSecret(pubkey: string, plaintext: string): Promise<string> {
+  let signer: NDKSigner | undefined;
+  try {
+    signer = getNDK().signer;
+  } catch {
+    signer = undefined;
+  }
+  if (!signer || signer instanceof NDKNip07Signer) {
+    const answered = await withSignerTimeout(
+      Promise.resolve(window.nostr?.getPublicKey()),
+      "account check",
+    );
+    if (answered !== pubkey) {
+      throw new Error("Your signer is on a different account. Switch it back and try again.");
+    }
+  }
+  return encryptMessage(pubkey, plaintext);
 }
 
 /**

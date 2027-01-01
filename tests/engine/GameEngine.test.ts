@@ -280,11 +280,23 @@ describe('GameEngine', () => {
 
   describe('abandonGame', () => {
     it('should set winner to opponent', () => {
-      const state = GameEngine.initializeGame(player1, player2);
-      const newState = GameEngine.abandonGame(state, player1);
+      const start = GameEngine.initializeGame(player1, player2);
+      for (const scores of [{ p1Score: 12, p2Score: 0 }, { p1Score: 0, p2Score: 12 }]) {
+        const state = { ...start, scoring: { ...start.scoring, ...scores } };
+        const newState = GameEngine.abandonGame(state, player1);
 
-      expect(newState.meta.status).toBe('abandoned');
-      expect(newState.meta.winner).toBe(player2);
+        expect(newState.meta.status).toBe('abandoned');
+        expect(newState.meta.winner).toBe(player2);
+      }
+    });
+
+    it('has no winner when nobody has scored', () => {
+      const state = GameEngine.initializeGame(player1, player2);
+      for (const player of [player1, player2]) {
+        const newState = GameEngine.abandonGame(state, player);
+        expect(newState.meta.status).toBe('abandoned');
+        expect(newState.meta.winner).toBeUndefined();
+      }
     });
   });
 

@@ -553,7 +553,7 @@ async function renderCard(
     // Falls back to the system font.
   }
   const [logo, ...symbols] = await Promise.all([
-    loadImage("/assets/wwz_logo_abbr_horiz.png"),
+    loadImage("/assets/wwz_logo_abbr_horiz_gold.png"),
     ...tiles.map((t) => {
       const { family, level } = familyAndLevel(t);
       const [bw, bh] = symbolBox(family, level).map((v) => Math.round((v * tileSize * 2) / 52));

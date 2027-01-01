@@ -5,7 +5,7 @@ const ME = "a".repeat(64);
 const OPP = "b".repeat(64);
 
 const relay: { events: { id?: string; created_at: number; content: string }[] } = { events: [] };
-const signer = { decrypts: 0, confirmed: true, publishFails: false, failed: 0 };
+const signer = { decrypts: 0, confirmed: true, publishFails: false, failed: 0, signs: 0, refuses: false };
 const published: { created_at?: number; content: string; tags: string[][] }[] = [];
 
 vi.mock("../../src/nostr/client", () => ({
@@ -18,6 +18,10 @@ vi.mock("../../src/nostr/client", () => ({
   mergeRelayUrls: (...lists: string[][]) => lists.flat(),
   subscribeToEvents: () => ({ unsubscribe: () => {} }),
   createEvent: (kind: number, content: string, tags: string[][]) => ({ kind, content, tags }),
+  signWithTimeout: async () => {
+    signer.signs++;
+    if (signer.refuses) throw new Error("User rejected");
+  },
   publishEvent: async (event: { id?: string; created_at?: number; content: string; tags: string[][] }) => {
     if (signer.publishFails) {
       signer.failed++;
@@ -37,7 +41,10 @@ vi.mock("../../src/nostr/encryption", () => ({
     return text;
   },
 }));
-vi.mock("../../src/nostr/signerCheck", () => ({ signerConfirmed: async () => signer.confirmed }));
+vi.mock("../../src/nostr/signerCheck", async (original) => ({
+  ...(await original<typeof import("../../src/nostr/signerCheck")>()),
+  signerConfirmed: async () => signer.confirmed,
+}));
 
 // A plain in-memory localStorage (tests run in Node).
 const memory = new Map<string, string>();
@@ -86,7 +93,7 @@ beforeEach(async () => {
   localStorage.clear();
   relay.events = [];
   published.length = 0;
-  Object.assign(signer, { decrypts: 0, confirmed: true, publishFails: false, failed: 0 });
+  Object.assign(signer, { decrypts: 0, confirmed: true, publishFails: false, failed: 0, signs: 0, refuses: false });
   await store.startPrizeLedger(ME);
 });
 
@@ -210,6 +217,24 @@ describe("prize store", () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(signer.decrypts).toBe(1);
     expect(published).toHaveLength(1);
+  });
+
+  it("doesn't ask to send again on every visit after a no, only with the next result", async () => {
+    signer.refuses = true;
+    store.recordGameState(game(fiveMoves, { status: "completed", winner: ME }));
+    await vi.advanceTimersByTimeAsync(5000);
+    await vi.waitFor(() => expect(signer.signs).toBe(1));
+    await settle();
+    for (let visit = 0; visit < 3; visit++) {
+      await reopen();
+      await settle();
+    }
+    expect(signer.signs).toBe(1);
+
+    signer.refuses = false;
+    store.recordGameState(game(fiveMoves, { status: "completed", winner: ME }, "g2"));
+    await vi.advanceTimersByTimeAsync(5000);
+    await vi.waitFor(() => expect(published).toHaveLength(1));
   });
 
   it("asks the signer for nothing until it confirms the account", async () => {
