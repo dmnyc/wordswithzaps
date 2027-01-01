@@ -17,6 +17,7 @@ import {
 } from "../utils/prizeCard";
 import { PUBLIC_APP_ORIGIN } from "../utils/shareUrl";
 import Modal from "./Modal";
+import type { TilesFrom } from "../prizes/rules";
 import { NotePreview } from "./ShareControls";
 import "./PrizeShareModal.css";
 
@@ -24,6 +25,8 @@ interface PrizeShareModalProps {
   open: boolean;
   /** One tile, or several in one post. Keep the array while it's open. */
   tiles: EarnedPrize[];
+  /** Whether one game earned them all. */
+  from?: TilesFrom;
   onClose: () => void;
 }
 
@@ -32,7 +35,7 @@ interface PrizeShareModalProps {
  * image, and a preview of exactly what will be posted. The image uploads
  * only when the player posts.
  */
-export function PrizeShareModal({ open, tiles: earned, onClose }: PrizeShareModalProps) {
+export function PrizeShareModal({ open, tiles: earned, from = "game", onClose }: PrizeShareModalProps) {
   // How many games it took to beat the computer: the player can leave it out.
   const [showTries, setShowTries] = useState(true);
   const hasTries = earned.length === 1 && Boolean(earned[0].tries);
@@ -41,7 +44,7 @@ export function PrizeShareModal({ open, tiles: earned, onClose }: PrizeShareModa
     [earned, showTries],
   );
   const link = PUBLIC_APP_ORIGIN;
-  const [text, setText] = useState(() => prizesShareText(tiles, link));
+  const [text, setText] = useState(() => prizesShareText(tiles, link, from));
   const [author, setAuthor] = useState<{ name: string; picture: string | null }>({ name: "", picture: null });
   const [image, setImage] = useState<{ png: Blob; src: string; alt: string } | null>(null);
   const [imageStatus, setImageStatus] = useState<ImageStatus>("none");
@@ -56,12 +59,12 @@ export function PrizeShareModal({ open, tiles: earned, onClose }: PrizeShareModa
   useEffect(() => {
     if (!open) return;
     setShowTries(true);
-    setText(prizesShareText(earned, link));
+    setText(prizesShareText(earned, link, from));
     setIncludeImage(getMoveCardsEnabled());
     setDrawImage(getMoveCardsEnabled());
     setPosted(false);
     setError(null);
-  }, [open, earned, link]);
+  }, [open, earned, link, from]);
 
   const pubkey = getCurrentUser()?.pubkey;
   useEffect(() => {
@@ -89,11 +92,11 @@ export function PrizeShareModal({ open, tiles: earned, onClose }: PrizeShareModa
     const playerName = author.name || "A player";
     setImage(null);
     setImageStatus("drawing");
-    renderPrizesCard(tiles, playerName)
+    renderPrizesCard(tiles, playerName, from)
       .then((png) => {
         if (canceled) return;
         src = URL.createObjectURL(png);
-        setImage({ png, src, alt: prizesCardAlt(tiles, playerName) });
+        setImage({ png, src, alt: prizesCardAlt(tiles, playerName, from) });
         setImageStatus("ready");
       })
       .catch((err) => {
@@ -104,7 +107,7 @@ export function PrizeShareModal({ open, tiles: earned, onClose }: PrizeShareModa
       canceled = true;
       if (src) URL.revokeObjectURL(src);
     };
-  }, [open, tiles, author.name, drawImage]);
+  }, [open, tiles, from, author.name, drawImage]);
 
   const imageReady = imageStatus === "ready" && Boolean(image);
   const withImage = imageReady && includeImage;

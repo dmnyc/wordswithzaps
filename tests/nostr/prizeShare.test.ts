@@ -43,6 +43,9 @@ describe("prize tile posts", () => {
     expect(prizesCardAlt(tiles, "Ann")).toBe(
       "Ann earned 2 prize tiles in Words With Zaps: Shuffler (Get Good Level 1), Challenger Level 2.",
     );
+    expect(prizesShareText(tiles, "x", "all")).toBe("I've earned 2 prize tiles so far in #WordsWithZaps.\n\nx");
+    expect(prizesShareText(tiles, "x", "more")).toBe("I've earned 2 more prize tiles in #WordsWithZaps.\n\nx");
+    expect(prizesCardAlt(tiles, "Ann", "all")).toMatch(/^Ann has earned 2 prize tiles in Words With Zaps: /);
     expect(prizesShareText([tiles[1]], "x")).toBe(prizeShareText(tiles[1], "x"));
   });
 

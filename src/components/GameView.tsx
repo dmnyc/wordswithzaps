@@ -3034,6 +3034,7 @@ export function GameView({
       {(gameState.meta.status !== "active" || devOverride) && (
         <GameOverModal
           open={showGameOverModal}
+          gameId={gameId}
           isPractice={isPractice}
           practiceDifficulty={isPractice ? activePracticeDifficulty : undefined}
           onPlayAgain={isPractice ? onStartPractice : undefined}

@@ -16,6 +16,8 @@ interface ModalProps {
   className?: string;
   ariaLabel?: string;
   onClose: () => void;
+  /** For writing in: a click outside, or a text selection let go there, doesn't close it. */
+  ignoreOutsideClicks?: boolean;
   children?: ReactNode;
   footer?: ReactNode;
   /**
@@ -45,6 +47,7 @@ export function Modal({
   className,
   ariaLabel,
   onClose,
+  ignoreOutsideClicks = false,
   children,
   footer,
   expandKey,
@@ -90,7 +93,7 @@ export function Modal({
       ref={overlayRef}
       className={`wwz-modal-overlay t-modal-backdrop ${motion}`}
       onClick={(event) => {
-        if (open && event.target === event.currentTarget) {
+        if (open && !ignoreOutsideClicks && event.target === event.currentTarget) {
           onClose();
         }
       }}

@@ -83,9 +83,13 @@ function NotePreview({
         ),
       )}
       {quote?.first && attached}
-      {images.map((image) => (
-        <img key={image.id} className="nc-preview-image" src={image.preview} alt={image.alt} />
-      ))}
+      {images.map((image) =>
+        image.video ? (
+          <video key={image.id} className="nc-preview-image" src={image.preview} aria-label={image.alt} controls playsInline />
+        ) : (
+          <img key={image.id} className="nc-preview-image" src={image.preview} alt={image.alt} />
+        ),
+      )}
       {!quote?.first && attached}
     </>
   );
@@ -224,6 +228,7 @@ export default function NoteComposer({
     <Modal
       open
       onClose={() => void requestClose()}
+      ignoreOutsideClicks={!posted}
       title={listing ? "Saved drafts" : "New note"}
       actions={
         !posted &&

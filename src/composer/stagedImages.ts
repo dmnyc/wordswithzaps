@@ -21,6 +21,8 @@ export interface StagedImage {
   preview: string;
   width: number;
   height: number;
+  /** A video attached by its link; only pictures upload. */
+  video?: boolean;
   alt: string;
   /** Set once uploaded, so trying a failed post again doesn't upload twice. */
   uploaded?: Omit<MediaAttachment, "alt">;

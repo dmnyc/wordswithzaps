@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attachableImageLinks, withoutImageLink } from "../../src/composer/imageLinks";
+import { attachableLinks, withoutLink } from "../../src/composer/imageLinks";
 import { getStagedImages, removeStagedImages, stageLinkedImage, MAX_IMAGES } from "../../src/composer/stagedImages";
 import { imetaTag } from "../../src/nostr/moveCardPost";
 import { uploadStagedImages } from "../../src/nostr/postImages";
@@ -7,20 +7,24 @@ import { uploadStagedImages } from "../../src/nostr/postImages";
 const A = "https://image.nostr.build/a.jpg";
 const B = "https://blossom.band/b.png?x=1";
 
-describe("pasted image links", () => {
-  it("are offered on lines of links only, repeats included", () => {
-    expect(attachableImageLinks(`look\n${A}\n  ${B} ${A}  `)).toEqual([A, B, A]);
-    expect(attachableImageLinks(`see ${A} if the first dies`)).toEqual([]);
-    const others = ["https://github.com/a/b", "http://x.com/a.jpg", "https://x.com/a.mp4", ""];
-    expect(attachableImageLinks(others.join("\n"))).toEqual([]);
+describe("pasted image and video links", () => {
+  it("are offered wherever they are, repeats included", () => {
+    expect(attachableLinks(`look\n${A}\n  ${B} ${A}  `)).toEqual([A, B, A]);
+    expect(attachableLinks(`see ${A} or https://x.com/a.mp4 now`)).toEqual([A, "https://x.com/a.mp4"]);
+    const others = ["https://github.com/a/b", "http://x.com/a.jpg", ""];
+    expect(attachableLinks(others.join("\n"))).toEqual([]);
   });
 
-  it("leave the text one at a time, and never from a sentence", () => {
-    expect(withoutImageLink(`hi\n${A}\nbye`, A)).toBe("hi\nbye");
-    expect(withoutImageLink(`${A} ${B}`, A)).toBe(B);
-    expect(withoutImageLink(`${A}\n${A}`, A)).toBe(A);
-    expect(withoutImageLink(`${A}\n`, A)).toBe("");
-    expect(withoutImageLink(`see ${A}`, A)).toBeNull();
+  it("leave the text one at a time, without leaving gaps", () => {
+    expect(withoutLink(`hi\n${A}\nbye`, A)).toBe("hi\nbye");
+    expect(withoutLink(`hi\n\n${A}\n\nbye`, A)).toBe("hi\n\nbye");
+    expect(withoutLink(`${A} ${B}`, A)).toBe(B);
+    expect(withoutLink(`${A}\n${A}`, A)).toBe(A);
+    expect(withoutLink(`${A}\n`, A)).toBe("");
+    expect(withoutLink(`see ${A} now`, A)).toBe("see now");
+    expect(withoutLink(`see ${A}`, A)).toBe("see");
+    expect(withoutLink(`${A} now`, A)).toBe("now");
+    expect(withoutLink("see", A)).toBeNull();
   });
 
   it("are posted by their link, without an upload", async () => {
