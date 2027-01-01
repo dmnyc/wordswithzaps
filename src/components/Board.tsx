@@ -37,6 +37,9 @@ interface BoardProps {
   bonusWordCoords?: Map<string, BonusRun>;
 }
 
+/** A second click this soon belongs to the one that put the tile down. */
+const DOUBLE_CLICK_MS = 500;
+
 function getCellClass(multiplier: MultiplierType): string {
   switch (multiplier) {
     case "DW":
@@ -233,6 +236,9 @@ export function Board({
     });
   }, []);
 
+  // The square a click just filled, so a double click doesn't take the tile back.
+  const justPlaced = useRef({ coord: "", at: 0 });
+
   const handlers = useMemo<CellHandlers>(
     () => ({
       dragOver: (e, x, y) => {
@@ -279,6 +285,8 @@ export function Board({
         const coord = `${x},${y}`;
         // Tap a pending tile to take it back
         if (pendingByCoord.has(coord)) {
+          const { coord: placed, at } = justPlaced.current;
+          if (placed === coord && Date.now() - at < DOUBLE_CLICK_MS) return;
           onRemoveTile(x, y);
           return;
         }
@@ -289,6 +297,7 @@ export function Board({
         // Place the rack's selected tile here (tap-to-place), or its first
         // tile where the word continues
         if (selectedTileIndex !== null || coord === nextCoord) {
+          justPlaced.current = { coord, at: Date.now() };
           onPlaceTile(x, y);
         }
       },
