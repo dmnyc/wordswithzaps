@@ -11,6 +11,7 @@ const sdk = vi.hoisted(() => ({
   lnurl: { commentAllowed: 0, bolt11: "lnbc210n1qqqq" },
   prepared: [] as { comment?: string }[],
   paid: 0,
+  meanwhile: async () => {},
 }));
 
 vi.mock("@breeztech/breez-sdk-spark/web", () => {
@@ -37,6 +38,7 @@ vi.mock("@breeztech/breez-sdk-spark/web", () => {
       }),
       prepareLnurlPay: async (request: { comment?: string }) => {
         sdk.prepared.push(request);
+        await sdk.meanwhile();
         return { invoiceDetails: { invoice: { bolt11: sdk.lnurl.bolt11 } } };
       },
       lnurlPay: async () => {
@@ -92,7 +94,7 @@ beforeEach(() => {
     removeItem: (k: string) => void saved.delete(k),
   });
   vi.spyOn(console, "error").mockImplementation(() => {});
-  Object.assign(sdk, { building: [], all: [], prepared: [], paid: 0 });
+  Object.assign(sdk, { building: [], all: [], prepared: [], paid: 0, meanwhile: async () => {} });
   sdk.lnurl = { commentAllowed: 0, bolt11: "lnbc210n1qqqq" };
 });
 afterEach(async () => {
@@ -150,6 +152,12 @@ describe("paying a Lightning address from Spark", () => {
     sdk.lnurl.commentAllowed = 4;
     await sendSparkPayment("nami@wallet.example", 21, "good game").catch(() => {});
     expect(sdk.prepared.map((p) => p.comment)).toEqual([undefined, "good"]);
+  });
+
+  it("sends nothing when the wallet closes while it's being prepared", async () => {
+    sdk.meanwhile = () => disconnectWallet();
+    await expect(sendSparkPayment("nami@wallet.example", 21)).rejects.toThrow("No sats were sent");
+    expect(sdk.paid).toBe(0);
   });
 
   it("refuses an invoice for another amount", async () => {

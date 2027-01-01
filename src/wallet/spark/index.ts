@@ -1188,7 +1188,12 @@ export async function sendSparkPayment(
   comment?: string,
   options?: SendSparkPaymentOptions,
 ): Promise<{ preimage: string }> {
-  if (!_sdkInstance) throw new Error("Spark SDK not initialized");
+  const sdk = _sdkInstance;
+  if (!sdk) throw new Error("Spark SDK not initialized");
+  /** Preparing takes a moment. Signing out meanwhile calls it off. */
+  const assertOpen = () => {
+    if (_sdkInstance !== sdk) throw new Error("Your wallet was closed. No sats were sent.");
+  };
 
   const trimmed = destination.trim();
   const validAmountSats =
@@ -1200,7 +1205,7 @@ export async function sendSparkPayment(
     _sparkLoading = true;
     notifyListeners();
 
-    const parsedInput = await _sdkInstance.parse(trimmed);
+    const parsedInput = await sdk.parse(trimmed);
     const usdbBalanceUnits =
       _usdbBalanceRaw && /^-?\d+$/.test(_usdbBalanceRaw)
         ? BigInt(_usdbBalanceRaw)
@@ -1282,7 +1287,7 @@ export async function sendSparkPayment(
       };
 
       const prepareResponse = await withTimeout(
-        _sdkInstance.prepareLnurlPay(prepareReq),
+        sdk.prepareLnurlPay(prepareReq),
         20000,
         "Prepare LNURL payment",
       );
@@ -1295,7 +1300,7 @@ export async function sendSparkPayment(
         );
       }
 
-      const sdk = _sdkInstance;
+      assertOpen();
       const result = await sendAndSettle(
         () => sdk.lnurlPay({ prepareResponse }),
         invoice,
@@ -1356,12 +1361,12 @@ export async function sendSparkPayment(
     };
 
     const prepareResponse = await withTimeout(
-      _sdkInstance.prepareSendPayment(prepareRequest),
+      sdk.prepareSendPayment(prepareRequest),
       20000,
       "Prepare payment",
     );
 
-    const sdk = _sdkInstance;
+    assertOpen();
     const result = await sendAndSettle(
       () => sdk.sendPayment({ prepareResponse }),
       trimmed,
