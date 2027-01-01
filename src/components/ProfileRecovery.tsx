@@ -18,6 +18,9 @@ import {
 } from "../nostr/lazarus/versions";
 import { shortNpub } from "../utils/shortNpub";
 import { fetchFollowProfiles } from "../nostr/followProfiles";
+import { useStealth } from "../settings/theme";
+import { isGifUrl } from "../utils/noteContent";
+import { secureImageUrl } from "../utils/secureUrl";
 import Shimmer from "./motion/Shimmer";
 import UserAvatar from "./UserAvatar";
 import "./ProfileRecovery.css";
@@ -87,6 +90,38 @@ function versionNote(
   if (fields.length === 0) return "Same as now";
   const shown = fields.slice(0, 3).join(", ");
   return `Different: ${shown}${fields.length > 3 ? ` and ${fields.length - 3} more` : ""}`;
+}
+
+const IMAGE_FIELDS = new Set(["picture", "banner"]);
+
+/** One side of a picture change. An old picture may be gone, so say so. */
+function ImageSide({
+  label,
+  field,
+  url,
+}: {
+  label: string;
+  field: string;
+  url: string | undefined;
+}) {
+  const src = secureImageUrl(url);
+  const [failed, setFailed] = useState(false);
+  const hidden = useStealth() && !!src && isGifUrl(src);
+  const missing = !url ? "None" : hidden ? "GIF hidden" : !src || failed ? "Won't load" : null;
+  return (
+    <dd className={`recovery-image ${field}`}>
+      <span>{label}</span>
+      {missing ? (
+        <div className="recovery-image-missing">{missing}</div>
+      ) : (
+        <img
+          src={src ?? undefined}
+          alt={`${fieldLabel(field)}, ${label.toLowerCase()}`}
+          onError={() => setFailed(true)}
+        />
+      )}
+    </dd>
+  );
 }
 
 function PeopleChange({
@@ -191,10 +226,22 @@ function Review({
       {fields.length > 0 && (
         <dl className="recovery-fields">
           {fields.map(({ field, from, to }) => (
-            <div key={field}>
+            <div
+              key={field}
+              className={IMAGE_FIELDS.has(field) ? `recovery-images ${field}` : undefined}
+            >
               <dt>{fieldLabel(field)}</dt>
-              <dd className="recovery-from">Now: {from ?? "empty"}</dd>
-              <dd>After: {to ?? "empty"}</dd>
+              {IMAGE_FIELDS.has(field) ? (
+                <>
+                  <ImageSide label="Now" field={field} url={from} />
+                  <ImageSide label="After" field={field} url={to} />
+                </>
+              ) : (
+                <>
+                  <dd className="recovery-from">Now: {from ?? "empty"}</dd>
+                  <dd>After: {to ?? "empty"}</dd>
+                </>
+              )}
             </div>
           ))}
         </dl>
