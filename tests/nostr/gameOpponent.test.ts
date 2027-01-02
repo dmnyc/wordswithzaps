@@ -91,3 +91,18 @@ describe("a game with yourself", () => {
     expect(publishEvent).not.toHaveBeenCalled();
   });
 });
+
+describe("a rematch", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("is saved in the game, so any browser can announce it", async () => {
+    await NostrSync.createGame(ME, "b".repeat(64), { rematch: true }).catch(() => {});
+    expect(JSON.stringify(vi.mocked(encryptGameState).mock.calls)).toContain("rematch");
+  });
+
+  it("isn't claimed by an ordinary new game", async () => {
+    await NostrSync.createGame(ME, "b".repeat(64)).catch(() => {});
+    expect(encryptGameState).toHaveBeenCalled();
+    expect(JSON.stringify(vi.mocked(encryptGameState).mock.calls)).not.toContain("rematch");
+  });
+});

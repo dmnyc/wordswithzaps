@@ -782,7 +782,9 @@ function App() {
     setNewGameStarting(true);
     setNewGameError(null);
     try {
-      const { gameId } = await NostrSync.createGame(pubkey, opponent.pubkey);
+      const { gameId } = await NostrSync.createGame(pubkey, opponent.pubkey, {
+        rematch: Boolean(finishedGameId),
+      });
       // Signed out or switched accounts while the signer was answering.
       if (getCurrentUser()?.pubkey !== pubkey) {
         setNewGame(null);

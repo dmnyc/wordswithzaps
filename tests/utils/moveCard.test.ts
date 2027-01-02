@@ -76,6 +76,7 @@ describe("move card", () => {
     expect(challengeCardAlt({ ...players, opening: { ...opening, bingo: true } })).toMatch(
       /opened with KITE for 60 points with a Zapathon bonus of 42\.$/,
     );
+    expect(challengeCardAlt({ ...players, opening, rematch: true })).toContain("to a Words With Zaps rematch and opened");
   });
 
   it("keeps previously played bonus words highlighted on subsequent turns' move snapshots", () => {

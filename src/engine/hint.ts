@@ -16,6 +16,10 @@ export function hintsLeft(state: GameState, player: string): number {
   return Math.max(0, HINTS_PER_GAME - used);
 }
 
+/** What to do when no word fits. Swapping is out once the bag runs low. */
+export const nothingFitsText = (canSwap: boolean): string =>
+  canSwap ? "No word fits now. Try swapping tiles." : "No word fits now. You can pass your turn.";
+
 /** An empty square to try, as "x,y"; null when no word fits. */
 export type HintSquare = string | null;
 

@@ -14,6 +14,8 @@ export interface GameMeta {
   comments?: true;
   /** Player One started it from Player Two's invite link. */
   invited?: true;
+  /** Started with the Rematch button. */
+  rematch?: true;
 }
 
 export interface TurnInfo {
