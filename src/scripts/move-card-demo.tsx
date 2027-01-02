@@ -13,6 +13,7 @@ import type { BoardTile } from "../types/game";
 import { CanvasBlockedError, type ImageStatus } from "../utils/canvasReadback";
 import {
   renderMoveCard,
+  challengeCardAlt,
   renderChallengeCard,
   renderResultCard,
   moveCardAlt,
@@ -356,6 +357,15 @@ if (new URLSearchParams(window.location.search).get("fakecanvas") === "1") {
   };
 }
 
+// &editor=1&rematch=1: the first post of a rematch.
+const REMATCH = new URLSearchParams(window.location.search).has("rematch");
+const REMATCH_CARD: ChallengeCardData = {
+  challenger: { name: SAMPLES[0].playerName, picture: PIC_DANIEL },
+  opponent: { name: SAMPLES[0].opponentName, picture: PIC_SETH },
+  rematch: true,
+  opening: { kind: "move", word: SAMPLES[0].word, points: SAMPLES[0].points },
+};
+
 function MoveCards() {
   const [urls, setUrls] = useState<string[]>([]);
   const [status, setStatus] = useState<ImageStatus>("drawing");
@@ -366,7 +376,7 @@ function MoveCards() {
   );
   useEffect(() => {
     let live = true;
-    Promise.all(SAMPLES.map((s) => renderMoveCard(s)))
+    Promise.all(REMATCH ? [renderChallengeCard(REMATCH_CARD)] : SAMPLES.map((s) => renderMoveCard(s)))
       .then((blobs) => {
         if (!live) return;
         setUrls(blobs.map((b) => URL.createObjectURL(b)));
@@ -407,13 +417,14 @@ function MoveCards() {
         onOpenWalletSettings={() => {}}
         zapsDisabled={false}
         shareText={buildTurnShareText(
-          { ...SAMPLES[0], isFirstMove: false, kind: "move" },
+          { ...SAMPLES[0], isFirstMove: REMATCH, rematch: REMATCH, kind: "move" },
           { opponentNpub: DEMO_NPUB, opponentLabel: SAMPLES[0].opponentName, gameLink: DEMO_LINK },
         )}
         gameLink={DEMO_LINK}
         authorName={SAMPLES[0].playerName}
         mentionNames={{ [DEMO_OPPONENT]: SAMPLES[0].opponentName }}
-        moveImage={urls[0] ? { src: urls[0], alt: moveCardAlt(SAMPLES[0]) } : null}
+        moveImage={urls[0] ? { src: urls[0], alt: REMATCH ? challengeCardAlt(REMATCH_CARD) : moveCardAlt(SAMPLES[0]) } : null}
+        startWithImage={REMATCH}
         moveImageStatus={small && !asked ? "off" : status}
         offerImage={!small}
         onDrawMoveImage={() => setAsked(true)}

@@ -11,6 +11,8 @@ export interface TurnShareSummary {
   isFirstMove: boolean;
   /** The other player's invite link started the game. */
   invited?: boolean;
+  /** The Rematch button started the game. */
+  rematch?: boolean;
   kind: "move" | "skip";
   skipReason?: "pass" | "swap" | "hint";
   /** All 7 tiles played (Zapathon). */
@@ -61,7 +63,9 @@ export function buildTurnShareText(
     const target = mention || (opponentLabel ? `@${opponentLabel}` : "");
     const opening = summary.invited
       ? `I accepted ${target ? `${target}'s` : "your"} invite to play #WordsWithZaps.`
-      : `I'm challenging ${target || "you"} to play #WordsWithZaps.`;
+      : summary.rematch
+        ? `I'm challenging ${target || "you"} to a #WordsWithZaps rematch!`
+        : `I'm challenging ${target || "you"} to play #WordsWithZaps.`;
     const action =
       summary.kind === "skip"
         ? summary.skipReason === "swap"
@@ -94,7 +98,9 @@ export function buildTurnZapMessage(summary: TurnShareSummary): string {
   if (summary.isFirstMove) {
     const opening = summary.invited
       ? "Accepted your #WordsWithZaps invite!"
-      : "Challenged you to #WordsWithZaps!";
+      : summary.rematch
+        ? "Rematch in #WordsWithZaps!"
+        : "Challenged you to #WordsWithZaps!";
     if (summary.kind === "skip") {
       return `${opening} ${summary.skipReason === "swap" ? "Swapped tiles" : "Passed"} — you move first.`;
     }

@@ -889,6 +889,8 @@ export interface ChallengeCardData {
   opponent: CardPlayer;
   /** The opponent invited them: it's an answer, not a challenge. */
   invited?: boolean;
+  /** The Rematch button started the game. */
+  rematch?: boolean;
   /** The opening word, or a pass or swap. */
   opening:
     | {
@@ -1112,7 +1114,7 @@ export function drawChallengeCard(
     ctx.textAlign = "center";
     ctx.textBaseline = "alphabetic";
     ctx.fillText(name, cols[i], cy + avatar / 2 + 52);
-    drawLabel(ctx, i === 0 ? (d.invited ? "INVITE ACCEPTED" : "CHALLENGER") : "YOUR MOVE", cols[i], cy + avatar / 2 + 84, i === 0 ? MUTED : YELLOW, "center");
+    drawLabel(ctx, i === 0 ? (d.invited ? "INVITE ACCEPTED" : d.rematch ? "REMATCH" : "CHALLENGER") : "YOUR MOVE", cols[i], cy + avatar / 2 + 84, i === 0 ? MUTED : YELLOW, "center");
   });
 
   // VS centered on each player's whole block: ring top to label baseline.
@@ -1293,7 +1295,9 @@ export function challengeCardAlt(d: ChallengeCardData): string {
         : "opened with a pass";
   return d.invited
     ? `${d.challenger.name} accepted ${d.opponent.name}'s invite to Words With Zaps and ${opening}.`
-    : `${d.challenger.name} challenged ${d.opponent.name} to Words With Zaps and ${opening}.`;
+    : d.rematch
+      ? `${d.challenger.name} challenged ${d.opponent.name} to a Words With Zaps rematch and ${opening}.`
+      : `${d.challenger.name} challenged ${d.opponent.name} to Words With Zaps and ${opening}.`;
 }
 
 export function resultCardAlt(d: ResultCardData): string {
