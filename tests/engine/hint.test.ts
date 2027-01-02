@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HINTS_PER_GAME, hintsLeft, isHintDue, offersHintForPass, pickHintSquare } from "../../src/engine/hint";
+import { HINTS_PER_GAME, hintsLeft, isHintDue, nothingFitsText, offersHintForPass, pickHintSquare } from "../../src/engine/hint";
 import { GameEngine } from "../../src/engine/GameEngine";
 import { findAllMoves } from "../../src/engine/MoveFinder";
 import { WordTrie } from "../../src/engine/WordTrie";
@@ -83,5 +83,13 @@ describe("offering a hint to someone about to pass", () => {
 
   it("waits for a word on the board", () => {
     expect(offersHintForPass({ ...start, board: {} }, "me")).toBe(false);
+  });
+});
+
+describe("when no word fits", () => {
+  it("suggests swapping only while tiles can be swapped", () => {
+    expect(nothingFitsText(true)).toContain("swapping");
+    expect(nothingFitsText(false)).not.toMatch(/swap/i);
+    expect(nothingFitsText(false)).toContain("pass");
   });
 });

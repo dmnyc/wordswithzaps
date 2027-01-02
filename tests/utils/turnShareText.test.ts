@@ -94,6 +94,20 @@ describe("a game started from an invite link", () => {
   });
 });
 
+describe("a game started with the Rematch button", () => {
+  const summary = { word: "KITE", points: 20, isFirstMove: true, rematch: true, kind: "move" as const };
+  it("says rematch in the post and the zap", () => {
+    expect(buildTurnShareText(summary, { opponentNpub: NPUB, gameLink: LINK })).toBe(
+      `I'm challenging nostr:${NPUB} to a #WordsWithZaps rematch!\n\nI just played KITE for 20 points.\n\nJoin or start a new game here:\n\n${LINK}`,
+    );
+    expect(buildTurnZapMessage(summary)).toBe("Rematch in #WordsWithZaps! Played KITE for 20 points.");
+  });
+  it("is an ordinary turn after the first", () => {
+    const later = { ...summary, isFirstMove: false };
+    expect(buildTurnShareText(later, { gameLink: LINK })).not.toContain("rematch");
+  });
+});
+
 describe("turn zap memo", () => {
   it("builds a concise move memo with word and points", () => {
     expect(

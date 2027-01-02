@@ -9,7 +9,7 @@ import { useGame } from "../hooks/useGame";
 import { useHintSquare } from "../hooks/useHintSquare";
 import { getDictionary } from "../engine/Dictionary";
 import { computeHintSquare } from "../engine/practiceEngine";
-import { hintsLeft, offersHintForPass } from "../engine/hint";
+import { hintsLeft, nothingFitsText, offersHintForPass } from "../engine/hint";
 import { usePracticeGame } from "../hooks/usePracticeGame";
 import { useWallet } from "../hooks/useWallet";
 import { getComputerName, getComputerPicture } from "../practice/practiceStore";
@@ -307,6 +307,7 @@ export function GameView({
     opponentScore: number;
     isFirstMove: boolean;
     invited?: boolean;
+    rematch?: boolean;
     kind: "move" | "skip";
     skipReason?: "pass" | "swap" | "hint";
     /** For the move image: the board after the move and where the tiles went. */
@@ -1024,9 +1025,11 @@ export function GameView({
     return new Set<string>();
   }, [computerPlacements, gameState, isMyTurn, myPubkey]);
 
+  // Swapping needs a full rack's worth of tiles left in the bag.
+  const canSwap = (gameState?.tileBag.length ?? 0) >= RACK_SIZE;
   const handleNothingFits = useCallback(
-    () => onToast?.("No word fits now. Try swapping tiles.", "info"),
-    [onToast],
+    () => onToast?.(nothingFitsText(canSwap), "info"),
+    [onToast, canSwap],
   );
   const suggestionsLeft = gameState ? hintsLeft(gameState, myPubkey) : 0;
   const hint = useHintSquare(gameState, playerRack, myPubkey, isMyTurn, handleNothingFits);
@@ -1277,6 +1280,7 @@ export function GameView({
       opponentScore,
       isFirstMove,
       invited: gameState?.meta.invited,
+      rematch: gameState?.meta.rematch,
       kind: "move" as const,
       board: boardAfter,
       placed: pendingPlacements.map(({ x, y }) => ({ x, y })),
@@ -1453,6 +1457,7 @@ export function GameView({
         challenger: { name: myDisplayName, picture: myPicture ?? undefined },
         opponent: { name: opponentLabel, picture: opponentPicture ?? undefined },
         invited: summary.invited,
+        rematch: summary.rematch,
         opening:
           summary.kind === "move"
             ? {
@@ -1467,7 +1472,7 @@ export function GameView({
       };
       render = renderChallengeCard(card);
       alt = challengeCardAlt(card);
-      description = `Words With Zaps: ${summary.invited ? "invite accepted" : "challenge"}`;
+      description = `Words With Zaps: ${summary.invited ? "invite accepted" : summary.rematch ? "rematch" : "challenge"}`;
     } else {
       const data: MoveCardData = {
         word: summary.word,
@@ -1785,11 +1790,11 @@ export function GameView({
     computeHintSquare(gameState.board, playerRack)
       .then((square) => {
         if (square) return;
-        const instead = gameState.tileBag.length >= RACK_SIZE ? "pass-swap" : "pass";
+        const instead = canSwap ? "pass-swap" : "pass";
         setConfirmAction((now) => (now === "pass-hint" ? instead : now));
       })
       .catch((err) => console.warn("Hint not worked out:", err));
-  }, [gameState, myPubkey, playerRack]);
+  }, [gameState, canSwap, myPubkey, playerRack]);
 
   const handleClear = useCallback(() => {
     // Note where each tile sits on the board so the rack can fly it home.
@@ -1862,6 +1867,7 @@ export function GameView({
           opponentScore: isPlayerOne ? p2Score : p1Score,
           isFirstMove: (gameState?.turn.index ?? 0) === 0,
           invited: gameState?.meta.invited,
+          rematch: gameState?.meta.rematch,
           kind: "skip",
           skipReason: "swap",
         });
@@ -2423,6 +2429,7 @@ export function GameView({
             opponentScore: isPlayerOne ? p2Score : p1Score,
             isFirstMove: (gameState?.turn.index ?? 0) === 0,
             invited: gameState?.meta.invited,
+            rematch: gameState?.meta.rematch,
             kind: "skip",
             skipReason: "pass",
           });
@@ -2432,7 +2439,7 @@ export function GameView({
       if (action === "hint") {
         // Free when there's nothing to show.
         if (!(await computeHintSquare(gameState?.board ?? {}, playerRack))) {
-          onToast?.("No word fits now. Try swapping tiles.", "info");
+          handleNothingFits();
           setConfirmAction(null);
           return;
         }
@@ -2488,6 +2495,7 @@ export function GameView({
     pass,
     askForHint,
     handleExchange,
+    handleNothingFits,
     suggestionsLeft,
     playerRack,
     gameState,
@@ -2848,7 +2856,7 @@ export function GameView({
           isMyTurn &&
           !rackMissing &&
           gameState.meta.status === "active" &&
-          gameState.tileBag.length >= RACK_SIZE
+          canSwap
         }
         isLoading={isLoading}
         isMyTurn={isMyTurn}

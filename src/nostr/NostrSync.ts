@@ -676,7 +676,7 @@ export class NostrSync {
   static createGame(
     playerOne: string,
     playerTwo: string,
-    options: { invited?: boolean } = {},
+    options: { invited?: boolean; rematch?: boolean } = {},
   ): ReturnType<typeof NostrSync.startGame> {
     return whileBusy(() => NostrSync.startGame(playerOne, playerTwo, options));
   }
@@ -684,7 +684,7 @@ export class NostrSync {
   private static async startGame(
     playerOne: string,
     playerTwo: string,
-    { invited = false }: { invited?: boolean },
+    { invited = false, rematch = false }: { invited?: boolean; rematch?: boolean },
   ): Promise<{
     gameId: string;
     state: GameState;
@@ -709,6 +709,7 @@ export class NostrSync {
         // started without it stays on kind 1.
         comments: true,
         ...(invited && { invited: true }),
+        ...(rematch && { rematch: true }),
       },
       tileBag: remainingBag,
     };
